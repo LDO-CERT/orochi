@@ -79,7 +79,6 @@ def resolve_dump_file(filepath, user):
     from pathlib import Path
 
     from django.conf import settings
-    from guardian.shortcuts import get_objects_for_user
 
     from orochi.website.models import Dump
 
@@ -109,10 +108,19 @@ def resolve_dump_file(filepath, user):
                 break
         if not dump:
             continue
-        if not get_objects_for_user(user, "website.can_see", klass=Dump).filter(pk=dump.pk).exists():
+        if not user_can_see_dump(user, dump):
             return None, None
         return real, dump
     return None, None
+
+
+def user_can_see_dump(user, dump) -> bool:
+    """Return True if ``user`` holds ``website.can_see`` on ``dump`` without evaluating the full queryset."""
+    from guardian.shortcuts import get_objects_for_user
+
+    from orochi.website.models import Dump
+
+    return get_objects_for_user(user, "website.can_see", klass=Dump).filter(pk=dump.pk).exists()
 
 
 ##############################

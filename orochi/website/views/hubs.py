@@ -9,7 +9,6 @@ from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, render
 from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user
 
 from orochi.backends.dask_client import get_dask_client
 from orochi.website.ai_narrative import generate_dump_narrative, get_local_ollama_config
@@ -27,7 +26,7 @@ from orochi.website.models import (
 )
 from orochi.website.secrets_scanner import scan_dump_for_secrets
 from orochi.website.temporal import compute_temporal_diff
-from orochi.website.views.common import is_not_readonly
+from orochi.website.views.common import is_not_readonly, user_can_see_dump
 
 
 @login_required
@@ -35,9 +34,7 @@ def diff_view(request, index_a, index_b, plugin):
     """Compare json views"""
     dump1 = get_object_or_404(Dump, index=index_a)
     dump2 = get_object_or_404(Dump, index=index_b)
-    if dump1 not in get_objects_for_user(request.user, "website.can_see") or dump2 not in get_objects_for_user(
-        request.user, "website.can_see"
-    ):
+    if not user_can_see_dump(request.user, dump1) or not user_can_see_dump(request.user, dump2):
         raise Http404("404")
 
     def _collect_rows(target_dump: Dump) -> list[dict]:
@@ -91,8 +88,7 @@ def temporal_diff(request, index_a, index_b):
     """Temporal diff view for comparing two captures (same host T1 vs T2)."""
     dump1 = get_object_or_404(Dump, index=index_a)
     dump2 = get_object_or_404(Dump, index=index_b)
-    user_dumps = get_objects_for_user(request.user, "website.can_see")
-    if dump1 not in user_dumps or dump2 not in user_dumps:
+    if not user_can_see_dump(request.user, dump1) or not user_can_see_dump(request.user, dump2):
         raise Http404("404")
 
     reverse_order = request.GET.get("reverse") in ["1", "true", "True"]
@@ -117,7 +113,7 @@ def temporal_diff(request, index_a, index_b):
 def dump_secrets(request, index):
     """View and scan secrets for a specific memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     if request.method == "POST":
@@ -146,7 +142,7 @@ def dump_secrets(request, index):
 def dump_triage(request, index):
     """View and evaluate behavioral triage rules and risk scoring for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     if request.method == "POST":
@@ -179,7 +175,7 @@ def dump_triage(request, index):
 def dump_process_tree(request, index):
     """View interactive visual process tree for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.process_tree import build_process_tree
@@ -212,7 +208,7 @@ def dump_process_tree(request, index):
 def dump_narrative(request, index):
     """Generate and display natural-language first-pass triage narrative with local Ollama."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     error = None
@@ -264,7 +260,7 @@ def dump_narrative(request, index):
 def dump_narrative_export(request, index, narrative_id):
     """Export verified AI narrative as a standalone Markdown document."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to access this dump.")
 
     narrative = get_object_or_404(DumpNarrative, pk=narrative_id, dump=dump)
@@ -280,7 +276,7 @@ def dump_narrative_export(request, index, narrative_id):
 def dump_network(request, index):
     """View interactive network topology graph and geo-map for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
@@ -310,7 +306,7 @@ def dump_network(request, index):
 def partial_dump_network(request, index):
     """Render HTMX partial for network topology graph and geo-map."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
@@ -337,7 +333,7 @@ def dump_process_dossier(request, index, pid: int):
     missing forensic plugins on Dask.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.process_dossier import build_process_dossier

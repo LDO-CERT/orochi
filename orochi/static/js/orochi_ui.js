@@ -84,6 +84,8 @@
     var wrapper = modal.firstElementChild;
     if (wrapper) {
       wrapper.classList.remove(
+        "max-w-md",
+        "max-w-xl",
         "max-w-3xl",
         "max-w-4xl",
         "max-w-5xl",
@@ -189,6 +191,41 @@
         if (typeof window.toast === "function" && evt.detail) {
           window.toast(evt.detail);
         }
+      });
+
+      function renderModalLoadError(target, title, message) {
+        target.innerHTML =
+          '<div class="p-8 text-center">' +
+          '<i class="fas fa-exclamation-triangle fa-2x text-rose-500 mb-3"></i>' +
+          '<h4 class="text-base font-semibold text-zinc-900 dark:text-white mb-1">' + title + "</h4>" +
+          '<p class="text-xs text-zinc-500 dark:text-zinc-400">' + message + "</p>" +
+          "</div>" +
+          '<div class="px-6 py-4 border-t border-zinc-200 dark:border-zinc-700 flex justify-end">' +
+          '<button type="button" data-modal-hide="modal-update" ' +
+          'class="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors">Close</button>' +
+          "</div>";
+      }
+
+      document.body.addEventListener("htmx:responseError", function (evt) {
+        var detail = evt.detail || {};
+        var target = detail.target;
+        if (!target || target.id !== "orochi-modal-content") return;
+        var status = detail.xhr ? detail.xhr.status : 0;
+        var reqPath = detail.requestConfig && detail.requestConfig.path ? detail.requestConfig.path : "";
+        if (status === 404 && reqPath.indexOf("/info") !== -1) return;
+        var msg = status === 403
+          ? "You do not have permission to perform this action."
+          : status === 404
+            ? "The requested resource was not found."
+            : "Request failed (HTTP " + (status || "error") + "). Please try again.";
+        renderModalLoadError(target, "Unable to load content", msg);
+      });
+
+      document.body.addEventListener("htmx:sendError", function (evt) {
+        var detail = evt.detail || {};
+        var target = detail.target;
+        if (!target || target.id !== "orochi-modal-content") return;
+        renderModalLoadError(target, "Network error", "Could not reach the server. Check your connection and try again.");
       });
     }
 
