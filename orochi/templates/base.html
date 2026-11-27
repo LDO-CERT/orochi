@@ -1276,10 +1276,108 @@
       };
 
       {% if request.user.is_authenticated %}
-      // Periodic Status Polling
-      setInterval(function () {
-        refreshTasksDrawer(false);
-      }, 5000);
+      // NOTIFICATIONS WEBSOCKET (every page)
+      // Notification kinds sent by orochi.website.notifier: icon, colour and title of toasts and History Log entries
+      const NOTIFY_KINDS = {
+        dump: { icon: "fa-database", color: "text-blue-500", title: "Dump" },
+        plugin: { icon: "fa-puzzle-piece", color: "text-emerald-500", title: "Plugin" },
+        task: { icon: "fa-gears", color: "text-indigo-500", title: "Task" },
+        symbols: { icon: "fa-shapes", color: "text-amber-500", title: "Symbols" },
+        playbook: { icon: "fa-wand-magic-sparkles", color: "text-purple-500", title: "Playbook" },
+        finding: { icon: "fa-triangle-exclamation", color: "text-rose-500", title: "Finding" },
+        info: { icon: "fa-circle-info", color: "text-zinc-400", title: "Notification" },
+      };
+      window.NOTIFY_KINDS = NOTIFY_KINDS;
+      // Kinds whose toasts mean a dump, plugin or task changed state: the task drawer is refreshed on them
+      const TASK_EVENT_KINDS = ["dump", "plugin", "task", "playbook", "symbols"];
+
+      var notifySocketOpen = false;
+      var notifyReconnectDelay = 1000;
+      var taskEventTimer = null;
+
+      function onTaskEvent() {
+        // A burst of plugin updates (e.g. a playbook) becomes one status request
+        clearTimeout(taskEventTimer);
+        taskEventTimer = setTimeout(function () {
+          refreshTasksDrawer(false);
+        }, 1000);
+      }
+
+      function connectNotifySocket() {
+        var wsScheme = window.location.protocol == "https:" ? "wss" : "ws";
+        var socket = new WebSocket(`${wsScheme}://${window.location.host}/ws/notify/{{ request.user.pk }}/`);
+        socket.onopen = function () {
+          notifySocketOpen = true;
+          notifyReconnectDelay = 1000;
+        };
+        socket.onmessage = function (e) {
+          const data = JSON.parse(e.data);
+          if (!data.message) {
+            return;
+          }
+          const text = data.message.split("||")[1];
+          const date = data.message.split("||")[0];
+          const kind = NOTIFY_KINDS[data.kind] || NOTIFY_KINDS.info;
+          $("#activity_unread_dot").removeClass("hidden");
+          $("#tab_history_badge").removeClass("hidden");
+          const chatLogHtml = `
+            <li class="p-3 bg-zinc-50 dark:bg-zinc-700/40 rounded-xl border border-zinc-200 dark:border-zinc-700/80">
+              <dl>
+                <dt class="text-[11px] font-medium text-zinc-400 dark:text-zinc-400 mb-1 flex items-center gap-1.5">
+                  <i class="fas ${kind.icon} ${kind.color}" aria-hidden="true"></i>
+                  <span class="font-semibold text-zinc-500 dark:text-zinc-300">${kind.title}</span>
+                  <span>&middot;</span> ${date}
+                </dt>
+                <dd class="text-sm text-zinc-700 dark:text-zinc-200 leading-relaxed">${text}</dd>
+              </dl>
+            </li>`;
+          $("#chat-log").prepend(chatLogHtml);
+          toast({
+            title: kind.title,
+            content: text,
+            date: date,
+            type: "info"
+          });
+          if (TASK_EVENT_KINDS.indexOf(data.kind) > -1) {
+            onTaskEvent();
+          }
+        };
+        socket.onclose = function (e) {
+          // 4401/4403: not allowed on this channel, retrying would only be refused again
+          notifySocketOpen = false;
+          if (e.code === 4401 || e.code === 4403) {
+            return;
+          }
+          setTimeout(connectNotifySocket, notifyReconnectDelay);
+          notifyReconnectDelay = Math.min(notifyReconnectDelay * 2, 30000);
+        };
+      }
+      connectNotifySocket();
+
+      // TASK STATUS POLLING
+      // State changes arrive over the WebSocket; the poll only catches what sends no notification
+      // (workers joining or leaving, queued tasks). It stops while the tab is hidden and runs at
+      // the old 5 s rate only when the WebSocket is down.
+      const POLL_WITH_SOCKET_MS = 30000;
+      const POLL_WITHOUT_SOCKET_MS = 5000;
+      var pollTimer = null;
+
+      function schedulePoll() {
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(function () {
+          if (!document.hidden) {
+            refreshTasksDrawer(false);
+          }
+          schedulePoll();
+        }, notifySocketOpen ? POLL_WITH_SOCKET_MS : POLL_WITHOUT_SOCKET_MS);
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) {
+          refreshTasksDrawer(false);
+          schedulePoll();
+        }
+      });
 
       // Refresh immediately when opening drawer
       $("#activity_drawer_toggle").on("click", function () {
@@ -1288,6 +1386,7 @@
 
       // Initial fetch
       refreshTasksDrawer(false);
+      schedulePoll();
       {% endif %}
 
       // ABOUT

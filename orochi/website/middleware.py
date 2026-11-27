@@ -1,5 +1,3 @@
-from operator import itemgetter
-
 from django.urls import reverse
 from extra_settings.models import Setting
 from guardian.shortcuts import get_objects_for_user
@@ -10,8 +8,11 @@ from orochi.website.defaults import (
     RESULT_STATUS_RUNNING,
     TOAST_RESULT_COLORS,
 )
-from orochi.website.models import Bookmark
+from orochi.website.models import Bookmark, Result
 from orochi.website.notifier import bold
+
+# History Log entries rendered with the page; newer events arrive over the notification WebSocket.
+NEWS_LIMIT = 30
 
 
 class UpdatesMiddleware:
@@ -24,7 +25,7 @@ class UpdatesMiddleware:
         return self.get_response(request)
 
     def process_template_response(self, request, response):
-        """Fill ``news`` with ended plugin runs of visible dumps (skipped for anonymous users and the admin)."""
+        """Fill ``news`` with the latest ended plugin runs of visible dumps (skipped for anonymous users and the admin)."""
         if response.context_data is None:
             response.context_data = {}
 
@@ -34,26 +35,23 @@ class UpdatesMiddleware:
             # AVOID RUNNING IN ADMIN COMMANDS
             and not request.path.startswith(reverse("admin:index"))
         ):
-            news = []
-
-            dumps = get_objects_for_user(request.user, "website.can_see")
-            for dump in dumps:
-                news.extend(
-                    {
-                        "date": result.updated_at,
-                        "kind": "plugin",
-                        "text": f"Plugin {bold(result.plugin.name)} on dump {bold(dump.name)} ended<br>"
-                        f"Status: <b style='color:{TOAST_RESULT_COLORS[result.result]}'>{result.get_result_display()}</b>",
-                    }
-                    for result in dump.result_set.exclude(
-                        result__in=[
-                            RESULT_STATUS_NOT_STARTED,
-                            RESULT_STATUS_RUNNING,
-                            RESULT_STATUS_DISABLED,
-                        ]
-                    ).select_related("plugin")
-                )
-            news = sorted(news, key=itemgetter("date"), reverse=True)
+            # One bounded query: this runs on every template response, so it must not grow with the
+            # number of dumps and plugin results the user can see.
+            results = (
+                Result.objects.filter(dump__in=get_objects_for_user(request.user, "website.can_see"))
+                .exclude(result__in=[RESULT_STATUS_NOT_STARTED, RESULT_STATUS_RUNNING, RESULT_STATUS_DISABLED])
+                .select_related("plugin", "dump")
+                .order_by("-updated_at")[:NEWS_LIMIT]
+            )
+            news = [
+                {
+                    "date": result.updated_at,
+                    "kind": "plugin",
+                    "text": f"Plugin {bold(result.plugin.name)} on dump {bold(result.dump.name)} ended<br>"
+                    f"Status: <b style='color:{TOAST_RESULT_COLORS[result.result]}'>{result.get_result_display()}</b>",
+                }
+                for result in results
+            ]
             response.context_data["news"] = news
             bookmarks = Bookmark.objects.filter(user=request.user, star=True)
             response.context_data["bookmarks"] = bookmarks
