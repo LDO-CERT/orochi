@@ -46,13 +46,13 @@
       <button id="new-case" type="button" title="New Case" class="text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
         hx-get="{% url 'website:case_create' %}"
         hx-target="#orochi-modal-content" hx-swap="innerHTML"
-        onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+        data-action="openModal">
         <i class="fa-solid fa-plus text-[10px]"></i>
       </button>
       <button id="import-case" type="button" title="Import Case Bundle (.orochi.zip)" class="text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
         hx-get="{% url 'website:case_import' %}"
         hx-target="#orochi-modal-content" hx-swap="innerHTML"
-        onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+        data-action="openModal">
         <i class="fa-solid fa-file-import text-[10px]"></i>
       </button>
       </div>
@@ -78,20 +78,20 @@
         <button id="new-index" type="button" title="New Dump" class="text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
           hx-get="{% url 'website:index_create' %}"
           hx-target="#orochi-modal-content" hx-swap="innerHTML"
-          onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+          data-action="openModal">
           <i class="fa-solid fa-plus text-[10px]"></i>
         </button>
         {% endif %}
         <button id="new-folder" type="button" title="New Folder" class="text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
           hx-get="{% url 'website:folder_create' %}"
           hx-target="#orochi-modal-content" hx-swap="innerHTML"
-          onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+          data-action="openModal">
           <i class="fa-solid fa-folder-plus text-[10px]"></i>
         </button>
         <button id="recycle-bin-button" type="button" title="Recycle Bin" class="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
           hx-get="{% url 'website:recycle_bin' %}"
           hx-target="#orochi-modal-content" hx-swap="innerHTML"
-          onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+          data-action="openModal">
           <i class="fa-solid fa-trash-can text-[10px]"></i>
         </button>
       </div>
@@ -155,38 +155,4 @@
 {{block.super}}
 <script src="{% static 'file_form/file_form.js' %}"></script>
 {% include "website/partials/workbench_scripts.html" %}
-<script>
-  // Sidebar tabs (Workbench | Cases): remembered per browser; a case page opens on Cases, ?tab=cases too
-  (function () {
-    const KEY = 'orochi-sidebar-tab';
-    const tabs = document.querySelectorAll('[data-sidebar-tab]');
-    const show = function (name) {
-      document.querySelectorAll('[data-sidebar-panel]').forEach(function (panel) {
-        panel.classList.toggle('hidden', panel.dataset.sidebarPanel !== name);
-      });
-      tabs.forEach(function (tab) {
-        const active = tab.dataset.sidebarTab === name;
-        tab.setAttribute('aria-selected', active ? 'true' : 'false');
-        ['bg-white', 'dark:bg-zinc-700', 'shadow-sm', 'text-zinc-900', 'dark:text-white'].forEach(function (c) { tab.classList.toggle(c, active); });
-      });
-      try { localStorage.setItem(KEY, name); } catch (e) { /* storage disabled */ }
-    };
-    window.showSidebarTab = function (name, open) {
-      show(name);
-      const menu = document.getElementById('sidemenu');
-      if (open && menu && menu.classList.contains('-translate-x-full')) {
-        document.querySelector('[data-drawer-toggle="sidemenu"]')?.click();
-      }
-    };
-    tabs.forEach(function (tab) { tab.addEventListener('click', function () { show(tab.dataset.sidebarTab); }); });
-    const params = new URLSearchParams(location.search);
-    let initial;
-    try { initial = localStorage.getItem(KEY); } catch (e) { initial = null; }
-    if (params.get('tab') === 'cases' || {% if case %}true{% else %}false{% endif %}) initial = 'cases';
-    show(initial === 'cases' ? 'cases' : 'workbench');
-    if (params.get('tab') === 'cases') {
-      window.addEventListener('load', function () { window.showSidebarTab('cases', true); });
-    }
-  })();
-</script>
 {% endblock javascript %}

@@ -490,7 +490,7 @@ Key capabilities:
 
 **Watchlists** (`/watchlists`, in the top bar) run a saved check on the rows of every plugin that completes on a dump you can see, and notify you of new matches:
 
-- **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). In the global search, **Save as watchlist** creates one from the current query.
+- **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). A single word with no operators also matches as a substring, like the global search: `powershell` finds `powershell.exe`. In the global search, **Save as watchlist** creates one from the current query.
 - **YARA**: inline rules, one of your (or the public) custom rules, else your default ruleset; the rules are compiled when you save.
 
 Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.

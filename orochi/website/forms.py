@@ -733,7 +733,7 @@ class WatchlistForm(forms.ModelForm):
             "plugins": forms.SelectMultiple(attrs={"size": 6}),
         }
         help_texts = {
-            "query": 'Web-search syntax: words, "quoted phrases", OR, -excluded.',
+            "query": 'Web-search syntax: words, "quoted phrases", OR, -excluded. A single word also matches inside longer values (powershell finds powershell.exe).',
             "yara_source": "Inline YARA rules. Empty: the selected custom rule, else your default ruleset.",
             "plugins": "Empty: every plugin.",
         }

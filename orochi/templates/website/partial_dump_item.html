@@ -42,7 +42,7 @@
                 </span>
                 {% endif %}
                 {% if dump.status == 6 %}
-                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/50 cursor-pointer" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}" hx-target="#orochi-modal-content" hx-swap="innerHTML" title="Missing symbols: Click to launch Smart Symbol Assistant">
+                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/50 cursor-pointer" data-action="openModal" hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}" hx-target="#orochi-modal-content" hx-swap="innerHTML" title="Missing symbols: Click to launch Smart Symbol Assistant">
                     <i class="fa fa-wand-magic-sparkles mr-1 text-[8px] text-amber-500"></i> Symbols
                 </span>
                 {% endif %}
@@ -76,7 +76,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                hx-get="{% url 'website:dump_playbooks' dump.index %}"
                                hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                               onclick="document.getElementById('modal-update')?.classList.remove('hidden'); document.getElementById('modal-update')?.classList.add('flex')">
+                               data-action="openModal">
                                 <i class="fa-solid fa-play w-4 text-indigo-500 mr-2 text-xs"></i> Auto-Triage Playbooks
                             </a>
                         </li>
@@ -102,7 +102,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors hex-index"
                                 hx-get="{% url 'website:hex_view' dump.index %}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> Hex View
                             </a>
                         </li>
@@ -111,7 +111,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:index_info' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> Info
                             </a>
                         </li>
@@ -121,7 +121,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:index_edit' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> Edit
                             </a>
                         </li>
@@ -131,7 +131,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-post="{% url 'api:dump_verify_integrity' pk=dump.index %}" hx-swap="none"
                                 hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-                                hx-on:htmx:after-request="toast({title: 'Integrity check', content: JSON.parse(event.detail.xhr.response).message || JSON.parse(event.detail.xhr.response).errors, type: event.detail.successful ? 'info' : 'error'})">
+                                data-htmx-feedback="verify-integrity">
                                 <i class="fas fa-fingerprint w-4 text-emerald-500 mr-2 text-xs"></i> Verify Integrity
                             </a>
                         </li>
@@ -148,7 +148,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fa fa-wand-magic-sparkles w-4 text-amber-500 mr-2 text-xs"></i> Smart Symbol Assistant
                             </a>
                         </li>
@@ -159,14 +159,7 @@
                                 hx-get="{% url 'api:reload_symbols' pk=dump.index %}"
                                 hx-confirm="Are you sure you want to reload symbols?"
                                 hx-swap="none"
-                                hx-on:htmx:after-request="
-                                  if(event.detail.successful) {
-                                      toast({title: 'Operation successful!', content: JSON.parse(event.detail.xhr.response).message, type: 'success'});
-                                      selectedPlugin = null;
-                                      if (typeof updateSidebar === 'function') updateSidebar();
-                                  } else {
-                                      toast({title: 'Operation error!', content: JSON.parse(event.detail.xhr.response).errors || 'Error reloading symbols.', type: 'error'});
-                                  }">
+                                data-htmx-feedback="reload-symbols">
                                 <i class="fas fa-arrows-rotate w-4 text-blue-500 mr-2 text-xs"></i> Reload Symbols
                             </a>
                         </li>
@@ -188,7 +181,7 @@
                                 hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                                 hx-confirm="Process this dump again from the start?"
                                 hx-swap="none"
-                                hx-on:htmx:after-request="if (event.detail.successful) { toast({title: 'Retry', content: 'Dump processing restarted.', type: 'success'}); } else { toast({title: 'Operation error!', content: (JSON.parse(event.detail.xhr.response || '{}').errors) || 'Retry failed.', type: 'error'}); }">
+                                data-htmx-feedback="retry-dump">
                                 <i class="fas fa-rotate-right w-4 text-blue-500 mr-2 text-xs"></i> Retry Processing
                             </a>
                         </li>
@@ -198,7 +191,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:index_restart' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> Restart Auto Plugin
                             </a>
                         </li>

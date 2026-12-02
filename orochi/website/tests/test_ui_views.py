@@ -697,12 +697,14 @@ def test_dump_creation_mutual_exclusivity(client, admin):
     assert "#field_container_local_folder" in html
     assert "deleteUploadedFile();" in html
 
-    # Check index.html mutual exclusivity integration
+    # Check index.html mutual exclusivity integration (external JS for CSP)
     resp_index = client.get(reverse("website:index"))
     assert resp_index.status_code == 200
     index_content = resp_index.content.decode("utf-8")
-    assert "MUTUAL EXCLUSIVITY BETWEEN LOCAL FOLDER & UPLOAD" in index_content
-    assert "deleteUploadedFile" in index_content
+    assert "js/orochi_workbench.js" in index_content
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "MUTUAL EXCLUSIVITY BETWEEN LOCAL FOLDER & UPLOAD" in workbench_js
+    assert "deleteUploadedFile" in workbench_js
 
 
 def test_symbols_views(client, admin):
@@ -743,8 +745,10 @@ def test_case_detail_htmx_swap_and_indices_markup(client, admin, dump):
     assert f'data-case-id="{case.pk}"' in content_cases
     assert 'id="empty_stage"' in content_cases
     assert 'id="tmpl_empty_stage"' in content_cases
-    assert "deselectCase" in content_cases
-    assert "renderEmptyStage" in content_cases
+    assert "js/orochi_workbench.js" in content_cases
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "deselectCase" in workbench_js
+    assert "renderEmptyStage" in workbench_js
     assert "Select index(es) and plugin!" not in content_cases
 
     # 2. Case detail via HTMX should render root id="case_detail_view", close button, and evidence delete action
@@ -794,15 +798,17 @@ def test_analysis_and_note_table_styles(client, admin, dump, plugin):
     assert "text-amber-500" in content_analysis  # Bookmark icon color
     assert "text-blue-500" in content_analysis  # Compare icon color
 
-    # 2. Test index view contains modernized datatables export buttons and pagination icons
+    # 2. Test index view loads external workbench JS with modernized datatables export buttons and pagination icons
     resp_index = client.get(reverse("website:index"))
     assert resp_index.status_code == 200
     content_index = resp_index.content.decode()
-    assert "dt-btn-export" in content_index
-    assert "fa-file-csv" in content_index
-    assert "fa-file-excel" in content_index
-    assert "No data available in table" in content_index
-    assert "fa-database" in content_index
+    assert "js/orochi_workbench.js" in content_index
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "dt-btn-export" in workbench_js
+    assert "fa-file-csv" in workbench_js
+    assert "fa-file-excel" in workbench_js
+    assert "No data available in table" in workbench_js
+    assert "fa-database" in workbench_js
 
 
 def test_toast_swal_styles_and_container_transparency(client, admin):
@@ -1039,9 +1045,11 @@ def test_htmx_process_defensive_wrapper_and_datatable_guards(client, admin):
     assert "htmx.process = function (elt)" in patch_js
     assert "elt instanceof Element || elt instanceof Document || elt instanceof DocumentFragment" in patch_js
 
-    # 2. Index template must guard tbody in drawCallback and index-list in refresh_sidebar
-    assert "settings.nTBody" in content
-    assert "indexListEl && typeof htmx !== 'undefined'" in content
+    # 2. Workbench JS must guard tbody in drawCallback and index-list in refresh_sidebar
+    assert "js/orochi_workbench.js" in content
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "settings.nTBody" in workbench_js
+    assert 'indexListEl && typeof htmx !== "undefined"' in workbench_js
 
     # 3. Static htmx.min.js must contain null-safety checks in internal data, process, and hx-on handlers
     static_root = Path(settings.APPS_DIR) / "static"

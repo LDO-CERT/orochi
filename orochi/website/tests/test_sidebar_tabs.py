@@ -1,6 +1,9 @@
 """Sidebar split into Workbench (dumps + plugins) and Cases tabs, with a Cases entry in the top bar."""
 
+from pathlib import Path
+
 import pytest
+from django.conf import settings
 from django.urls import reverse
 
 pytestmark = pytest.mark.django_db
@@ -18,7 +21,11 @@ def test_index_has_workbench_and_cases_tabs_and_top_bar_entry(client, admin):
         'id="cases_list"',
     ):
         assert marker in html, marker
-    assert "?tab=cases" in html and "showSidebarTab('cases', true)" in html
+    assert "?tab=cases" in html and "orochi_workbench.js" in html
+    workbench_js = (Path(settings.BASE_DIR) / "orochi" / "static" / "js" / "orochi_workbench.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'showSidebarTab("cases", true)' in workbench_js
     # dumps and plugins stay in the same panel (plugins depend on the selected dumps)
     wb = html[html.index('data-sidebar-panel="workbench"') :]
     assert "Dumps" in wb[: wb.index('id="list_plugin"')]

@@ -185,3 +185,13 @@ def test_watchlists_page_handles_non_integer_ids(client, admin):
     assert client.get(url, {"edit": "not-an-int"}).status_code == 404
     assert client.get(url, {"watchlist": "not-an-int"}).status_code == 200
     assert client.post(url, {"action": "toggle", "id": "not-an-int"}).status_code == 404
+
+
+def test_single_word_text_watchlist_matches_file_names(admin, quiet_notifications):
+    """Full-text indexes powershell.exe as one token: a single word also matches as a substring."""
+    result = _result(_dump(admin), [{"ImageFileName": "powershell.exe", "PID": 1}, {"ImageFileName": "cmd.exe"}])
+    single = Watchlist.objects.create(owner=admin, name="word", query="powershell")
+    phrase = Watchlist.objects.create(owner=admin, name="excl", query="powershell -cmd")
+    evaluate_result(result)
+    assert WatchlistHit.objects.filter(watchlist=single).count() == 1
+    assert WatchlistHit.objects.filter(watchlist=phrase).count() == 0

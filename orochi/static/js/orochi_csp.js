@@ -20,6 +20,20 @@
     var alert = el.closest("[role=alert]");
     if (alert) alert.remove();
   };
+  handlers.openModal = function (el) {
+    var modal = document.getElementById(el.dataset.modalTarget || "modal-update");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    modal.setAttribute("aria-hidden", "false");
+  };
+  handlers.closeModal = function (el) {
+    var modal = document.getElementById(el.dataset.modalTarget || "modal-update");
+    if (!modal) return;
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+    modal.setAttribute("aria-hidden", "true");
+  };
 
   window.OrochiActions = {
     register: function (nameOrMap, fn) {

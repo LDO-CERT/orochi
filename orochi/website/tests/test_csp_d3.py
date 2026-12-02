@@ -162,10 +162,54 @@ def test_maxmind_renderer_escapes_cell_and_lookup_address():
 
 
 def test_workbench_uses_the_escaping_maxmind_renderer():
-    tpl = Path(__file__).resolve().parents[2] / "templates" / "website" / "partials" / "workbench_scripts.html"
-    src = tpl.read_text()
-    assert '"render": window.OrochiSafe.maxmindCell' in src
-    assert "return data + ' <a" not in src
+    js = (SAFE_HTML_JS.parent / "orochi_workbench.js").read_text()
+    assert "render: window.OrochiSafe.maxmindCell" in js
+    assert "return data + ' <a" not in js
+
+
+def test_workbench_index_has_no_inline_js(client, admin):
+    host = Host.objects.create(name=f"wb-{uuid4().hex[:6]}")
+    for status_val in (DUMP_STATUS_COMPLETED, 6):
+        dump = Dump.objects.create(
+            operating_system="Windows",
+            name=f"wb_{uuid4().hex[:6]}",
+            index=str(uuid4()),
+            author=admin,
+            host=host,
+            upload=SimpleUploadedFile("wb.raw", b"x"),
+            status=status_val,
+        )
+        assign_perm("can_see", admin, dump)
+    client.force_login(admin)
+    html = client.get(reverse("website:index")).content.decode()
+    assert "orochi_workbench.js" in html
+    assert 'id="orochi-workbench-config"' in html
+    assert "hx-on:" not in html
+    _assert_no_inline_js(html)
+    js = (SAFE_HTML_JS.parent / "orochi_workbench.js").read_text()
+    assert "{%" not in js and "{{" not in js
+    assert "onclick" not in js
+
+
+def test_list_symbols_has_no_inline_js(client, admin):
+    client.force_login(admin)
+    html = client.get(reverse("website:list_symbols")).content.decode()
+    assert "orochi_symbols.js" in html
+    _assert_no_inline_js(html)
+    js = (SAFE_HTML_JS.parent / "orochi_symbols.js").read_text()
+    assert "{%" not in js and "{{" not in js
+    assert "onclick" not in js
+
+
+def test_user_rules_has_no_inline_js(client, admin):
+    client.force_login(admin)
+    html = client.get(reverse("users:rules", kwargs={"username": admin.username})).content.decode()
+    assert "orochi_rules.js" in html
+    assert 'id="orochi-rules-config"' in html
+    _assert_no_inline_js(html)
+    js = (SAFE_HTML_JS.parent / "orochi_rules.js").read_text()
+    assert "{%" not in js and "{{" not in js
+    assert "onclick" not in js
 
 
 @pytest.mark.parametrize(

@@ -99,14 +99,28 @@ def validate_watchlist(watchlist: Watchlist) -> list[str]:
     return errors
 
 
+def text_query_filter(raw_query: str):
+    """Row filter of a text watchlist: full-text (web-search syntax) plus, for a single plain term, a substring match.
+
+    PostgreSQL indexes file names such as ``powershell.exe`` as one token, so the full-text query ``powershell``
+    alone misses them; the global search (and its "Save as watchlist") also matches substrings, and so does this.
+    """
+    from django.db.models import Q
+
+    query = (raw_query or "").strip()
+    condition = Q(search_vector=SearchQuery(query, search_type="websearch", config="english"))
+    if query and not any(ch.isspace() for ch in query) and not query.startswith(("-", '"')):
+        condition |= Q(value__icontains=query)
+    return condition
+
+
 def _match_rows(watchlist: Watchlist, result: Result, scanner=None) -> list[dict[str, Any]]:
     """Rows of ``result`` matched by the watchlist, as ``{value_id, preview, matches}``."""
     rows = Value.objects.filter(result=result)
     if watchlist.kind == Watchlist.KIND_TEXT:
-        query = SearchQuery(watchlist.query, search_type="websearch", config="english")
         return [
             {"value_id": v.pk, "preview": str(v.value)[:240], "matches": [{"query": watchlist.query}]}
-            for v in rows.filter(search_vector=query).only("id", "value")[:MAX_HITS_PER_RESULT]
+            for v in rows.filter(text_query_filter(watchlist.query)).only("id", "value")[:MAX_HITS_PER_RESULT]
         ]
     from orochi.ya.forensics import scan_values_with_yara
 

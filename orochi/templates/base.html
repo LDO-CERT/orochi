@@ -24,7 +24,7 @@
   {% tailwind_css %}
   <link rel="stylesheet" type="text/css" href="{% static 'css/style.css' %}?v=20261130_1" />
   {% endblock %}
-  <script src="{% static 'js/orochi_theme_init.js' %}"></script>
+  <script src="{% static 'js/orochi_theme_init.js' %}?v=20261202_1"></script>
 </head>
 
 
@@ -37,9 +37,9 @@
 
   <!-- Modern Workbench Navbar -->
   <nav class="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 sticky top-0 z-50 shadow-sm transition-colors">
-    <div class="max-w-[100%] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 mx-auto px-3 sm:px-4 py-2">
+    <div class="max-w-[100%] flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 mx-auto px-2 sm:px-4 py-2">
       <!-- Left side: Main toggle & Logo -->
-      <div class="flex items-center space-x-3 shrink-0">
+      <div class="flex items-center space-x-2 sm:space-x-3 shrink-0">
         {% if request.user.is_authenticated and main_page %}
         <button data-drawer-target="sidemenu" data-drawer-toggle="sidemenu" data-drawer-backdrop="false" data-drawer-body-scrolling="true" aria-controls="sidemenu" type="button" class="inline-flex items-center justify-center w-9 h-9 text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer" title="Toggle Navigation Sidebar">
           <span class="sr-only">Toggle Sidebar</span>
@@ -53,7 +53,7 @@
 
       <!-- Center: Global Vector Search Bar Trigger -->
       {% if request.user.is_authenticated %}
-      <div class="flex-1 min-w-[160px] max-w-[240px] 2xl:max-w-sm mx-2 xl:mx-3 hidden sm:block">
+      <div class="flex-1 min-w-[110px] max-w-[200px] 2xl:max-w-sm mx-1.5 xl:mx-2.5 hidden sm:block">
         <button type="button" id="global_search_trigger" class="w-full flex items-center justify-between px-3 py-1.5 text-xs text-zinc-400 bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 border border-zinc-200 dark:border-zinc-700/80 rounded-xl transition-all shadow-2xs group cursor-pointer" title="Global Vector Search (Ctrl+K)">
           <span class="flex items-center gap-2 min-w-0 truncate">
             <i class="fas fa-magnifying-glass text-zinc-400 group-hover:text-blue-500 transition-colors shrink-0"></i>
@@ -74,25 +74,25 @@
 
       <!-- Center/Right: Links and Profile -->
       {% if request.user.is_authenticated %}
-      <div class="flex items-center space-x-1.5 xl:space-x-2.5 md:order-2 shrink-0 justify-end">
+      <div class="flex items-center space-x-1 sm:space-x-1.5 xl:space-x-2.5 md:order-2 shrink-0 min-w-0 max-w-full justify-end">
         <!-- Mobile Search Button -->
-        <button type="button" id="mobile_search_trigger" class="sm:hidden p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Global Search" aria-label="Global Search">
+        <button type="button" id="mobile_search_trigger" class="sm:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Global Search" aria-label="Global Search">
           <i class="fas fa-magnifying-glass text-sm"></i>
         </button>
         <!-- Mobile Navigation Collapse Toggle -->
         {% if not request.user|has_group:"ReadOnly" %}
-        <button type="button" id="mobile-nav-toggle" aria-controls="mobile-nav-menu" aria-expanded="false" class="md:hidden p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Navigation Menu" aria-label="Toggle navigation menu" data-action="toggleMobileNav">
+        <button type="button" id="mobile-nav-toggle" aria-controls="mobile-nav-menu" aria-expanded="false" class="min-[1440px]:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Navigation Menu" aria-label="Toggle navigation menu" data-action="toggleMobileNav">
           <i class="fas fa-bars text-sm"></i>
         </button>
         {% endif %}
         <!-- Navigation Links (Desktop) -->
-        <ul class="hidden md:flex items-center space-x-0.5 xl:space-x-1 font-medium">
+        <ul class="hidden min-[1440px]:flex items-center space-x-0.5 2xl:space-x-1 font-medium">
           {% include "includes/_nav_links.html" with mobile=False %}
         </ul>
 
         <!-- Bookmarks Dropdown -->
         <div class="relative">
-          <button id="bookmarksDropdownButton" data-dropdown-toggle="bookmarksDropdown" class="group inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all cursor-pointer">
+          <button id="bookmarksDropdownButton" data-dropdown-toggle="bookmarksDropdown" class="group inline-flex items-center gap-1 sm:gap-1.5 px-1 sm:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all cursor-pointer">
             <i class="fa fa-bookmark text-sm text-zinc-400 dark:text-zinc-500 group-hover:text-amber-500 transition-colors"></i>
             <span class="hidden sm:inline">{% trans "Bookmarks" %}</span>
             <i class="fas fa-chevron-down text-[10px] text-zinc-400 ml-0.5"></i>
@@ -121,11 +121,11 @@
 
         <!-- User Dropdown -->
         <div class="relative">
-          <button id="userDropdownButton" data-dropdown-toggle="userDropdown" class="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all border border-zinc-200 dark:border-zinc-700/80 shadow-sm cursor-pointer">
-            <div class="w-5 h-5 rounded-full bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-300 flex items-center justify-center text-[10px]">
+          <button id="userDropdownButton" data-dropdown-toggle="userDropdown" class="inline-flex items-center gap-1 sm:gap-2 px-1.5 sm:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all border border-zinc-200 dark:border-zinc-700/80 shadow-sm cursor-pointer">
+            <div class="w-5 h-5 rounded-full bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-300 flex items-center justify-center text-[10px] shrink-0">
               <i class="fa fa-user"></i>
             </div>
-            <span class="max-w-[110px] truncate font-semibold">{{request.user}}</span>
+            <span class="max-w-[48px] sm:max-w-[100px] truncate font-semibold">{{request.user}}</span>
             <i class="fas fa-chevron-down text-[10px] text-zinc-400"></i>
           </button>
           <div id="userDropdown" class="z-50 hidden bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-700/60 rounded-xl shadow-xl w-64">
@@ -171,14 +171,14 @@
         </div>
 
         <!-- Right Tool Controls: Unified Activity & Tasks Drawer Trigger -->
-        <div class="flex items-center pl-2 ml-1 border-l border-zinc-200 dark:border-zinc-700 space-x-2">
-          <button type="button" id="activity_drawer_toggle" data-drawer-target="activityDrawer" data-drawer-toggle="activityDrawer" data-drawer-placement="right" aria-controls="activityDrawer" class="relative inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-blue-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg px-2.5 py-1.5 transition-all shadow-sm group cursor-pointer" title="Activity Center: Dask Tasks & History Log">
+        <div class="flex items-center pl-1 sm:pl-2 ml-0.5 sm:ml-1 border-l border-zinc-200 dark:border-zinc-700 space-x-1 sm:space-x-2">
+          <button type="button" id="activity_drawer_toggle" data-drawer-target="activityDrawer" data-drawer-toggle="activityDrawer" data-drawer-placement="right" aria-controls="activityDrawer" class="relative inline-flex items-center gap-1 sm:gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-blue-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg px-1.5 sm:px-2.5 py-1.5 transition-all shadow-sm group cursor-pointer" title="Activity Center: Dask Tasks & History Log">
             <span id="activity_icon" class="text-zinc-400 group-hover:text-blue-500 transition-colors">
               <i class="fas fa-bars-progress"></i>
             </span>
-            <span class="hidden sm:inline font-medium">Activity</span>
+            <span class="hidden sm:max-[1439px]:inline 2xl:inline font-medium">Activity</span>
             <span id="tasks_running" class="font-bold text-[11px] bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 px-1.5 py-0.5 rounded">0</span>
-            <span id="tasks_queued_badge" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full">0</span>
+            <span id="tasks_queued_badge" class="hidden whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full">0</span>
             <span id="activity_unread_dot" class="hidden w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-zinc-800 absolute -top-1 -right-1 animate-pulse"></span>
           </button>
         </div>
@@ -186,7 +186,7 @@
       {% endif %}
     </div>
     {% if request.user.is_authenticated and not request.user|has_group:"ReadOnly" %}
-    <div id="mobile-nav-menu" class="hidden md:hidden border-t border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-4 py-2">
+    <div id="mobile-nav-menu" class="hidden min-[1440px]:hidden border-t border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-4 py-2">
       <ul class="flex flex-col space-y-1 font-medium">
         {% include "includes/_nav_links.html" with mobile=True %}
       </ul>
@@ -438,17 +438,17 @@
   {% block modal %}
   {% endblock modal %}
   {% block javascript %}
-  <script src="{% static 'js/orochi_safe_html.js' %}" type="text/javascript"></script>
-  <script src="{% static 'js/orochi_csp.js' %}" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261202_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_csp.js' %}?v=20261202_3" type="text/javascript"></script>
   <script src="{% static 'js/sweetalert2.all.min.js' %}"></script>
   <script src="{% static 'js/flowbite.min.js' %}"></script>
   <script src="{% static 'js/htmx/htmx.min.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/orochi_htmx_patch.js' %}" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_htmx_patch.js' %}?v=20261202_1" type="text/javascript"></script>
   <script defer src="{% static 'js/components.js' %}" type="text/javascript" language="javascript"></script>
   <script defer src="{% static 'js/fontawesome/all.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/jquery-3.7.1.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/dataTables.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/orochi_datatables_init.js' %}" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_datatables_init.js' %}?v=20261202_1" type="text/javascript"></script>
   <script src="{% static 'js/datatables/dataTables.buttons.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/jszip.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/buttons.html5.min.js' %}" type="text/javascript" language="javascript"></script>

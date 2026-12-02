@@ -49,7 +49,7 @@
   * **AI narrative** [[#1668](https://github.com/LDO-CERT/orochi/issues/1668)]: restricts to local LLM endpoints by default and grounds all PIDs, offsets, and hashes in citations.
   * **Roles & security** [[#1567](https://github.com/LDO-CERT/orochi/issues/1567)]: stricter ReadOnly/Reviewer enforcement across UI and API (YARA rules, playbooks, folder deletion, MISP export), CSV formula neutralization, safer file access, and XSS hardening.
   * **API & email fixes** [[#1661](https://github.com/LDO-CERT/orochi/issues/1661)]: consistent HTTP error codes across endpoints, plugin parameters preserved on cached dumps, working API password reset, and user email preferred for email notifications.
-  * **Dependencies**: updated `volatility3` (fixing Windows 7 x64 kernel base detection), `dask`, `django-allauth`, `gunicorn`, `pymisp`, and `yara-x`.
+  * **Dependencies**: updated `Django` to `6.1.4` (security releases), `volatility3` (fixing Windows 7 x64 kernel base detection), `dask`, `django-allauth`, `gunicorn`, `pymisp`, and `yara-x`.
 
   ### For Administrators
   * **Operations dashboard (`/operations`)**: monitor disk usage, Dask workers, Recycle Bin, database table sizes, and run or schedule periodic maintenance jobs (`manage.py run_scheduled_jobs`).
