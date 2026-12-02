@@ -29,6 +29,15 @@ from orochi.users.models import APIToken
 router = Router()
 
 
+def _scope_level(scopes: list[str] | None) -> int:
+    """Privilege rank of a token's scopes: read (1) < write (2) < admin or unrestricted (3)."""
+    if not scopes or APIToken.SCOPE_ADMIN in scopes:
+        return 3
+    if APIToken.SCOPE_WRITE in scopes:
+        return 2
+    return 1
+
+
 @router.post("/", response={200: UserOutSchema, 403: None}, auth=None)
 def login(request, data: LoginIn):
     # Authenticate against all configured backends (ModelBackend, LDAP, AllAuth)
@@ -83,6 +92,17 @@ def create_token(request, data: APITokenCreateIn):
             expires_at = timezone.make_aware(expires_at, timezone.get_current_timezone())
         if expires_at <= timezone.now():
             return Status(400, {"errors": "Expiration date must be in the future."})
+
+    # A token minted with a Bearer token can't be broader or longer-lived than the token used to create it
+    caller_token = getattr(request, "api_token", None)
+    if caller_token is not None:
+        if _scope_level(requested_scopes) > _scope_level(caller_token.scopes):
+            return Status(400, {"errors": "A new token cannot have broader scopes than the token used to create it."})
+        if caller_token.expires_at is not None:
+            if expires_at is None:
+                expires_at = caller_token.expires_at
+            elif expires_at > caller_token.expires_at:
+                return Status(400, {"errors": "A new token cannot expire after the token used to create it."})
 
     token_instance, raw_token = APIToken.generate_token(
         user=request.user,
