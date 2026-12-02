@@ -283,7 +283,7 @@ To upload a memory dump:
 
 ### Folder Organization & Autocomplete
 
-The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose), shown on hover and on the page you are on.
+The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on.
 
 Orochi allows you to organize multiple memory dumps into collapsible folders in the sidebar:
 
@@ -493,7 +493,9 @@ Key capabilities:
 - **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). In the global search, **Save as watchlist** creates one from the current query.
 - **YARA**: inline rules, one of your (or the public) custom rules, else your default ruleset; the rules are compiled when you save.
 
-Optional filters restrict a watchlist to one operating system or to some plugins. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button runs a watchlist on the existing results of your dumps. ReadOnly users can open the page but not create watchlists.
+Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.
+
+![Watchlists management table, hits panel, and creation form](images/126_watchlists.png)
 
 ---
 
@@ -523,9 +525,11 @@ For timeline and delta analysis of the same machine captured at two points in ti
   - Lists all common plugins executed across both captures, indicating whether deltas were detected, with direct access to full side-by-side JSON diffs.
 
 ### 3. Host page & automatic diffs
-Every host has a page (`/host/<id>/`, opened by clicking the host name in the sidebar): its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a chart of the risk score over time, and the list of changes between consecutive dumps. Analysts can set the host **criticality** and **tags** there.
+Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Analysts can set the host **criticality** and **tags** there.
 
-When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and **Compare** diffs any two dumps of the host.
+When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
+
+![Host detail page with risk trend chart, automatic consecutive dump diffs, and visible dumps table](images/127_host_detail_diffs.png)
 
 You can launch Temporal Diff directly by clicking the **Temporal Diff** button in the analysis toolbar whenever two dumps are active, or via the notification banner when checking two dumps in the workbench.
 
@@ -697,6 +701,8 @@ Drag blocks from the left (or click them), connect an output to the input of the
 
 Each block runs at most once per launch. A condition on a plugin that is still running waits for it; a completed plugin is not re-run unless *Re-run completed plugins* is ticked or the block passes parameters. The dump's **Playbooks** page shows the latest workflow run and what every block decided.
 
+![Workflow Playbooks editor with blocks palette, Drawflow canvas, and node inspector](images/125_workflow_playbook_editor.png)
+
 ### Auto-Run on Upload
 The **Auto-run: ON/OFF** toggle on each playbook card (built-in or custom) is personal, like the automatic flag of plugins: when it is on, every dump *you* upload with the playbook's operating system queues the playbook as soon as the automatic plugins are dispatched (or after its missing symbols have been built automatically). `GET /api/playbooks/{playbook_id}/status/{index}` reports the state and row count of each plugin of the playbook on a dump.
 
@@ -854,7 +860,7 @@ Bookmarks let you quickly return to specific filtered results.
 
 ![bookmarks](animations/bookmarks.gif)
 
-Starred bookmarks appear in the quick-access menu. Non-starred ones are accessible under **Bookmarks** in the admin panel.
+Starred bookmarks appear in the quick-access **Bookmarks** dropdown in the top bar. All bookmarks (starred and unstarred) are accessible under **Bookmarks › Manage Bookmarks** (`/users/<username>/bookmarks/`) as well as in the Django Admin under **Bookmarks**.
 
 > 💡 **Tip:** Bookmarks can reference queries across multiple dumps.
 
@@ -990,11 +996,11 @@ Exported files, indicators, and AV signatures appear as correlated MISP objects 
 
 ## Deleting Dumps
 
-Deleting a dump removes it and all associated plugin results permanently.
+Deleting a dump moves it to the **Recycle Bin** (hidden from the sidebar, search, cases, and API while keeping its files and results on disk for `DUMP_RETENTION_DAYS` days, `7` by default), where Analysts and Admins can **Restore** it or **Delete permanently**.
 
 ![dump-delete](animations/delete.gif)
 
-> ⚠️ **Warning:** This action cannot be undone.
+> ⚠️ **Warning:** Clicking **Delete permanently** in the Recycle Bin (or deleting a dump when `DUMP_RETENTION_DAYS = 0`, or via `DELETE /api/dumps/<index>?permanent=true`) removes the dump, its files, and all associated plugin results immediately and cannot be undone.
 
 ---
 

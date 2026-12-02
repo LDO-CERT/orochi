@@ -141,7 +141,8 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `ENABLE_CTF_APP`                                                                                                                                                                                               | `True`                         | Enables or disables the dedicated `orochi.ctf` Django app (CTF UI, admin, and `/api/cases/*/ctf/*` routes).                |
 | `API_RATE_LIMIT_PER_MINUTE`                                                                                                                                                                                    | `300`                          | Fixed-window Redis rate limit per minute for `/api/*` requests (`0` = disabled); sets `X-RateLimit-*` headers and HTTP `429`. |
 | `CSP_REPORT_ONLY_POLICY`                                                                                                                                                                                       | `""` (disabled)                | Optional `Content-Security-Policy-Report-Only` header value attached to HTTP responses for safe CSP rollout monitoring.    |
-| `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `DUMP_RETENTION_DAYS`, `IOC_ENRICHMENT_TTL_HOURS`, `PERIODIC_*_HOURS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below                      | **Initial values** of the runtime settings below.                                                                          |
+| `LLM_ALLOW_REMOTE_ENDPOINT`                                                                                                                                                                                    | `False`                        | Allow non-local/non-private Ollama LLM URLs; disabled by default so memory evidence never leaves your network unintentionally. |
+| `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `KEEP_ORIGINAL_UPLOAD`, `DUMP_RETENTION_DAYS`, `IOC_ENRICHMENT_TTL_HOURS`, `PERIODIC_*_HOURS`, `WORKFLOW_RUN_TIMEOUT_HOURS`, `*_RETENTION_DAYS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below                      | **Initial values** of the runtime settings below.                                                                          |
 
 ### Runtime Settings (Extra Settings)
 
@@ -436,7 +437,7 @@ Orochi defines four distinct operational roles with cascading capability levels 
 | **Admin**    |       `40`       | Full administrative authority (`is_superuser` / `is_staff` or `Admin` group). Unrestricted plugin execution (including disk-heavy memory dumpers and VAD scanners), symbol management, plugin installation, dump deletion, and user role administration.                                                          |
 | **Analyst**  |       `30`       | Standard forensic investigator (default for users without an explicit role group). Can upload dumps, execute default and analyst-tier plugins (`PsList`, `NetScan`, `Malfind`, etc.), manage cases/playbooks, add row annotations, and evaluate triage findings.                                                  |
 | **Reviewer** |       `20`       | Auditor / Junior investigator. Read-only dump inspection with authorization to run safe, non-invasive informational plugins (e.g., `windows.info.Info`). Blocked from running heavy or dumping plugins.                                                                                                           |
-| **ReadOnly** |       `10`       | Pure audit access. Can view plugin results, cases, and timelines, view `/playbooks` in Read-Only Mode, and participate as a **CTF Solver** in CTF-enabled cases, but strictly forbidden from triggering any plugin execution, uploading dumps, managing YARA rules (`/users/<username>/rules/`), or editing data. |
+| **ReadOnly** |       `10`       | Pure audit access. Can view plugin results, cases, and timelines, view `/playbooks` and `/watchlists` in Read-Only Mode, and participate as a **CTF Solver** in CTF-enabled cases, but strictly forbidden from triggering any plugin execution, uploading dumps, managing YARA rules (`/users/<username>/rules/`), or editing data. |
 
 #### 2. Per-Plugin Minimum Role (`min_role`)
 Each Volatility plugin in Orochi defines a `min_role` attribute:
@@ -453,7 +454,7 @@ Organizations frequently have senior analysts who require temporary or selective
 - **`False` (Explicitly Denied)**: Revokes execution authorization from this specific user even if their role would otherwise permit it.
 
 #### 4. UI & Enforcement Matrix (`role_required` 403 Behavior)
-- **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view, YARA Rules management at `/users/<username>/rules/`, `/ya/detail`, `/ya/upload`, or rules/customrules mutation APIs) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop. `/playbooks` renders in Read-Only Mode for `ReadOnly` users without the Create/Edit modal.
+- **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view, YARA Rules management at `/users/<username>/rules/`, `/ya/detail`, `/ya/upload`, or rules/customrules mutation APIs) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop. `/playbooks` and `/watchlists` render in Read-Only Mode for `ReadOnly` users (with top-bar navigation links hidden and Create/Edit/Delete controls disabled).
 - **Sidebar Plugin Component (`<orochi-plugin>`)**: Restricted plugins display a lock badge (`fa-lock`) with tooltip indicating minimum role required. Clicking a restricted plugin shows an informative alert.
 - **Action Buttons (`partial_note.html`)**: The "Rerun" button is replaced with a locked badge if the user lacks execution permission.
 - **Parameter Modal (`/parameters`)**: Returns HTTP 403 Forbidden if accessed without proper role or override.
@@ -696,7 +697,7 @@ Orochi provides automated host-level scripts under `scripts/postgres/`:
 
 ### Fast Docker Startup Flags
 
-The `django_wsgi` entrypoint (`compose/local/django/start`) exposes three environment flags to optimize container boot time:
+The `django_wsgi` entrypoint (`compose/local/django/start`) exposes five environment flags to optimize container boot time:
 
 | Variable                 | Default | Behavior                                                                                                                                                                                                                       |
 | :----------------------- | :-----: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -991,6 +992,16 @@ Administrators can also run specialized management commands via `docker compose 
   ```bash
   python manage.py run_dwarf --elf /path/to/vmlinux --system-map /path/to/System.map --async
   ```
+- **`run_btf`**: Generate Volatility 3 Linux ISF symbols from BTF metadata (`/sys/kernel/btf/vmlinux` or stripped `vmlinux`) + `System.map` + kernel banner using `btf2json`:
+  ```bash
+  python manage.py run_btf --btf /path/to/vmlinux.btf --system-map /path/to/System.map --banner "Linux version ..." --async
+  ```
+- **`backfill_host_diffs`**: Compute missing automatic diffs between consecutive completed dumps of each host (or a specific `--host NAME`):
+  ```bash
+  python manage.py backfill_host_diffs [--host WORKSTATION-01]
+  ```
+- **`purge_recycle_bin`**: Synchronously purge soft-deleted dumps older than `DUMP_RETENTION_DAYS` (or `--days N` / `--all`).
+- **`yara_feeds_update`**: Synchronize due auto-update YARA feeds (`--interval 24`, optional `--no-compile`).
 - **`seed_report_templates`**: Seed default DOCX and HTML investigation report templates for Cases:
   ```bash
   python manage.py seed_report_templates

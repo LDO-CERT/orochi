@@ -51,6 +51,7 @@ _Comprehensive REST API and Developer Integration Reference_
     - [10. Auto-Triage Playbooks API (`/api/playbooks/`)](#10-auto-triage-playbooks-api-apiplaybooks)
     - [11. Users \& Roles API (`/api/users/`)](#11-users--roles-api-apiusers)
     - [12. Global Search API (`/api/search/`)](#12-global-search-api-apisearch)
+    - [12b. Watchlists API (`/api/watchlists/`)](#12b-watchlists-api-apiwatchlists)
     - [13. Admin API (`/api/admin/`)](#13-admin-api-apiadmin)
   - [Official Python Client \& CLI (`orochi-client`)](#official-python-client--cli-orochi-client)
   - [Python Integration Example](#python-integration-example)
@@ -126,14 +127,14 @@ Authenticate sessions, manage passwords, and issue personal programmatic Bearer 
 | -------- | ---------------------------------- | ----------------------------------------------- | ------------ |
 | `POST`   | `/api/auth/`                       | Authenticate with username/password (session)   | Public       |
 | `DELETE` | `/api/auth/`                       | Log out current session (`204 No Content`)      | Session Auth |
-| `GET`    | `/api/auth/tokens/`                | List all active API tokens for current user     | Session Auth |
-| `POST`   | `/api/auth/tokens/`                | Create a new personal API token (`201 Created`) | Session Auth |
-| `DELETE` | `/api/auth/tokens/{token_id}/`     | Revoke and permanently delete an API token      | Token Owner  |
-| `POST`   | `/api/auth/request_password_reset` | Trigger password reset email (`204 No Content`) | Public       |
-| `POST`   | `/api/auth/reset_password`         | Complete password reset using email token       | Public       |
-| `POST`   | `/api/auth/change_password`        | Change current user's password                  | Session Auth |
+| `GET`    | `/api/auth/tokens/`                | List all active API tokens for current user     | Authenticated (Session / Bearer) |
+| `POST`   | `/api/auth/tokens/`                | Create a new personal API token (`201 Created`) | Authenticated (Session / Bearer) |
+| `DELETE` | `/api/auth/tokens/{token_id}/`     | Revoke and permanently delete an API token      | Token Owner (Session / Bearer)   |
+| `POST`   | `/api/auth/request_password_reset` | Trigger password reset email (`204 No Content`) | Public                           |
+| `POST`   | `/api/auth/reset_password`         | Complete password reset using email token       | Public                           |
+| `POST`   | `/api/auth/change_password`        | Change current user's password                  | Authenticated (Session / Bearer) |
 
-> 🔒 **Note:** Token management endpoints (`/api/auth/tokens/`) intentionally require Django session authentication (`django_auth`) rather than an existing Bearer token so a leaked token cannot mint new tokens.
+> 🔒 **Note:** Token management endpoints (`/api/auth/tokens/`) accept dual authentication (Django session with CSRF or an active `Authorization: Bearer oro_...` token with `write` or full scope). A token created with a Bearer token cannot have broader scopes than that token (`read` < `write` < `admin`/unrestricted) and cannot expire after it; when no `expires_at` is given it inherits the caller's expiry. For best security hygiene, manage tokens from **Account Settings › API Tokens** (`/users/tokens/`) or with a short-lived session.
 
 #### Create Personal API Token
 ```http
@@ -996,7 +997,7 @@ Inspect and trigger Volatility symbol table updates. Modifying symbols requires 
 | `POST`   | `/api/symbols/upload`          | Upload custom ISF `.json`/`.json.xz` symbol files                  | **Admin Only** |
 | `POST`   | `/api/symbols/upload_packages` | Upload symbol archive packages (`.zip`)                            | **Admin Only** |
 | `DELETE` | `/api/symbols/delete`          | Delete a symbol file by `path` query parameter                     | **Admin Only** |
-| `POST`   | `/api/symbols/isf_download`    | Download ISF symbol tables from a remote URL                       | Authenticated  |
+| `POST`   | `/api/symbols/isf_download`    | Download ISF symbol tables from a remote URL                       | **Admin Only** |
 | `POST`   | `/api/symbols/dwarf_generate`  | Generate Volatility 3 Linux ISF symbol from ELF & System.map       | **Admin Only** |
 | `POST`   | `/api/symbols/btf_generate`    | Generate Volatility 3 Linux ISF symbol from BTF (`btf2json`)       | **Admin Only** |
 | `GET`    | `/api/symbols/diagnostics`     | Check health and banner resolution of Volatility symbols           | Authenticated  |
