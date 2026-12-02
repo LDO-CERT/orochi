@@ -5,15 +5,16 @@ import mmap
 import os
 import re
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, Q
 from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound, JsonResponse
-from django.http.response import HttpResponse
+from django.http.response import FileResponse, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -60,6 +61,7 @@ from orochi.website.models import (
     ValueAnnotation,
 )
 from orochi.website.plugin_summaries import build_plugin_analysis_summaries
+from orochi.website.result_query import apply_column_sort, apply_json_column_filters
 from orochi.website.roles import (
     ROLE_ANALYST,
     can_execute_plugin,
@@ -235,15 +237,15 @@ def generate(request):
                 )
             res = res.filter(search_q)
 
-    # second filtering on each column (dump/plugin in SQL, plus JSONB coarse pre-filter)
-    has_json_col_filters = False
-    if filters:
-        for k, v in dict_filters.items():
-            if k.startswith("orochi_"):
-                res = res.filter(**{f"{k}__icontains": v})
-            else:
-                has_json_col_filters = True
-                res = res.filter(value__icontains=v)
+    # second filtering on each column: dump/plugin annotations, then JSONB keys, all in SQL
+    json_col_filters = {}
+    for k, v in dict_filters.items():
+        if k.startswith("orochi_"):
+            res = res.filter(**{f"{k}__icontains": v})
+        else:
+            json_col_filters[k] = v
+    if json_col_filters:
+        res = apply_json_column_filters(res, json_col_filters)
 
     try:
         _ = Service.objects.get(name=SERVICE_MISP)
@@ -282,50 +284,15 @@ def generate(request):
                 list_row.append("-")
         return list_row
 
-    # Fast-path SQL pagination when no explicit order[0][column] or JSON column post-filter is active
-    has_explicit_sort = request.GET.get("order[0][column]") is not None and sort_column < len(ui_columns)
-    if not has_explicit_sort and not has_json_col_filters:
-        filtered = res.count()
-        paged_items = list(res.order_by("id")[start : start + length])
-        paged_data = [(_build_list_row(item), item) for item in paged_items]
-    else:
-        raw_data = []
-        for item in res.iterator(chunk_size=2000):
-            val = item["value"]
-            if has_json_col_filters:
-                skip = False
-                for k, k_filter in dict_filters.items():
-                    if not k.startswith("orochi_"):
-                        v = val.get(k)
-                        if not (v and k_filter in str(v)):
-                            skip = True
-                            break
-                if skip:
-                    continue
-            raw_data.append((_build_list_row(item), item))
-
-        filtered = len(raw_data)
-
-        if sort_column < len(ui_columns):
-
-            def _sort_key(d):
-                v = d[0][sort_column]
-                if v is None or v == "-":
-                    return (2, 0.0, "")
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    return (0, float(v), "")
-                s = str(v)
-                try:
-                    return (0, float(s), "")
-                except ValueError:
-                    return (1, 0.0, s.lower())
-
-            raw_data.sort(
-                key=_sort_key,
-                reverse=sort_order == "desc",
-            )
-
-        paged_data = raw_data[start : start + length]
+    # Sorting and pagination happen in SQL, so only the requested page is loaded
+    sort_col_name = None
+    if request.GET.get("order[0][column]") is not None and 0 <= sort_column < len(ui_columns):
+        sort_col_name = ui_columns[sort_column]
+        if sort_col_name == "actions":
+            sort_col_name = None
+    res = apply_column_sort(res, sort_col_name, descending=sort_order == "desc")
+    filtered = res.count()
+    paged_data = [(_build_list_row(item), item) for item in res[start : start + length]]
 
     annotations_by_val = defaultdict(list)
     if has_actions and paged_data:
@@ -519,10 +486,10 @@ def export_plugin_result(request):
     """Server-side full-result export in CSV, JSON, XLSX, or XML (Issue #1559)."""
     from orochi.website.result_export import (
         build_export_filename,
-        export_rows_csv,
-        export_rows_json,
-        export_rows_xlsx,
-        export_rows_xml,
+        iter_rows_csv,
+        iter_rows_json,
+        iter_rows_xml,
+        write_rows_xlsx,
     )
 
     indexes = request.GET.getlist("indexes[]") or request.GET.getlist("indexes")
@@ -546,54 +513,61 @@ def export_plugin_result(request):
         if dump not in allowed_dumps:
             return HttpResponse("Unauthorized", status=403)
 
-    qs = (
-        Value.objects.select_related("result__dump")
-        .filter(
-            result__dump__in=dumps,
-            result__plugin=plugin,
-            result__result=RESULT_STATUS_SUCCESS,
-        )
-        .order_by("pk")
-    )
+    qs = Value.objects.filter(
+        result__dump__in=dumps,
+        result__plugin=plugin,
+        result__result=RESULT_STATUS_SUCCESS,
+    ).order_by("pk")
     if search_val:
         qs = qs.filter(Q(value__icontains=search_val) | Q(result__dump__name__icontains=search_val))
 
     multi_dump = len(dumps) > 1
     columns: list[str] = ["dump"] if multi_dump else []
-    seen_cols: set[str] = set(columns)
-    rows: list[dict] = []
+    # Header first (computed in SQL), then rows streamed in chunks: memory stays flat on huge results
+    columns += [k for k in _export_value_keys(qs) if k not in SYSTEM_COLUMNS and k != "__children" and k not in columns]
 
-    for val_obj in qs.iterator(chunk_size=2000):
-        raw = val_obj.value if isinstance(val_obj.value, dict) else {}
-        row: dict = {}
-        if multi_dump:
-            row["dump"] = val_obj.result.dump.name
-        for k, v in raw.items():
-            if k in SYSTEM_COLUMNS or k == "__children":
-                continue
-            if k not in seen_cols:
-                seen_cols.add(k)
-                columns.append(k)
-            row[k] = v
-        rows.append(row)
+    def _rows():
+        for value, dump_name in qs.values_list("value", "result__dump__name").iterator(chunk_size=2000):
+            row: dict = {"dump": dump_name} if multi_dump else {}
+            if isinstance(value, dict):
+                row.update(value)
+            yield row
 
     filename = build_export_filename([d.name for d in dumps], plugin.name, fmt)
-    if fmt == "csv":
-        content = export_rows_csv(columns, rows)
-        content_type = "text/csv; charset=utf-8"
-    elif fmt == "json":
-        content = export_rows_json(columns, rows)
-        content_type = "application/json; charset=utf-8"
-    elif fmt == "xlsx":
-        content = export_rows_xlsx(columns, rows)
-        content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    if fmt == "xlsx":
+        # A zip can't be streamed byte-for-byte cheaply here: build it in a spooled temp file, then serve it
+        tmp = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+        write_rows_xlsx(columns, _rows(), tmp)
+        tmp.seek(0)
+        response = FileResponse(tmp, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     else:
-        content = export_rows_xml(columns, rows)
-        content_type = "application/xml; charset=utf-8"
-
-    response = HttpResponse(content, content_type=content_type)
+        streamers = {
+            "csv": (iter_rows_csv, "text/csv; charset=utf-8"),
+            "json": (iter_rows_json, "application/json; charset=utf-8"),
+            "xml": (iter_rows_xml, "application/xml; charset=utf-8"),
+        }
+        streamer, content_type = streamers.get(fmt, streamers["xml"])
+        response = StreamingHttpResponse(streamer(columns, _rows()), content_type=content_type)
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
+
+
+def _export_value_keys(qs) -> list[str]:
+    """JSONB object keys of the rows in ``qs``, in first-seen order (row ``pk``, then key position), via SQL."""
+    sub_sql, params = qs.order_by().values("id", "value").query.sql_with_params()
+    sql = (
+        "SELECT k FROM ("
+        "  SELECT DISTINCT ON (e.k) e.k, v.id, e.ord"
+        f"  FROM ({sub_sql}) v"
+        "  CROSS JOIN LATERAL jsonb_object_keys("
+        "    CASE WHEN jsonb_typeof(v.value) = 'object' THEN v.value ELSE '{}'::jsonb END"
+        "  ) WITH ORDINALITY AS e(k, ord)"
+        "  ORDER BY e.k, v.id, e.ord"
+        ") keys ORDER BY id, ord"
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        return [row[0] for row in cursor.fetchall()]
 
 
 @login_required
@@ -1346,10 +1320,10 @@ def download(request):
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
 
-    with open(real_path, "rb") as fh:
-        response = HttpResponse(fh.read(), content_type="application/force-download")
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
-        return response
+    # Streamed from disk in blocks: dumps can be many GB
+    response = FileResponse(open(real_path, "rb"), content_type="application/force-download")  # noqa: SIM115
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
+    return response
 
 
 @login_required

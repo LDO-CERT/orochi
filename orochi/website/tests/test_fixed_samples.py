@@ -482,7 +482,7 @@ def test_download_fixed_sample(client, admin, readonly_user, synthetic_dump, syn
     response = client.get(url, {"path": str(download_file)})
     assert response.status_code == 200
     assert "sample.vmem" in response["Content-Disposition"]
-    assert len(response.content) == 64 * 1024
+    assert len(b"".join(response.streaming_content)) == 64 * 1024
 
     # Readonly user without permission gets 404
     client.force_login(readonly_user)
