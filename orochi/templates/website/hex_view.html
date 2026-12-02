@@ -59,6 +59,11 @@
     </div>
     {% endif %}
 
+    <div id="hex-error-banner" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-800 dark:text-rose-200 shadow-2xs" role="alert">
+        <i class="fa-solid fa-triangle-exclamation text-rose-500 text-sm shrink-0"></i>
+        <span id="hex-error-message">Unable to load hex data.</span>
+    </div>
+
     <div class="rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden shadow-2xs">
         <table class="w-full text-zinc-800 dark:text-zinc-200" id="hex_example">
             <thead class="bg-zinc-50/80 dark:bg-zinc-800 text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-700">
@@ -161,13 +166,38 @@
 
         var last = targetOffsetNum !== null ? targetOffsetNum : 0;
 
+        function showHexError(msg) {
+            $("#hex-error-message").text(msg || "Unable to load hex data.");
+            $("#hex-error-banner").removeClass("hidden");
+            $("#hex_example_processing").hide();
+            var $tbody = $("#hex_example tbody");
+            if ($tbody.length) {
+                $tbody.html(
+                    '<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-rose-600 dark:text-rose-400"></td></tr>'
+                );
+                $tbody.find("td").text(msg || "Unable to load hex data.");
+            }
+        }
+
         var table = $("#hex_example").DataTable({
             "processing": true,
             "serverSide": true,
             "ajax": {
                 "url": "{% url 'website:get_hex' index %}",
+                "dataSrc": function(json) {
+                    if (json && json.error) {
+                        showHexError(json.error);
+                        return [];
+                    }
+                    $("#hex-error-banner").addClass("hidden");
+                    return json.data || [];
+                },
                 "error": function(xhr, error, code) {
                     console.warn("Hex DataTables error:", error, code, xhr);
+                    var msg = (xhr && xhr.responseJSON && xhr.responseJSON.error)
+                        ? xhr.responseJSON.error
+                        : "Unable to load hex data (HTTP " + (xhr ? xhr.status : "error") + ").";
+                    showHexError(msg);
                 }
             },
             "bSort": false,

@@ -40,14 +40,10 @@ def create_bookmarks(request, bookmarks_in: BookmarksInSchema):
     if not (bookmarks_in.name or "").strip():
         return Status(400, {"errors": "Bookmark name is required"})
     try:
-        indexes = []
-        ok_indexes = list(get_objects_for_user(request.user, "website.can_see").values_list("index", flat=True))
-        for index_id in bookmarks_in.selected_indexes.split(","):
-            index_id = str(index_id)
-            if index_id not in ok_indexes:
-                continue
-            index = get_object_or_404(Dump, index=index_id)
-            indexes.append(index)
+        requested_ids = [idx.strip() for idx in bookmarks_in.selected_indexes.split(",") if idx.strip()]
+        indexes = list(
+            get_objects_for_user(request.user, "website.can_see", klass=Dump).filter(index__in=requested_ids)
+        )
         if indexes:
             plugin = get_object_or_404(Plugin, name=bookmarks_in.selected_plugin)
             bookmark = Bookmark.objects.create(
@@ -59,9 +55,7 @@ def create_bookmarks(request, bookmarks_in: BookmarksInSchema):
                 name=bookmarks_in.name,
                 query=bookmarks_in.query,
             )
-            bookmark.save()
-            for index in indexes:
-                bookmark.indexes.add(index)
+            bookmark.indexes.add(*indexes)
             return Status(201, bookmark)
         return Status(400, {"errors": "No valid indexes selected"})
     except (psycopg2.errors.UniqueViolation, django.db.utils.IntegrityError):

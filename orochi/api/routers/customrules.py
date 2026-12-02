@@ -19,6 +19,7 @@ from orochi.api.models import (
     SuccessResponse,
     TableFilter,
 )
+from orochi.api.permissions import ninja_test_required
 from orochi.api.security import dual_auth
 from orochi.website.models import CustomRule
 from orochi.website.storage import sanitize_filename, unique_path_in_dir
@@ -56,6 +57,7 @@ def list_custom_rules(request: HttpRequest, draw: int | None, filters: TableFilt
     url_name="default_customrule",
     response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
 )
+@ninja_test_required("is_not_readonly")
 def default_custom_rule(request, id: int):
     """
     Set a custom rule as the default.
@@ -105,8 +107,9 @@ def default_custom_rule(request, id: int):
     "/publish",
     auth=dual_auth,
     url_name="publish_customrule",
-    response={200: SuccessResponse, 400: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut},
 )
+@ninja_test_required("is_not_readonly")
 def publish_custom_rules(request, info: ListStrAction):
     """Publish or unpublish the user's own custom rules listed in ``rule_ids``."""
     try:
@@ -164,8 +167,9 @@ def download_custom_rule(request, id: int):
     "/",
     auth=dual_auth,
     url_name="delete_customrules",
-    response={200: SuccessResponse, 400: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut},
 )
+@ninja_test_required("is_not_readonly")
 def delete_custom_rules(request, info: ListStr):
     """
     Summary:

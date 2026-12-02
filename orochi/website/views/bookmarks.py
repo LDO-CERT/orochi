@@ -39,17 +39,11 @@ def add_bookmark(request):
         form = BookmarkForm(request.POST)
         if form.is_valid():
             try:
-                indexes = []
-                ok_indexes = list(get_objects_for_user(request.user, "website.can_see").values_list("index", flat=True))
                 selected = form.cleaned_data.get("selected_indexes", "")
-                for index_id in selected.split(","):
-                    index_id = str(index_id).strip()
-                    if not index_id:
-                        continue
-                    if index_id not in ok_indexes:
-                        continue
-                    index = get_object_or_404(Dump, index=index_id)
-                    indexes.append(index)
+                requested_ids = [idx.strip() for idx in selected.split(",") if idx.strip()]
+                indexes = list(
+                    get_objects_for_user(request.user, "website.can_see", klass=Dump).filter(index__in=requested_ids)
+                )
 
                 if indexes:
                     plugin = get_object_or_404(Plugin, name=form.cleaned_data.get("selected_plugin"))
@@ -57,8 +51,7 @@ def add_bookmark(request):
                     bookmark.user = request.user
                     bookmark.plugin = plugin
                     bookmark.save()
-                    for index in indexes:
-                        bookmark.indexes.add(index)
+                    bookmark.indexes.add(*indexes)
                     return HttpResponse(
                         "",
                         headers={

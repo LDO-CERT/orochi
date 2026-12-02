@@ -82,6 +82,7 @@
 
 
 <script>
+(function () {
   $("#create_loading").hide();
 
   function hasUploadedFile() {
@@ -245,4 +246,5 @@
   } else if (typeof setupAutocomplete === 'function') {
     setupAutocomplete('id_host', 'hosts_list');
   }
+})();
 </script>
