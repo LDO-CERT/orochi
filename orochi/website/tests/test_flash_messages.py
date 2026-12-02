@@ -4,7 +4,12 @@ from django.urls import reverse
 
 
 def _toast_calls(response):
-    return response.content.decode().count("toast({ type: '")
+    # Flash messages are rendered as escaped <span data-type> items toasted by orochi_base.js (CSP, no inline JS)
+    content = response.content.decode()
+    if 'id="orochi-flash-messages"' not in content:
+        return 0
+    block = content.split('id="orochi-flash-messages"', 1)[1].split("</div>", 1)[0]
+    return block.count("<span data-type=")
 
 
 def test_login_message_is_shown_on_the_home_page(client, analyst_user):

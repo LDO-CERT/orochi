@@ -814,7 +814,9 @@ def test_toast_swal_styles_and_container_transparency(client, admin):
     # Verify cache buster version
     assert "style.css?v=20261130_1" in content
     # Toasts never draw a backdrop: passing ``backdrop`` with ``toast: true`` only makes SweetAlert2 warn
-    toast_helper = content[content.index("function toast(options)") :][:1500]
+    base_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_base.js").read_text(encoding="utf-8")
+    assert "js/orochi_base.js" in content
+    toast_helper = base_js[base_js.index("function toast(options)") :][:1500]
     assert "toast: true" in toast_helper
     assert "backdrop" not in toast_helper
 
@@ -1030,10 +1032,12 @@ def test_htmx_process_defensive_wrapper_and_datatable_guards(client, admin):
     assert resp.status_code == 200
     content = resp.content.decode()
 
-    # 1. Base template must include the safe htmx.process wrapper
-    assert "_origHtmxProcess" in content
-    assert "htmx.process = function(elt)" in content
-    assert "elt instanceof Element || elt instanceof Document || elt instanceof DocumentFragment" in content
+    # 1. Base template must load the safe htmx.process wrapper (static file: no inline JS under CSP)
+    assert "js/orochi_htmx_patch.js" in content
+    patch_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_htmx_patch.js").read_text(encoding="utf-8")
+    assert "_origHtmxProcess" in patch_js
+    assert "htmx.process = function (elt)" in patch_js
+    assert "elt instanceof Element || elt instanceof Document || elt instanceof DocumentFragment" in patch_js
 
     # 2. Index template must guard tbody in drawCallback and index-list in refresh_sidebar
     assert "settings.nTBody" in content
