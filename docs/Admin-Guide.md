@@ -163,6 +163,12 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `PERIODIC_YARA_SYNC_HOURS`        | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic YARA feed sync via `run_scheduled_jobs`. `0` = disabled. Default `24`.                                                                         |
 | `PERIODIC_SYMBOLS_SYNC_HOURS`     | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Volatility symbols sync via `run_scheduled_jobs`. `0` = disabled. Default `168` (7 days).                                                      |
 | `PERIODIC_PLUGINS_SYNC_HOURS`     | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Volatility plugins sync via `run_scheduled_jobs`. `0` = disabled. Default `168` (7 days).                                                      |
+| `PERIODIC_WORKFLOW_RUNS_HOURS`    | int    | next `run_scheduled_jobs`        | Interval (in hours) for closing workflow playbook runs stuck waiting for plugins. `0` = disabled. Default `1`. |
+| `WORKFLOW_RUN_TIMEOUT_HOURS`      | int    | next `workflow_runs` job         | A workflow run still waiting for plugins after this many hours (e.g. a worker died) is marked *aborted*, with the plugins it waited for in its log. Default `12`. |
+| `PERIODIC_RETENTION_HOURS`        | int    | next `run_scheduled_jobs`        | Interval (in hours) for the retention job below. `0` = disabled. Default `24`. |
+| `WATCHLIST_HIT_RETENTION_DAYS`    | int    | next `retention` job             | Days watchlist hits are kept. `0` = forever. Default `180`. |
+| `PLAYBOOK_RUN_RETENTION_DAYS`     | int    | next `retention` job             | Days finished (completed or aborted) workflow runs are kept; running ones are never deleted. `0` = forever. Default `90`. |
+| `HOST_DIFF_RETENTION_DAYS`        | int    | next `retention` job             | Days host diffs are kept. `0` = forever (default). |
 | `THREAD_NO`                       | int    | next YARA sync                   | Threads used to download and index YARA rulesets.                                                                                                                                |
 | `AWESOME_PATH`                    | string | next YARA sync                   | URL of the awesome-yara README listing the public rulesets.                                                                                                                      |
 | `DEFAULT_YARA_RULE_PATH`          | string | next scan                        | Path of the compiled default YARA rule; after changing it, rebuild the rule (`python manage.py generate_default_rule`).                                                          |
@@ -991,7 +997,7 @@ Administrators can also run specialized management commands via `docker compose 
   ```
 
 - **`reencrypt_service_keys`**: re-encrypt the service API keys with the current `DJANGO_SECRET_KEY` after a key rotation (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)).
-- **`run_scheduled_jobs`**: Run due periodic maintenance jobs (recycle bin purge, YARA feed sync, Volatility symbols & plugins sync) using Redis locks to prevent duplicate runs across multiple replicas:
+- **`run_scheduled_jobs`**: Run due periodic maintenance jobs (recycle bin purge, YARA feed sync, Volatility symbols & plugins sync, closing stuck workflow runs, retention of watchlist hits / workflow runs / host diffs) using Redis locks to prevent duplicate runs across multiple replicas:
   ```bash
   python manage.py run_scheduled_jobs
   python manage.py run_scheduled_jobs --force recycle_bin
@@ -1005,7 +1011,7 @@ Superusers and staff can monitor system health and trigger periodic maintenance 
 - **Media Storage (`MEDIA_ROOT`)**: total, used, and free disk space with visual utilization bar.
 - **Dask Workers**: live scheduler connectivity and active worker count.
 - **Recycle Bin & Snapshots**: count of soft-deleted dumps awaiting retention purge and stored `ResultRun` history snapshots.
-- **Periodic Maintenance Jobs**: status of `recycle_bin`, `yara_sync`, `symbols_sync`, and `plugins_sync` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers.
+- **Periodic Maintenance Jobs**: status of `recycle_bin`, `yara_sync`, `symbols_sync`, `plugins_sync`, `workflow_runs` and `retention` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers.
 - **PostgreSQL Table Footprint**: `pg_total_relation_size` for `website_value`, `website_resultrun`, `website_dump`, `website_tasklog`, and `easyaudit_crudevent` (cached in Redis for 60 seconds).
 
 ![Operations and Periodic Maintenance Dashboard](images/122_admin_operations.png)

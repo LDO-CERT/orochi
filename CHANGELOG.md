@@ -6,7 +6,7 @@
 
   #### Cases & Investigation
   * **Case Bundle export & import** [[#1539](https://github.com/LDO-CERT/orochi/issues/1539)]: move a whole case to another Orochi instance as a `.orochi.zip` (evidence, findings, notes, timeline, plugin results, and extracted files, verified with a SHA-256 manifest).
-  * **Case dump sharing**: optionally share all dumps linked to a case with its collaborators in one click.
+  * **Case dump sharing**: optionally share all dumps linked to a case with its collaborators in one click; the access is taken back when a collaborator leaves the case, the dump leaves it or the case is deleted.
   * **Investigation timeline** [[#1538](https://github.com/LDO-CERT/orochi/issues/1538)]: add manual events to a case; forensic artefact times and manual events are shown separately from analyst activity.
   * **Complete case reports** [[#1540](https://github.com/LDO-CERT/orochi/issues/1540)]: Markdown, HTML, and PDF reports now include scope (dump hashes, OS), IOCs, forensic timeline, and a technical appendix.
   * **Threaded row annotations** [[#1669](https://github.com/LDO-CERT/orochi/issues/1669)]: reply to notes on plugin rows.
@@ -40,6 +40,7 @@
   * **API pagination & rate limiting**: optional `limit`/`offset` pagination on `/api/dumps/` and `/api/cases/`, plus per-minute rate limiting with standard `X-RateLimit-*` headers.
 
   ### Improvements & Fixes
+  * **Lighter plugin-row storage and watchlists**: the duplicate index on plugin result rows is dropped; YARA watchlists reuse their compiled rules and only the watchlists that apply to a result are checked.
   * **More accurate triage** [[#1662](https://github.com/LDO-CERT/orochi/issues/1662), [#1543](https://github.com/LDO-CERT/orochi/issues/1543)]: fewer false positives and new detections for suspicious kernel drivers, unbacked executables, DLLs in user-writable folders, and YARA/ClamAV hits.
   * **Timeliner** [[#1556](https://github.com/LDO-CERT/orochi/issues/1556), [#1666](https://github.com/LDO-CERT/orochi/issues/1666)]: stored timelines now match the Volatility CLI row for row.
   * **Threat-intel & STIX 2.1** [[#1548](https://github.com/LDO-CERT/orochi/issues/1548), [#1549](https://github.com/LDO-CERT/orochi/issues/1549)]: unknown indicators are clearly marked as *not found*, and STIX 2.1 bundles are strictly valid (IPv6, escaped patterns, YARA notes).
@@ -52,6 +53,8 @@
 
   ### For Administrators
   * **Operations dashboard (`/operations`)**: monitor disk usage, Dask workers, Recycle Bin, database table sizes, and run or schedule periodic maintenance jobs (`manage.py run_scheduled_jobs`).
+  * **New maintenance jobs**: `workflow_runs` closes workflow playbook runs stuck waiting for plugins (`WORKFLOW_RUN_TIMEOUT_HOURS`, default 12) and `retention` deletes old watchlist hits, finished workflow runs and host diffs (`WATCHLIST_HIT_RETENTION_DAYS` 180, `PLAYBOOK_RUN_RETENTION_DAYS` 90, `HOST_DIFF_RETENTION_DAYS` 0 = forever).
+  * **Unique host names**: hosts sharing a name are merged into the oldest one during the upgrade (their dumps and diffs move to it), and two uploads naming the same host can no longer create duplicates.
   * **Host diffs for existing dumps**: `manage.py backfill_host_diffs [--host NAME]` computes the diffs between consecutive dumps uploaded before this release (also **Compute missing diffs** on a host page).
   * **Audit Trail Explorer (`/audit`)**: inspect CRUD, login, download, and case-export activity with filters and CSV export.
   * **Optional feature & security toggles**: disable CTF mode (`ENABLE_CTF_APP=False`), configure API rate limits (`API_RATE_LIMIT_PER_MINUTE`), and enable optional `Content-Security-Policy-Report-Only` headers (`CSP_REPORT_ONLY_POLICY`).

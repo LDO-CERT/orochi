@@ -56,7 +56,7 @@ flowchart LR
 Cases are listed in the left sidebar under **Cases** and opened at `/case/<pk>`:
 
 1. Click the **➕** button next to **Cases** (`/case_create`) to open the creation modal.
-2. Enter a **Name**, optional **Folder**, **Description**, **Status** (`Open`, `In Progress`, `Closed`), **Collaborators**, and optionally enable the **CTF** flag or tick **Share case dumps with collaborators** (also available via `share_dumps: true` on `PATCH /api/cases/{id}`), which grants collaborators `website.can_see` on actor-visible dumps in the case's folder and evidences.
+2. Enter a **Name**, optional **Folder**, **Description**, **Status** (`Open`, `In Progress`, `Closed`), **Collaborators**, and optionally enable the **CTF** flag or tick **Share case dumps with collaborators** (also available via `share_dumps: true` on `PATCH /api/cases/{id}`), which grants collaborators `website.can_see` on actor-visible dumps in the case's folder and evidences. The access given this way is taken back when the collaborator is removed from the case, when the dump is no longer linked to it (its evidence is deleted or the dump leaves the case folder) or when the case is deleted, unless another case still shares the dump with them. A collaborator who could already see a dump keeps that access, and a dump the owner shares directly with them (dump edit or *Admin › Dumps*) stays shared.
 3. From the case header (`/case/<pk>`), click **Edit** (`/case_edit`) to update metadata, collaborators, or dump sharing, use the status badge dropdown (`/case_change_status/<pk>`) to transition status, or click **Delete** (`/case_delete/<pk>`) to remove the case.
 
 ![Case Detail View](images/084_case_detail.png)
