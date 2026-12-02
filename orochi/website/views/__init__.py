@@ -77,6 +77,7 @@ from orochi.website.views.dumps import (
     tree,
     vt,
 )
+from orochi.website.views.hosts import host_by_name, host_detail
 from orochi.website.views.hubs import triage_finding_disposition
 from orochi.website.views.iocs import (
     dump_iocs,
@@ -87,7 +88,7 @@ from orochi.website.views.iocs import (
     test_service_connection,
 )
 from orochi.website.views.operations import operations_dashboard
-from orochi.website.views.playbooks import dump_playbooks, list_playbooks
+from orochi.website.views.playbooks import dump_playbooks, list_playbooks, workflow_editor
 from orochi.website.views.recycle_bin import recycle_bin
 from orochi.website.views.symbols import (
     banner_symbols,
@@ -96,6 +97,7 @@ from orochi.website.views.symbols import (
     upload_packages,
     upload_symbols,
 )
+from orochi.website.views.watchlists import watchlists
 
 __all__ = [
     "COLOR_TEMPLATE",
@@ -173,6 +175,10 @@ __all__ = [
     "list_playbooks",
     "list_symbols",
     "operations_dashboard",
+    "host_detail",
+    "host_by_name",
+    "watchlists",
+    "workflow_editor",
     "parameters",
     "partial_dump_network",
     "promote_to_finding",

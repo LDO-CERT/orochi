@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}Host {{ host.name }} — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="flex items-center gap-3">
+      <div class="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center text-lg">
+        <i class="fas fa-server"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight" id="host-name">{{ host.name }}</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+          {{ dumps|length }} dump{{ dumps|length|pluralize }} visible &middot; criticality
+          <span class="font-semibold" data-host-criticality>{{ host.get_criticality_display }}</span>
+          {% for tag in host.tags %}<span class="ml-1 px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700 text-[10px]">{{ tag }}</span>{% endfor %}
+        </p>
+        {% if host.description %}<p class="text-xs text-zinc-600 dark:text-zinc-300 mt-1">{{ host.description }}</p>{% endif %}
+      </div>
+    </div>
+    {% if can_edit %}
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="post" class="flex items-center gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update">
+        <select name="criticality" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
+          {% for value, label in criticality_choices %}
+          <option value="{{ value }}" {% if value == host.criticality %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" name="tags" value="{{ host.tags|join:', ' }}" placeholder="tags, comma separated" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800 w-44">
+        <button type="submit" class="px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="backfill">
+        <button type="submit" class="px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg" title="Compute the diffs between consecutive dumps that are missing">
+          <i class="fas fa-rotate"></i> Compute missing diffs
+        </button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if chart %}
+  <div class="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
+    <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-2">Risk score over time</h2>
+    <div id="host-risk-chart" class="w-full h-64"></div>
+  </div>
+  {{ chart|json_script:"host-risk-data" }}
+  {% endif %}
+
+  <div class="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100">Changes between consecutive dumps</h2>
+      {% if dumps|length > 1 %}
+      <form class="flex items-center gap-2 text-xs" onsubmit="event.preventDefault(); var a=this.a.value, b=this.b.value; if (a && b && a !== b) { window.location = '{% url 'website:temporal_diff' index_a='AAA' index_b='BBB' %}'.replace('AAA', encodeURIComponent(a)).replace('BBB', encodeURIComponent(b)); }">
+        <span class="text-zinc-500">Compare</span>
+        <select name="a" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
+          {% for d in dumps %}<option value="{{ d.index }}">{{ d.name }}</option>{% endfor %}
+        </select>
+        <span class="text-zinc-500">with</span>
+        <select name="b" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
+          {% for d in dumps %}<option value="{{ d.index }}" {% if forloop.counter == 2 %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="px-2.5 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Diff</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if diffs %}
+    <ul class="space-y-2" id="host-diffs">
+      {% for diff in diffs %}
+      <li class="p-3 rounded-xl border {% if diff.has_changes %}border-amber-300 dark:border-amber-700/70 bg-amber-50/60 dark:bg-amber-950/20{% else %}border-zinc-200 dark:border-zinc-700{% endif %}">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-sm text-zinc-800 dark:text-zinc-100">
+            <span class="font-semibold">{{ diff.dump_before.name }}</span>
+            <i class="fas fa-arrow-right text-[10px] text-zinc-400 mx-1"></i>
+            <span class="font-semibold">{{ diff.dump_after.name }}</span>
+            <span class="text-[11px] text-zinc-500 ml-1">{{ diff.created_at|date:"SHORT_DATETIME_FORMAT" }}</span>
+          </div>
+          <a href="{% url 'website:temporal_diff' index_a=diff.dump_before.index index_b=diff.dump_after.index %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">Full diff</a>
+        </div>
+        <div class="flex flex-wrap gap-1.5 mt-2 text-[11px]">
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_processes|default:0 }} processes</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">-{{ diff.summary.terminated_processes|default:0 }} processes</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_injected|default:0 }} injected regions</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_connections|default:0 }} connections</span>
+        </div>
+        {% if diff.summary.new_process_names or diff.summary.new_connection_endpoints %}
+        <p class="text-[11px] text-zinc-600 dark:text-zinc-300 mt-1.5">
+          {% if diff.summary.new_process_names %}New: {{ diff.summary.new_process_names|join:", " }}{% endif %}
+          {% if diff.summary.new_connection_endpoints %}<br>Endpoints: {{ diff.summary.new_connection_endpoints|join:", " }}{% endif %}
+        </p>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-xs text-zinc-500 italic">No diffs yet: they are computed when a dump of this host completes.</p>
+    {% endif %}
+  </div>
+
+  <div class="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 overflow-x-auto">
+    <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-3">Dumps</h2>
+    <table class="w-full text-xs" id="host-dumps">
+      <thead class="text-left text-zinc-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
+        <tr><th class="py-2">Dump</th><th>Uploaded</th><th>OS</th><th>Status</th><th class="text-right">Risk</th><th class="text-right">High/Critical triage</th><th class="text-right">Malicious IOCs</th></tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700">
+        {% for d in dumps %}
+        <tr>
+          <td class="py-2 font-medium text-zinc-800 dark:text-zinc-100"><a class="hover:underline" href="{% url 'website:dump_triage' index=d.index %}">{{ d.name }}</a></td>
+          <td>{{ d.created_at|date:"SHORT_DATETIME_FORMAT" }}</td>
+          <td>{{ d.operating_system }}</td>
+          <td>{{ d.get_status_display }}</td>
+          <td class="text-right font-semibold">{{ d.risk_score }}</td>
+          <td class="text-right">{{ d.triage_high }}</td>
+          <td class="text-right">{{ d.malicious_iocs }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock content %}
+
+{% block javascript %}
+{{ block.super }}
+{% if chart %}
+<script src="{% static 'js/plotly/plotly-2.34.0.min.js' %}"></script>
+<script>
+  (function () {
+    var data = JSON.parse(document.getElementById("host-risk-data").textContent);
+    var dark = document.documentElement.classList.contains("dark");
+    Plotly.newPlot("host-risk-chart", [{
+      x: data.x, y: data.y, text: data.text, mode: "lines+markers", type: "scatter",
+      hovertemplate: "%{text}<br>Risk %{y}<extra></extra>", line: { color: "#2563eb" }
+    }], {
+      margin: { l: 40, r: 10, t: 10, b: 40 },
+      paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+      font: { color: dark ? "#d4d4d8" : "#3f3f46", size: 11 },
+      yaxis: { title: "Risk score", rangemode: "tozero", gridcolor: dark ? "#3f3f46" : "#e4e4e7" },
+      xaxis: { gridcolor: dark ? "#3f3f46" : "#e4e4e7" }
+    }, { displayModeBar: false, responsive: true });
+  })();
+</script>
+{% endif %}
+{% endblock javascript %}

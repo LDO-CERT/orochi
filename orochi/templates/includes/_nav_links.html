@@ -37,6 +37,11 @@
     <i class="fas fa-shield-halved w-4 text-rose-500"></i> {% trans "Rules" %}
   </a>
 </li>
+<li>
+  <a href="{% url 'website:watchlists' %}" class="flex items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+    <i class="fas fa-binoculars w-4 text-cyan-500"></i> {% trans "Watchlists" %}
+  </a>
+</li>
 {% endif %}
 {% else %}
 <li>
@@ -80,6 +85,12 @@
   <a href="{% url 'users:rules' username=request.user.username %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'rules' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fas fa-shield-halved text-sm transition-colors {% if request.resolver_match.url_name == 'rules' %}text-rose-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-rose-500{% endif %}"></i>
     <span>{% trans "Rules" %}</span>
+  </a>
+</li>
+<li>
+  <a href="{% url 'website:watchlists' %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'watchlists' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+    <i class="fas fa-binoculars text-sm transition-colors {% if request.resolver_match.url_name == 'watchlists' %}text-cyan-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-cyan-500{% endif %}"></i>
+    <span>{% trans "Watchlists" %}</span>
   </a>
 </li>
 {% endif %}

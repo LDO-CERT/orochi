@@ -434,7 +434,38 @@ class HostFullSchema(ModelSchema):
 
     class Meta:
         model = Host
-        fields = ["id", "name"]
+        fields = ["id", "name", "criticality", "tags"]
+
+
+class HostTimelineDumpSchema(Schema):
+    """Dump of a host in its timeline (audit B4)."""
+
+    index: str
+    name: str
+    operating_system: str
+    status: int
+    created_at: datetime
+    risk_score: int
+    triage_high: int
+    malicious_iocs: int
+
+
+class HostTimelineDiffSchema(Schema):
+    """Diff between two consecutive dumps of a host (audit B4)."""
+
+    dump_before: str
+    dump_after: str
+    created_at: datetime
+    has_changes: bool
+    summary: dict
+
+
+class HostTimelineSchema(Schema):
+    """Visible dumps of a host and the diffs between them (audit B4)."""
+
+    host: HostFullSchema
+    dumps: list[HostTimelineDumpSchema]
+    diffs: list[HostTimelineDiffSchema]
 
 
 ###################################################
@@ -1469,6 +1500,7 @@ class PlaybookOut(Schema):
     icon: str = "fa-bolt"
     color: str = "blue"
     tags: list[str] = []
+    workflow: dict | None = None
     version: int = 1
     auto_run_on_upload: bool = False
     is_custom: bool = False
@@ -1481,12 +1513,13 @@ class PlaybookCreateIn(Schema):
 
     name: str
     operating_system: str
-    plugin_names: list[str]
+    plugin_names: list[str] = []
     description: str = ""
     icon: str = "fa-bolt"
     color: str = "indigo"
     tags: list[str] = []
     auto_run_on_upload: bool = False
+    workflow: dict | None = None
 
 
 class PlaybookUpdateIn(Schema):
@@ -1500,6 +1533,7 @@ class PlaybookUpdateIn(Schema):
     color: str | None = None
     tags: list[str] | None = None
     auto_run_on_upload: bool | None = None
+    workflow: dict | None = None
 
 
 class PlaybookPluginStatusOut(Schema):
@@ -1523,6 +1557,7 @@ class PlaybookRunStatusOut(Schema):
     completed_plugins: int
     failed_plugins: int
     plugins: list[PlaybookPluginStatusOut] = []
+    workflow_run: dict | None = None
 
 
 class PlaybookLaunchOut(Schema):

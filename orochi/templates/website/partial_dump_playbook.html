@@ -130,6 +130,17 @@
                                 <span class="text-[11px] text-rose-500 italic">No plugins configured in database</span>
                             {% endfor %}
                         </div>
+                        {% with run=item.run_status.workflow_run %}
+                        {% if run %}
+                        <div class="workflow-run-status pt-1 text-[11px] text-zinc-600 dark:text-zinc-300">
+                            <span class="font-semibold">Workflow run:</span>
+                            <span class="px-1.5 py-0.5 rounded-full {% if run.status == 'completed' %}bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300{% elif run.status == 'aborted' %}bg-rose-100 dark:bg-rose-900/40 text-rose-700{% else %}bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300{% endif %}">{{ run.status }}</span>
+                            {% for entry in run.node_log %}
+                            <span class="ml-1 font-mono" title="{{ entry.detail }}">{{ entry.node }}&rarr;{{ entry.outcome }}</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% endwith %}
                     </div>
                 </div>
 

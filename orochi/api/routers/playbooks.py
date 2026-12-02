@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Router, Status
+from ninja import Router, Schema, Status
 
 from orochi.api.models import (
     ErrorsOut,
@@ -65,10 +65,42 @@ def create_playbook_endpoint(request: HttpRequest, payload: PlaybookCreateIn):
             color=payload.color,
             tags=payload.tags,
             auto_run_on_upload=payload.auto_run_on_upload,
+            workflow=payload.workflow,
         )
         return Status(200, PlaybookOut(**pb))
     except Exception as excp:
         return Status(400, {"errors": str(excp)})
+
+
+class WorkflowValidateIn(Schema):
+    operating_system: str
+    workflow: dict
+
+
+@router.get("/workflow/blocks", auth=dual_auth, url_name="workflow_blocks")
+def workflow_blocks_endpoint(request: HttpRequest):
+    """Blocks, ports, operators and metrics available in workflow playbooks (audit B3)."""
+    from orochi.website.workflows import BLOCKS, FILTER_OPERATORS, IF_METRICS, IF_OPERATORS
+
+    return {
+        "blocks": BLOCKS,
+        "filter_operators": list(FILTER_OPERATORS),
+        "if_metrics": list(IF_METRICS),
+        "if_operators": list(IF_OPERATORS),
+    }
+
+
+@router.post("/workflow/validate", auth=dual_auth, url_name="workflow_validate")
+def workflow_validate_endpoint(request: HttpRequest, payload: WorkflowValidateIn):
+    """Errors that would prevent a workflow from being saved; an empty list means it is valid."""
+    from orochi.website.workflows import validate_workflow
+
+    os_map = {"windows": "Windows", "linux": "Linux", "mac": "Mac"}
+    return {
+        "errors": validate_workflow(
+            payload.workflow, os_map.get(payload.operating_system.lower(), payload.operating_system)
+        )
+    }
 
 
 @router.delete(
@@ -118,6 +150,7 @@ def update_playbook_endpoint(request: HttpRequest, playbook_id: str, payload: Pl
             tags=payload.tags,
             auto_run_on_upload=payload.auto_run_on_upload,
             user=request.user,
+            workflow=payload.workflow,
         )
         return Status(200, PlaybookOut(**pb))
     except ValueError as excp:

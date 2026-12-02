@@ -197,6 +197,10 @@
                   class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 active:scale-98 shadow-sm transition-all cursor-pointer">
             <i class="fa-solid fa-plus text-xs"></i> New Custom Playbook
           </button>
+          <a href="{% url 'website:workflow_editor_new' %}" id="btn-new-workflow"
+             class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-all">
+            <i class="fa-solid fa-diagram-project text-xs"></i> New Workflow
+          </a>
         {% else %}
           <button disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-400 cursor-not-allowed border border-zinc-200 dark:border-zinc-700">
             <i class="fa-solid fa-lock text-xs"></i> Read-Only Mode
@@ -313,6 +317,7 @@
             <div class="space-y-2 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
                 <h3 class="font-bold text-zinc-900 dark:text-white text-base">{{ pb.name }}</h3>
+                {% if pb.workflow %}<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300" title="Runs as a workflow of blocks"><i class="fa-solid fa-diagram-project"></i> Workflow</span>{% endif %}
                 <span class="px-2 py-0.5 rounded text-[10px] font-mono uppercase font-semibold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-300">
                   {{ pb.operating_system }}
                 </span>
@@ -371,6 +376,11 @@
                 </button>
               </form>
             {% endif %}
+            <a href="{% url 'website:workflow_editor' playbook_id=pb.id %}"
+               class="btn-open-workflow inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-650 transition-colors shadow-2xs"
+               title="{% if pb.workflow %}Open the workflow{% else %}Open as a workflow{% endif %}">
+              <i class="fa-solid fa-diagram-project text-xs text-indigo-500"></i> {% if pb.workflow %}Workflow{% else %}Graph{% endif %}
+            </a>
             {% if pb.is_custom %}
               {% if pb.can_delete and not readonly %}
                 <!-- Edit Button -->

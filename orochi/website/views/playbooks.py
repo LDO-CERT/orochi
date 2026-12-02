@@ -247,3 +247,88 @@ def dump_playbooks(request, index):
             "is_standalone": not is_htmx,
         },
     )
+
+
+@login_required
+@require_http_methods(["GET"])
+def workflow_editor(request, playbook_id: str | None = None):
+    """Graphical editor of workflow playbooks (audit B3): new, or an existing playbook.
+
+    Built-in playbooks and playbooks of other users open read-only and can be duplicated. A plain playbook opens as
+    Start -> Run plugins, so it can be turned into a workflow. Saving goes through ``/api/playbooks/``.
+    """
+    from django.http import Http404
+    from django.urls import reverse
+
+    from orochi.website.playbooks import get_playbook
+    from orochi.website.workflows import BLOCKS, FILTER_OPERATORS, IF_METRICS, IF_OPERATORS
+
+    playbook = None
+    if playbook_id:
+        playbook = get_playbook(playbook_id, user=request.user)
+        if playbook is None:
+            raise Http404("404")
+        if playbook["is_custom"] and not request.user.is_superuser:
+            from orochi.website.models import Playbook
+
+            owner_id = Playbook.objects.filter(playbook_id=playbook_id).values_list("user_id", flat=True).first()
+            if owner_id not in (None, request.user.pk):
+                raise Http404("404")
+
+    can_edit = is_not_readonly(request.user) and bool(playbook is None or playbook.get("is_custom"))
+    workflow = (playbook or {}).get("workflow")
+    if playbook and not workflow:
+        workflow = {
+            "version": 1,
+            "nodes": [
+                {"id": "start", "type": "start", "position": {"x": 60, "y": 160}},
+                {
+                    "id": "plugins",
+                    "type": "run_plugins",
+                    "config": {"plugins": playbook.get("plugins", [])},
+                    "position": {"x": 330, "y": 160},
+                },
+            ],
+            "edges": [{"from": "start", "port": "out", "to": "plugins"}],
+        }
+
+    plugins_by_os: dict[str, list[str]] = {}
+    for os_name, name in Plugin.objects.filter(disabled=False).order_by("name").values_list("operating_system", "name"):
+        plugins_by_os.setdefault(os_name, []).append(name)
+
+    return render(
+        request,
+        "website/workflow_editor.html",
+        {
+            "playbook": playbook,
+            "can_edit": can_edit,
+            "can_duplicate": is_not_readonly(request.user),
+            "palette": [
+                (t, BLOCKS[t]["label"], icon)
+                for t, icon in (
+                    ("run_plugins", "fa-puzzle-piece"),
+                    ("has_result", "fa-list-check"),
+                    ("filter", "fa-filter"),
+                    ("if", "fa-code-branch"),
+                    ("triage", "fa-shield-virus"),
+                    ("enrich_iocs", "fa-globe"),
+                    ("notify", "fa-bell"),
+                )
+            ],
+            "editor_data": {
+                "playbook_id": playbook["id"] if playbook and playbook.get("is_custom") else None,
+                "name": (playbook or {}).get("name", ""),
+                "description": (playbook or {}).get("description", ""),
+                "operating_system": (playbook or {}).get("operating_system", "Windows"),
+                "tags": (playbook or {}).get("tags", []),
+                "workflow": workflow,
+                "plugins_by_os": plugins_by_os,
+                "blocks": BLOCKS,
+                "filter_operators": list(FILTER_OPERATORS),
+                "if_metrics": list(IF_METRICS),
+                "if_operators": list(IF_OPERATORS),
+                "can_edit": can_edit,
+                "list_url": reverse("website:list_playbooks"),
+            },
+        },
+    )

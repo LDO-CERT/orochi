@@ -22,7 +22,7 @@
                 <div class="flex items-center gap-1.5 min-w-0">
                     <i class="fas fa-chevron-down text-[9px] text-zinc-400 group-hover/host:text-zinc-600 dark:group-hover/host:text-zinc-200 host-caret transition-transform duration-200"></i>
                     <i class="fas fa-server text-blue-500 text-[11px] shrink-0"></i>
-                    <span class="font-semibold truncate max-w-[110px]" title="Host: {{ host.name }}">{{ host.name }}</span>
+                    <a href="{% url 'website:host_by_name' %}?name={{ host.name|urlencode }}" onclick="event.stopPropagation()" class="font-semibold truncate max-w-[110px] hover:underline" title="Open host {{ host.name }}">{{ host.name }}</a>
                     <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-medium shrink-0" title="{{ host.count }} dump{{ host.count|pluralize }}">
                         {{ host.count }}
                     </span>

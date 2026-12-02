@@ -1000,6 +1000,14 @@ def finalize_dump(results, dump_pk):
         dump.status = DUMP_STATUS_COMPLETED
         dump.save()
         logging.info(f"[dump {dump_pk}] all automatic plugins completed, status marked Completed")
+        if dump.host_id:
+            # Diff with the previous dump of the same host (audit B4); never blocks the completion
+            try:
+                from orochi.website.tasks import compute_host_diff_task
+
+                compute_host_diff_task.enqueue(dump.pk)
+            except Exception as exc:
+                logging.warning(f"[dump {dump_pk}] host diff not queued: {exc}")
     except Exception as e:
         logging.error(f"[dump {dump_pk}] Error finalizing dump: {e}")
     finally:

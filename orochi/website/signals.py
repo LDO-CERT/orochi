@@ -13,7 +13,11 @@ from guardian.shortcuts import assign_perm, get_users_with_perms
 from orochi.website.defaults import (
     DEFAULT_YARA_PATH,
     RESULT_STATUS_DISABLED,
+    RESULT_STATUS_EMPTY,
+    RESULT_STATUS_ERROR,
     RESULT_STATUS_NOT_STARTED,
+    RESULT_STATUS_SUCCESS,
+    RESULT_STATUS_UNSATISFIED,
     SERVICE_SIEM,
     TOAST_DUMP_COLORS,
     TOAST_RESULT_COLORS,
@@ -169,6 +173,31 @@ def result_saved(sender, instance, created, **kwargs):
 
         # Trigger external notifications asynchronously
         _safe_async_external_notifications(user, "Plugin Updated", message, "dump")
+
+
+RESULT_TERMINAL_STATUSES = (RESULT_STATUS_SUCCESS, RESULT_STATUS_EMPTY, RESULT_STATUS_ERROR, RESULT_STATUS_UNSATISFIED)
+
+
+@receiver(post_save, sender=Result)
+def result_finished(sender, instance, created, **kwargs):
+    """Queue workflow playbooks and watchlists when a plugin result reaches a final status (audit B3).
+
+    Runs after the commit, so the task sees the rows saved with the result; never raises.
+    """
+    if kwargs.get("raw") or instance.result not in RESULT_TERMINAL_STATUSES:
+        return
+    if not created and getattr(instance, "__original_result", None) == instance.result:
+        return
+
+    def _queue(result_pk=instance.pk):
+        try:
+            from orochi.website.tasks import on_result_finished_task
+
+            on_result_finished_task.enqueue(result_pk)
+        except Exception as exc:
+            logger.warning("Result %s follow-ups (workflows, watchlists) not queued: %s", result_pk, exc)
+
+    transaction.on_commit(_queue)
 
 
 @receiver(pre_save, sender=TaskLog)

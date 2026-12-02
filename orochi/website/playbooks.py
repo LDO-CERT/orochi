@@ -6,6 +6,69 @@ from orochi.website.models import Dump, Plugin
 logger = logging.getLogger(__name__)
 
 PLAYBOOKS: dict[str, dict[str, Any]] = {
+    "win_injection_followup": {
+        "id": "win_injection_followup",
+        "name": "Windows Injected Code Follow-up",
+        "description": "Workflow: lists processes and injected memory; when Malfind finds injected regions, dumps the "
+        "files of the injected processes, runs triage and notifies you, otherwise tells you the dump looks clean.",
+        "operating_system": "Windows",
+        "plugins": ["windows.pslist.PsList", "windows.malfind.Malfind", "windows.dumpfiles.DumpFiles"],
+        "icon": "fa-diagram-project",
+        "color": "rose",
+        "tags": ["workflow", "injection", "malware"],
+        "workflow": {
+            "version": 1,
+            "nodes": [
+                {"id": "start", "type": "start", "position": {"x": 40, "y": 160}},
+                {
+                    "id": "scan",
+                    "type": "run_plugins",
+                    "config": {"plugins": ["windows.pslist.PsList", "windows.malfind.Malfind"]},
+                    "position": {"x": 300, "y": 160},
+                },
+                {
+                    "id": "injected",
+                    "type": "has_result",
+                    "config": {"plugin": "windows.malfind.Malfind", "min_rows": 1},
+                    "position": {"x": 560, "y": 160},
+                },
+                {
+                    "id": "pids",
+                    "type": "filter",
+                    "config": {"plugin": "windows.malfind.Malfind", "field": "PID", "operator": "gt", "value": "0"},
+                    "position": {"x": 820, "y": 60},
+                },
+                {
+                    "id": "dump_files",
+                    "type": "run_plugins",
+                    "config": {"plugins": ["windows.dumpfiles.DumpFiles"], "param_from": "pid"},
+                    "position": {"x": 1080, "y": 60},
+                },
+                {"id": "triage", "type": "triage", "position": {"x": 1340, "y": 60}},
+                {
+                    "id": "alert",
+                    "type": "notify",
+                    "config": {"message": "Injected code found: files of the injected processes dumped"},
+                    "position": {"x": 1600, "y": 60},
+                },
+                {
+                    "id": "clean",
+                    "type": "notify",
+                    "config": {"message": "No injected code found by Malfind"},
+                    "position": {"x": 820, "y": 280},
+                },
+            ],
+            "edges": [
+                {"from": "start", "port": "out", "to": "scan"},
+                {"from": "scan", "port": "out", "to": "injected"},
+                {"from": "injected", "port": "yes", "to": "pids"},
+                {"from": "injected", "port": "no", "to": "clean"},
+                {"from": "pids", "port": "yes", "to": "dump_files"},
+                {"from": "dump_files", "port": "out", "to": "triage"},
+                {"from": "triage", "port": "out", "to": "alert"},
+            ],
+        },
+    },
     "win_malware_quick": {
         "id": "win_malware_quick",
         "name": "Windows Quick Malware Triage",
@@ -141,6 +204,7 @@ def get_available_playbooks(
                 "icon": db_pb.icon or "fa-bolt",
                 "color": db_pb.color or "indigo",
                 "tags": db_pb.tags or [],
+                "workflow": db_pb.workflow,
                 "version": db_pb.version,
                 "auto_run_on_upload": db_pb.playbook_id in user_auto_ids,
                 "is_custom": True,
@@ -184,6 +248,7 @@ def get_playbook(playbook_id: str, user=None) -> dict[str, Any] | None:
             "icon": db_pb.icon or "fa-bolt",
             "color": db_pb.color or "indigo",
             "tags": db_pb.tags or [],
+            "workflow": db_pb.workflow,
             "version": db_pb.version,
             "auto_run_on_upload": auto_run,
             "is_custom": True,
@@ -219,9 +284,12 @@ def create_custom_playbook(
     color: str = "indigo",
     tags: list[str] | None = None,
     auto_run_on_upload: bool = False,
+    workflow: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Create and persist a custom user playbook with selected Volatility plugins.
+
+    With a ``workflow`` (see :mod:`orochi.website.workflows`) the plugins default to the ones its blocks use.
     """
     from django.utils.text import slugify
 
@@ -229,11 +297,18 @@ def create_custom_playbook(
 
     if not name or not name.strip():
         raise ValueError("Playbook name cannot be empty.")
-    if not plugin_names:
-        raise ValueError("At least one plugin must be selected for the playbook.")
 
     os_map = {"windows": "Windows", "linux": "Linux", "mac": "Mac"}
     normalized_os = os_map.get(operating_system.lower(), operating_system)
+
+    if workflow:
+        from orochi.website.workflows import validate_workflow, workflow_plugin_names
+
+        if errors := validate_workflow(workflow, normalized_os):
+            raise ValueError(" ".join(errors))
+        plugin_names = plugin_names or workflow_plugin_names(workflow)
+    if not plugin_names:
+        raise ValueError("At least one plugin must be selected for the playbook.")
 
     matched_plugins = []
     for p_name in plugin_names:
@@ -277,6 +352,7 @@ def create_custom_playbook(
         icon=icon or "fa-bolt",
         color=color or "indigo",
         tags=tags or [],
+        workflow=workflow or None,
     )
     db_pb.plugins.set(matched_plugins)
 
@@ -322,9 +398,12 @@ def update_custom_playbook(
     tags: list[str] | None = None,
     auto_run_on_upload: bool | None = None,
     user=None,
+    workflow: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Update an existing user-created custom playbook in the database.
+
+    ``workflow``: ``None`` keeps it, ``{}`` removes it (plain plugin list again), a graph replaces it.
     """
     if playbook_id in PLAYBOOKS:
         raise ValueError("Built-in system playbooks cannot be modified.")
@@ -367,6 +446,18 @@ def update_custom_playbook(
             user=user, playbook_id=db_pb.playbook_id, defaults={"auto_run": bool(auto_run_on_upload)}
         )
 
+    if workflow is not None:
+        if workflow:
+            from orochi.website.workflows import validate_workflow, workflow_plugin_names
+
+            if errors := validate_workflow(workflow, db_pb.operating_system):
+                raise ValueError(" ".join(errors))
+            db_pb.workflow = workflow
+            if plugin_names is None:
+                plugin_names = workflow_plugin_names(workflow)
+        else:
+            db_pb.workflow = None
+
     if plugin_names is not None:
         if not plugin_names:
             raise ValueError("At least one plugin must be selected for the playbook.")
@@ -400,6 +491,49 @@ def update_custom_playbook(
     db_pb.version = (db_pb.version or 1) + 1
     db_pb.save()
     return get_playbook(db_pb.playbook_id, user=user)
+
+
+def launch_plugins(
+    dump: Dump,
+    plugins: list[Plugin],
+    user_pk: int | str | None,
+    *,
+    force: bool = False,
+    reason: str = "",
+    params: dict[str, Any] | None = None,
+) -> tuple[list[str], list[str], list[str]]:
+    """Queue plugins on a dump; returns ``(launched, kept, running)`` plugin names.
+
+    Completed results are kept unless ``force`` (#1544, #1674); a plugin already running is left to finish.
+    The previous rows of a re-run are archived in the result history first.
+    """
+    from orochi.api.routers.dumps import plugin_f_and_f
+    from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
+    from orochi.website.models import Result
+    from orochi.website.result_history import archive_and_clear
+
+    launched: list[str] = []
+    kept: list[str] = []
+    running: list[str] = []
+    for plugin in plugins:
+        result, _ = Result.objects.get_or_create(dump=dump, plugin=plugin)
+        if result.result == RESULT_STATUS_SUCCESS and not force:
+            kept.append(plugin.name)
+            continue
+        if result.result == RESULT_STATUS_RUNNING:
+            running.append(plugin.name)
+            continue
+        archive_and_clear(result, user_pk=user_pk, reason=reason)
+        result.result = RESULT_STATUS_RUNNING
+        result.description = None
+        result.parameter = params or {}
+        result.save(update_fields=["result", "description", "parameter"])
+        try:
+            plugin_f_and_f(dump, plugin, params or {}, user_pk)
+            launched.append(plugin.name)
+        except Exception as p_err:
+            logger.error(f"Error launching plugin {plugin.name} ({reason}): {p_err}")
+    return launched, kept, running
 
 
 def resolve_playbook_plugins(dump: Dump, playbook: dict[str, Any]) -> list[Plugin]:
@@ -481,7 +615,14 @@ def get_playbook_run_status(dump: Dump, playbook_id: str) -> dict[str, Any] | No
                 }
             )
 
+    workflow_run = None
+    if pb.get("workflow"):
+        from orochi.website.workflows import latest_run_status
+
+        workflow_run = latest_run_status(dump, pb["id"])
+
     return {
+        "workflow_run": workflow_run,
         "dump_index": str(dump.index),
         "dump_name": dump.name,
         "playbook_id": pb["id"],

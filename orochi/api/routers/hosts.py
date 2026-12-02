@@ -1,11 +1,52 @@
+from django.shortcuts import get_object_or_404
 from ninja import Router, Status
 
-from orochi.api.models import ErrorsOut, HostFullSchema, HostSchema, SuccessResponse
+from orochi.api.models import ErrorsOut, HostFullSchema, HostSchema, HostTimelineSchema, SuccessResponse
 from orochi.api.permissions import ninja_test_required
 from orochi.api.security import dual_auth
 from orochi.website.models import Host
 
 router = Router()
+
+
+@router.get("/{int:host_id}/timeline", auth=dual_auth, response={200: HostTimelineSchema, 404: ErrorsOut})
+def host_timeline_endpoint(request, host_id: int):
+    """Dumps of a host the caller can see, with risk and triage counts, and the diffs between them (audit B4).
+
+    404 when the host does not exist or the caller cannot see any of its dumps.
+    """
+    from orochi.website.hosts import host_timeline
+
+    host = get_object_or_404(Host, pk=host_id)
+    timeline = host_timeline(request.user, host)
+    if not timeline["dumps"]:
+        return Status(404, {"errors": "Host not found"})
+    return {
+        "host": host,
+        "dumps": [
+            {
+                "index": d.index,
+                "name": d.name,
+                "operating_system": d.operating_system,
+                "status": d.status,
+                "created_at": d.created_at,
+                "risk_score": d.risk_score,
+                "triage_high": d.triage_high,
+                "malicious_iocs": d.malicious_iocs,
+            }
+            for d in timeline["dumps"]
+        ],
+        "diffs": [
+            {
+                "dump_before": d.dump_before.index,
+                "dump_after": d.dump_after.index,
+                "created_at": d.created_at,
+                "has_changes": d.has_changes,
+                "summary": d.summary,
+            }
+            for d in timeline["diffs"]
+        ],
+    }
 
 
 @router.get("/", auth=dual_auth, response=list[HostFullSchema])

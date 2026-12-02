@@ -25,7 +25,6 @@ from orochi.website.defaults import (
     DUMP_STATUS_CREATED,
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_NOT_STARTED,
-    RESULT_STATUS_SUCCESS,
 )
 from orochi.website.detection.engine import evaluate_dump_triage
 from orochi.website.models import Dump, Plugin, Result, SymbolStatus, UserPlugin
@@ -640,10 +639,8 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
     start_time = time.time()
     logger.info(f"Starting run_playbook_task: dump_pk={dump_pk}, playbook_id={playbook_id}, user_pk={user_pk}")
 
-    from orochi.api.routers.dumps import plugin_f_and_f
-    from orochi.website.defaults import RESULT_STATUS_RUNNING
-    from orochi.website.models import Dump, Result
-    from orochi.website.playbooks import get_playbook, resolve_playbook_plugins
+    from orochi.website.models import Dump
+    from orochi.website.playbooks import get_playbook, launch_plugins, resolve_playbook_plugins
 
     User = get_user_model()
     user = User.objects.filter(pk=user_pk).first() if user_pk else None
@@ -662,6 +659,21 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
             f"but dump is '{dump.operating_system}'."
         )
 
+    if playbook.get("workflow"):
+        # Workflow playbooks run block by block as their plugins finish (audit B3)
+        from orochi.website.workflows import start_run
+
+        run = start_run(dump, playbook, user)
+        if user:
+            _send_task_notification(
+                user,
+                "Playbook Launched",
+                f"Workflow playbook {bold(playbook['name'])} started on dump {bold(dump.name)}.",
+                event_type="task",
+                kind="playbook",
+            )
+        return {"dump_pk": dump.pk, "playbook_id": playbook_id, "run_id": run.pk, "status": run.status}
+
     plugins = resolve_playbook_plugins(dump, playbook)
     if not plugins:
         msg = f"No installed plugins found matching playbook '{playbook['name']}' for {dump.operating_system}."
@@ -670,27 +682,7 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
             _send_task_notification(user, "Playbook Warning", msg, event_type="task", kind="playbook")
         return {"dump_pk": dump.pk, "playbook_id": playbook_id, "launched_plugins": []}
 
-    from orochi.website.result_history import archive_and_clear
-
-    launched = []
-    skipped = []
-    for plugin in plugins:
-        result, _ = Result.objects.get_or_create(dump=dump, plugin=plugin)
-        if result.result == RESULT_STATUS_SUCCESS and not force:
-            # Completed results are kept: a playbook does not replace them unless forced (#1544, #1674)
-            skipped.append(plugin.name)
-            continue
-        archive_and_clear(result, user_pk=user_pk, reason=f"playbook {playbook_id}")
-        result.result = RESULT_STATUS_RUNNING
-        result.description = None
-        result.parameter = {}
-        result.save(update_fields=["result", "description", "parameter"])
-
-        try:
-            plugin_f_and_f(dump, plugin, {}, user_pk)
-            launched.append(plugin.name)
-        except Exception as p_err:
-            logger.error(f"Error launching plugin {plugin.name} in playbook {playbook_id}: {p_err}")
+    launched, skipped, _running = launch_plugins(dump, plugins, user_pk, force=force, reason=f"playbook {playbook_id}")
 
     # Initial triage evaluation
     try:
@@ -1131,3 +1123,56 @@ def _build_case_forensic_graph_impl(case_pk: int):
 build_case_forensic_graph = task(queue_name="default")(_build_case_forensic_graph_impl)
 _build_case_forensic_graph = _build_case_forensic_graph_impl
 build_case_forensic_graph_task = build_case_forensic_graph
+
+
+@task(queue_name="default")
+def compute_host_diff_task(dump_pk: int | str):
+    """Diff a newly completed dump with the previous dump of its host and notify what is new (audit B4)."""
+    from orochi.website.hosts import diff_with_previous
+
+    dump = Dump.objects.filter(pk=dump_pk).first()
+    if not dump or not dump.host_id:
+        return {"dump_pk": dump_pk, "diff": None}
+    host_diff = diff_with_previous(dump)
+    return {"dump_pk": dump.pk, "diff": host_diff.pk if host_diff else None}
+
+
+@task(queue_name="default")
+def backfill_host_diffs_task(host_pk: int | str):
+    """Compute the missing diffs between consecutive dumps of a host (audit B4)."""
+    from orochi.website.hosts import backfill_host
+    from orochi.website.models import Host
+
+    host = Host.objects.filter(pk=host_pk).first()
+    return {"host_pk": host_pk, "added": backfill_host(host) if host else 0}
+
+
+@task(queue_name="default")
+def on_result_finished_task(result_pk: int | str):
+    """Advance the workflow playbooks waiting for this result and run the watchlists on its rows (audit B3)."""
+    from orochi.website.watchlists import evaluate_result
+    from orochi.website.workflows import advance_runs_for_result
+
+    result = Result.objects.filter(pk=result_pk).select_related("dump", "plugin").first()
+    if result is None:
+        return {"result_pk": result_pk}
+    out = {"result_pk": result.pk, "workflow_runs": 0, "watchlist_hits": 0}
+    try:
+        out["workflow_runs"] = advance_runs_for_result(result)
+    except Exception as exc:
+        logger.warning("Workflow runs not advanced for result %s: %s", result.pk, exc)
+    try:
+        out["watchlist_hits"] = evaluate_result(result)
+    except Exception as exc:
+        logger.warning("Watchlists not evaluated for result %s: %s", result.pk, exc)
+    return out
+
+
+@task(queue_name="default")
+def retro_run_watchlist_task(watchlist_pk: int | str):
+    """Run a watchlist on the existing results of the dumps its owner can see (audit B3)."""
+    from orochi.website.models import Watchlist
+    from orochi.website.watchlists import retro_run
+
+    watchlist = Watchlist.objects.filter(pk=watchlist_pk).select_related("owner").first()
+    return {"watchlist_pk": watchlist_pk, "new_hits": retro_run(watchlist) if watchlist else 0}

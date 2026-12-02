@@ -18,6 +18,7 @@ from orochi.api.routers.symbols import router as symbols_router
 from orochi.api.routers.tasks import router as tasks_router
 from orochi.api.routers.users import router as users_router
 from orochi.api.routers.utils import router as utils_router
+from orochi.api.routers.watchlists import router as watchlists_router
 from orochi.api.security import dual_auth
 
 api = NinjaAPI(auth=dual_auth, title="Orochi API", urls_namespace="api")
@@ -39,3 +40,4 @@ api.add_router("/rules/", rules_router, tags=["Rules"])
 api.add_router("/customrules/", customrules_router, tags=["Custom Rules"])
 api.add_router("/symbols/", symbols_router, tags=["Symbols"])
 api.add_router("/search/", search_router, tags=["Search"])
+api.add_router("/watchlists/", watchlists_router, tags=["Watchlists"])

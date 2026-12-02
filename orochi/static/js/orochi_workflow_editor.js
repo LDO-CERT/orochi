@@ -1,0 +1,388 @@
+/*
+ * Graphical editor of workflow playbooks (audit B3), built on Drawflow.
+ *
+ * The workflow is saved in Orochi's own format (see orochi/website/workflows.py), not in Drawflow's export:
+ *   {version: 1, nodes: [{id, type, config, position}], edges: [{from, port, to}]}
+ * Condition blocks have two outputs: output_1 = "yes", output_2 = "no"; the others one output ("out").
+ */
+(function () {
+  "use strict";
+
+  var ICONS = {
+    start: "fa-play",
+    run_plugins: "fa-puzzle-piece",
+    has_result: "fa-list-check",
+    filter: "fa-filter",
+    if: "fa-code-branch",
+    triage: "fa-shield-virus",
+    enrich_iocs: "fa-globe",
+    notify: "fa-bell",
+  };
+  var OPERATOR_LABELS = {
+    equals: "equals", not_equals: "does not equal", contains: "contains", regex: "matches regex",
+    gt: "greater than", lt: "less than",
+    gte: "≥", lte: "≤", eq: "=", neq: "≠",
+  };
+  var METRIC_LABELS = {
+    risk_score: "Risk score", triage_high_critical: "High/Critical triage findings",
+    malicious_iocs: "Malicious IOCs", os: "Operating system",
+  };
+
+  function esc(value) {
+    return String(value === undefined || value === null ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function shortName(plugin) {
+    var parts = String(plugin || "").split(".");
+    return parts.length > 1 ? parts.slice(-2).join(".") : String(plugin || "");
+  }
+
+  function WorkflowEditor(root, data) {
+    this.root = root;
+    this.data = data;
+    this.blocks = data.blocks;
+    this.selected = null;
+    this.counter = 1;
+    this.editor = new Drawflow(root.querySelector("#drawflow"));
+    this.editor.reroute = false;
+    this.editor.force_first_input = false;
+    this.editor.start();
+    this.bind();
+    this.load(data.workflow);
+    this.setEditable(!!data.can_edit);
+  }
+
+  WorkflowEditor.prototype.ports = function (type) {
+    return (this.blocks[type] || {}).ports || ["out"];
+  };
+
+  WorkflowEditor.prototype.summary = function (type, cfg) {
+    cfg = cfg || {};
+    switch (type) {
+      case "start": return "When the playbook is launched";
+      case "run_plugins":
+        var names = (cfg.plugins || []).map(shortName).join(", ") || "choose plugins";
+        return names + (cfg.param_from ? " (" + cfg.param_from + " ← filtered values)" : "");
+      case "has_result": return (cfg.plugin ? shortName(cfg.plugin) : "plugin?") + " has ≥ " + (cfg.min_rows === undefined ? 1 : cfg.min_rows) + " row(s)";
+      case "filter": return (cfg.plugin ? shortName(cfg.plugin) : "plugin?") + ": " + (cfg.field || "column?") + " " + (OPERATOR_LABELS[cfg.operator || "equals"] || cfg.operator) + " " + (cfg.value === undefined ? "" : cfg.value);
+      case "if": return (METRIC_LABELS[cfg.metric] || "metric?") + " " + (OPERATOR_LABELS[cfg.operator || "gte"] || "") + " " + (cfg.value === undefined ? "" : cfg.value);
+      case "triage": return "Re-evaluate triage and risk score";
+      case "enrich_iocs": return "Enrich the dump's indicators";
+      case "notify": return cfg.message || "Notify me";
+      default: return "";
+    }
+  };
+
+  WorkflowEditor.prototype.nodeHtml = function (type, cfg) {
+    var label = (this.blocks[type] || {}).label || type;
+    return '<div class="wf-node"><div class="wf-title"><i class="fa-solid ' + (ICONS[type] || "fa-square") + '"></i> ' +
+      esc(label) + '</div><div class="wf-summary">' + esc(this.summary(type, cfg)) + "</div></div>";
+  };
+
+  WorkflowEditor.prototype.addBlock = function (type, x, y, cfg, nid) {
+    var ports = this.ports(type);
+    var inputs = (this.blocks[type] || {}).inputs === 0 ? 0 : 1;
+    var id = nid || this.nextId(type);
+    var nodeData = { nid: id, type: type, config: cfg || this.defaults(type) };
+    var cls = "wf-" + type.replace("_", "-") + (ports.length > 1 ? " wf-condition" : "");
+    return this.editor.addNode(type, inputs, ports.length, x, y, cls, nodeData, this.nodeHtml(type, nodeData.config));
+  };
+
+  WorkflowEditor.prototype.nextId = function (type) {
+    var used = this.usedIds();
+    var id;
+    do { id = type + "_" + this.counter++; } while (used[id]);
+    return id;
+  };
+
+  WorkflowEditor.prototype.usedIds = function () {
+    var used = {};
+    var nodes = this.editor.export().drawflow.Home.data;
+    Object.keys(nodes).forEach(function (k) { used[nodes[k].data.nid] = true; });
+    return used;
+  };
+
+  WorkflowEditor.prototype.defaults = function (type) {
+    var plugins = this.osPlugins();
+    switch (type) {
+      case "run_plugins": return { plugins: [] };
+      case "has_result": return { plugin: plugins[0] || "", min_rows: 1 };
+      case "filter": return { plugin: plugins[0] || "", field: "PID", operator: "gt", value: "0" };
+      case "if": return { metric: "risk_score", operator: "gte", value: 70 };
+      case "notify": return { message: "Workflow step reached" };
+      default: return {};
+    }
+  };
+
+  WorkflowEditor.prototype.osPlugins = function () {
+    var os = this.root.querySelector("#wf-os").value;
+    return this.data.plugins_by_os[os] || [];
+  };
+
+  WorkflowEditor.prototype.load = function (graph) {
+    var self = this;
+    this.editor.clear();
+    graph = graph || { nodes: [{ id: "start", type: "start", position: { x: 60, y: 160 } }], edges: [] };
+    var byNid = {};
+    (graph.nodes || []).forEach(function (node, i) {
+      var pos = node.position || { x: 60 + 270 * i, y: 160 };
+      byNid[node.id] = self.addBlock(node.type, pos.x, pos.y, node.config || {}, String(node.id));
+    });
+    (graph.edges || []).forEach(function (edge) {
+      var src = byNid[edge.from];
+      var dst = byNid[edge.to];
+      if (!src || !dst) return;
+      var type = self.editor.getNodeFromId(src).data.type;
+      var index = Math.max(0, self.ports(type).indexOf(edge.port || "out"));
+      self.editor.addConnection(src, dst, "output_" + (index + 1), "input_1");
+    });
+  };
+
+  WorkflowEditor.prototype.toGraph = function () {
+    var self = this;
+    var data = this.editor.export().drawflow.Home.data;
+    var nodes = [];
+    var edges = [];
+    Object.keys(data).forEach(function (key) {
+      var node = data[key];
+      var entry = { id: node.data.nid, type: node.data.type, position: { x: Math.round(node.pos_x), y: Math.round(node.pos_y) } };
+      if (node.data.config && Object.keys(node.data.config).length) entry.config = node.data.config;
+      nodes.push(entry);
+      var ports = self.ports(node.data.type);
+      Object.keys(node.outputs || {}).forEach(function (out) {
+        var port = ports[parseInt(out.replace("output_", ""), 10) - 1] || "out";
+        (node.outputs[out].connections || []).forEach(function (conn) {
+          edges.push({ from: node.data.nid, port: port, to: data[conn.node].data.nid });
+        });
+      });
+    });
+    return { version: 1, nodes: nodes, edges: edges };
+  };
+
+  WorkflowEditor.prototype.setEditable = function (editable) {
+    this.editable = editable;
+    this.editor.editor_mode = editable ? "edit" : "view";
+    this.root.classList.toggle("wf-readonly", !editable);
+    this.root.querySelectorAll("[data-edit-only]").forEach(function (el) { el.classList.toggle("hidden", !editable); });
+    this.root.querySelectorAll("[data-view-only]").forEach(function (el) { el.classList.toggle("hidden", editable); });
+    ["#wf-name", "#wf-os", "#wf-description", "#wf-tags"].forEach(function (sel) {
+      var el = this.root.querySelector(sel);
+      if (el) el.disabled = !editable;
+    }, this);
+    this.renderPanel();
+  };
+
+  // ---------------------------------------------------------------- configuration panel
+
+  WorkflowEditor.prototype.renderPanel = function () {
+    var panel = this.root.querySelector("#wf-panel");
+    if (!this.selected) {
+      panel.innerHTML = '<p class="text-xs text-zinc-500 italic">Select a block to configure it. Connect the output of a block ' +
+        "to the input of the next one; conditions have a <b>yes</b> and a <b>no</b> output.</p>";
+      return;
+    }
+    var node = this.editor.getNodeFromId(this.selected);
+    if (!node) { this.selected = null; return this.renderPanel(); }
+    var type = node.data.type;
+    var cfg = node.data.config || {};
+    var dis = this.editable ? "" : " disabled";
+    var html = '<div class="space-y-3"><div class="text-xs font-bold text-zinc-800 dark:text-zinc-100"><i class="fa-solid ' +
+      (ICONS[type] || "") + '"></i> ' + esc((this.blocks[type] || {}).label || type) +
+      ' <span class="font-mono font-normal text-zinc-400">' + esc(node.data.nid) + "</span></div>";
+    var plugins = this.osPlugins();
+    var pluginOptions = function (selected, multiple) {
+      return plugins.map(function (p) {
+        var isSel = multiple ? (selected || []).indexOf(p) > -1 : selected === p;
+        return '<option value="' + esc(p) + '"' + (isSel ? " selected" : "") + ">" + esc(p) + "</option>";
+      }).join("");
+    };
+    var field = function (label, input, help) {
+      return '<label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">' +
+        esc(label) + "</span>" + input + (help ? '<span class="block text-[11px] text-zinc-500 mt-1">' + help + "</span>" : "") + "</label>";
+    };
+    var options = function (values, labels, selected) {
+      return values.map(function (v) {
+        return '<option value="' + esc(v) + '"' + (String(v) === String(selected) ? " selected" : "") + ">" + esc(labels[v] || v) + "</option>";
+      }).join("");
+    };
+    var cls = 'class="w-full text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"';
+
+    if (type === "run_plugins") {
+      html += field("Plugins", '<select multiple size="8" data-cfg="plugins" ' + cls + dis + ">" + pluginOptions(cfg.plugins, true) + "</select>",
+        "Ctrl/Cmd-click to pick several. The next block runs when all of them have finished.");
+      html += field("Parameter from filtered values", '<input data-cfg="param_from" placeholder="e.g. pid" value="' + esc(cfg.param_from || "") + '" ' + cls + dis + ">",
+        "Passes the values kept by an earlier Filter block as this plugin parameter (re-runs the plugins).");
+      html += '<label class="inline-flex items-center gap-2 text-xs"><input type="checkbox" data-cfg="force"' + (cfg.force ? " checked" : "") + dis + "> Re-run completed plugins</label>";
+    } else if (type === "has_result" || type === "filter") {
+      html += field("Plugin", '<select data-cfg="plugin" ' + cls + dis + ">" + pluginOptions(cfg.plugin, false) + "</select>",
+        "If the plugin is still running, the block waits for it.");
+      if (type === "has_result") {
+        html += field("Minimum rows", '<input type="number" min="0" data-cfg="min_rows" value="' + esc(cfg.min_rows === undefined ? 1 : cfg.min_rows) + '" ' + cls + dis + ">");
+      } else {
+        html += field("Column", '<input data-cfg="field" value="' + esc(cfg.field || "") + '" placeholder="e.g. PID, Process" ' + cls + dis + ">");
+        html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.data.filter_operators, OPERATOR_LABELS, cfg.operator || "equals") + "</select>");
+        html += field("Value", '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">",
+          "Yes when at least one row matches; its distinct column values (max 20) go to the next blocks.");
+      }
+    } else if (type === "if") {
+      html += field("Compare", "<select data-cfg=\"metric\" " + cls + dis + ">" + options(this.data.if_metrics, METRIC_LABELS, cfg.metric) + "</select>");
+      html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.data.if_operators, OPERATOR_LABELS, cfg.operator || "gte") + "</select>");
+      html += field("Value", '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">");
+    } else if (type === "notify") {
+      html += field("Message", '<input data-cfg="message" maxlength="300" value="' + esc(cfg.message || "") + '" ' + cls + dis + ">",
+        "Sent to whoever launched the playbook, with the filtered values if any.");
+    } else {
+      html += '<p class="text-xs text-zinc-500">' + esc(this.summary(type, cfg)) + ". No settings.</p>";
+    }
+    if (this.editable && type !== "start") {
+      html += '<button type="button" data-action="delete-node" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600">' +
+        '<i class="fa-solid fa-trash"></i> Remove block</button>';
+    }
+    panel.innerHTML = html + "</div>";
+  };
+
+  WorkflowEditor.prototype.readPanel = function () {
+    if (!this.selected) return;
+    var node = this.editor.getNodeFromId(this.selected);
+    var cfg = Object.assign({}, node.data.config || {});
+    this.root.querySelectorAll("#wf-panel [data-cfg]").forEach(function (el) {
+      var key = el.getAttribute("data-cfg");
+      if (el.multiple) cfg[key] = Array.prototype.filter.call(el.options, function (o) { return o.selected; }).map(function (o) { return o.value; });
+      else if (el.type === "checkbox") cfg[key] = el.checked;
+      else if (el.type === "number") cfg[key] = el.value === "" ? 0 : Number(el.value);
+      else cfg[key] = el.value;
+      if (key === "param_from" && !cfg[key]) delete cfg[key];
+      if (key === "force" && !cfg[key]) delete cfg[key];
+    });
+    node.data.config = cfg;
+    this.editor.updateNodeDataFromId(this.selected, node.data);
+    var summary = this.root.querySelector("#node-" + this.selected + " .wf-summary");
+    if (summary) summary.textContent = this.summary(node.data.type, cfg);
+  };
+
+  // ---------------------------------------------------------------- events, validation, saving
+
+  WorkflowEditor.prototype.bind = function () {
+    var self = this;
+    var root = this.root;
+    this.editor.on("nodeSelected", function (id) { self.selected = id; self.renderPanel(); });
+    this.editor.on("nodeUnselected", function () { self.selected = null; self.renderPanel(); });
+    this.editor.on("nodeRemoved", function (id) { if (String(self.selected) === String(id)) { self.selected = null; self.renderPanel(); } });
+
+    root.querySelector("#wf-panel").addEventListener("input", function () { self.readPanel(); });
+    root.querySelector("#wf-panel").addEventListener("change", function () { self.readPanel(); });
+    root.querySelector("#wf-panel").addEventListener("click", function (e) {
+      if (e.target.closest('[data-action="delete-node"]') && self.selected) {
+        self.editor.removeNodeId("node-" + self.selected);
+      }
+    });
+
+    root.querySelectorAll("[data-block]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!self.editable) return;
+        var canvas = root.querySelector("#drawflow").getBoundingClientRect();
+        var zoom = self.editor.zoom || 1;
+        var x = (canvas.width / 2 - self.editor.canvas_x) / zoom - 90 + Math.random() * 40;
+        var y = (canvas.height / 2 - self.editor.canvas_y) / zoom - 40 + Math.random() * 40;
+        self.addBlock(btn.getAttribute("data-block"), x, y);
+      });
+      btn.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", btn.getAttribute("data-block")); });
+    });
+    var canvasEl = root.querySelector("#drawflow");
+    canvasEl.addEventListener("dragover", function (e) { e.preventDefault(); });
+    canvasEl.addEventListener("drop", function (e) {
+      e.preventDefault();
+      var type = e.dataTransfer.getData("text/plain");
+      if (!self.editable || !self.blocks[type]) return;
+      var pre = self.editor.precanvas;
+      var zoom = self.editor.zoom || 1;
+      var rect = pre.getBoundingClientRect();
+      self.addBlock(type, (e.clientX - rect.x) / zoom, (e.clientY - rect.y) / zoom);
+    });
+
+    root.querySelector("#wf-os").addEventListener("change", function () { self.renderPanel(); });
+    root.querySelector("#wf-validate").addEventListener("click", function () { self.validate(); });
+    var save = root.querySelector("#wf-save");
+    if (save) save.addEventListener("click", function () { self.save(); });
+    var dup = root.querySelector("#wf-duplicate");
+    if (dup) dup.addEventListener("click", function () {
+      self.data.playbook_id = null;
+      root.querySelector("#wf-name").value = (root.querySelector("#wf-name").value || "Workflow") + " (copy)";
+      self.setEditable(true);
+    });
+    root.querySelector("#wf-zoom-in").addEventListener("click", function () { self.editor.zoom_in(); });
+    root.querySelector("#wf-zoom-out").addEventListener("click", function () { self.editor.zoom_out(); });
+    root.querySelector("#wf-zoom-reset").addEventListener("click", function () { self.editor.zoom_reset(); });
+  };
+
+  WorkflowEditor.prototype.csrf = function () {
+    var input = document.querySelector("[name=csrfmiddlewaretoken]");
+    return input ? input.value : "";
+  };
+
+  WorkflowEditor.prototype.showErrors = function (errors, ok) {
+    var box = this.root.querySelector("#wf-errors");
+    if (!errors || !errors.length) {
+      box.className = "text-xs rounded-lg p-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300";
+      box.textContent = ok || "The workflow is valid.";
+      return;
+    }
+    box.className = "text-xs rounded-lg p-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300";
+    box.innerHTML = "<ul class=\"list-disc ps-4 space-y-0.5\">" + errors.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>";
+  };
+
+  WorkflowEditor.prototype.request = function (method, url, body) {
+    return fetch(url, {
+      method: method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": this.csrf() },
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (json) { return { ok: resp.ok, json: json }; });
+    });
+  };
+
+  WorkflowEditor.prototype.validate = function () {
+    var self = this;
+    return this.request("POST", "/api/playbooks/workflow/validate", {
+      operating_system: this.root.querySelector("#wf-os").value,
+      workflow: this.toGraph(),
+    }).then(function (res) {
+      self.showErrors(res.json.errors || ["Validation failed."]);
+      return res.ok && res.json.errors && !res.json.errors.length;
+    });
+  };
+
+  WorkflowEditor.prototype.save = function () {
+    var self = this;
+    var root = this.root;
+    var name = root.querySelector("#wf-name").value.trim();
+    if (!name) { this.showErrors(["Give the playbook a name."]); return; }
+    var tags = root.querySelector("#wf-tags").value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+    var body = {
+      name: name,
+      operating_system: root.querySelector("#wf-os").value,
+      description: root.querySelector("#wf-description").value,
+      tags: tags,
+      workflow: this.toGraph(),
+    };
+    var id = this.data.playbook_id;
+    var call = id ? this.request("PUT", "/api/playbooks/" + encodeURIComponent(id), body)
+      : this.request("POST", "/api/playbooks/", Object.assign({ plugin_names: [], icon: "fa-diagram-project", color: "indigo" }, body));
+    call.then(function (res) {
+      if (!res.ok) { self.showErrors([res.json.errors || res.json.detail || "Save failed."]); return; }
+      self.showErrors([], "Saved.");
+      if (!id && res.json.id) window.location = root.getAttribute("data-editor-url").replace("__ID__", encodeURIComponent(res.json.id));
+    });
+  };
+
+  window.OrochiWorkflowEditor = WorkflowEditor;
+  document.addEventListener("DOMContentLoaded", function () {
+    var root = document.getElementById("workflow-editor");
+    var dataEl = document.getElementById("workflow-editor-data");
+    if (root && dataEl && window.Drawflow) {
+      window.orochiWorkflowEditor = new WorkflowEditor(root, JSON.parse(dataEl.textContent));
+    }
+  });
+})();

@@ -340,8 +340,12 @@ def random_color():
 class Host(models.Model):
     """Host a memory dump was taken from (several dumps of the same host enable temporal diffs)."""
 
+    CRITICALITY_CHOICES = (("low", "Low"), ("medium", "Medium"), ("high", "High"))
+
     name = models.CharField(max_length=250)
     description = models.TextField(blank=True, null=True)
+    criticality = models.CharField(max_length=10, choices=CRITICALITY_CHOICES, default="medium")
+    tags = models.JSONField(default=list, blank=True)
 
     def __str__(self):
         return self.name
@@ -992,6 +996,9 @@ class Playbook(models.Model):
     icon = models.CharField(max_length=50, default="fa-bolt")
     color = models.CharField(max_length=50, default="blue")
     tags = models.JSONField(default=list, blank=True)
+    # Graph of blocks (start, run_plugins, has_result, filter, if, ...) run as plugins finish; see
+    # orochi.website.workflows. When empty the playbook is the plain list of ``plugins``.
+    workflow = models.JSONField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1133,3 +1140,107 @@ class CaseNote(models.Model):
 
     def __str__(self):
         return f"{self.title} by {self.author}"
+
+
+class HostDiff(models.Model):
+    """Temporal diff between two consecutive dumps of the same host, computed when the later one completes."""
+
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, related_name="diffs")
+    dump_before = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="+")
+    dump_after = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="host_diffs")
+    summary = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = ("dump_before", "dump_after")
+
+    def __str__(self):
+        return f"{self.host} {self.dump_before} -> {self.dump_after}"
+
+    @property
+    def has_changes(self) -> bool:
+        """True when the later dump has new processes, injected regions or connections."""
+        s = self.summary or {}
+        return bool(s.get("new_processes") or s.get("new_injected") or s.get("new_connections"))
+
+
+class Watchlist(models.Model):
+    """Saved text query or YARA rule run on the rows of every plugin result that completes."""
+
+    KIND_TEXT = "text"
+    KIND_YARA = "yara"
+    KIND_CHOICES = ((KIND_TEXT, "Text"), (KIND_YARA, "YARA"))
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="watchlists")
+    name = models.CharField(max_length=150)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_TEXT)
+    query = models.CharField(max_length=500, blank=True, default="")
+    # YARA watchlists: inline rule source, else one custom rule, else the owner's default ruleset
+    yara_source = models.TextField(blank=True, default="")
+    custom_rule = models.ForeignKey(CustomRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    plugins = models.ManyToManyField(Plugin, blank=True, related_name="+")
+    operating_system = models.CharField(choices=OSEnum.choices, max_length=10, blank=True, default="")
+    enabled = models.BooleanField(default=True)
+    notify = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.kind})"
+
+
+class WatchlistHit(models.Model):
+    """Plugin row matched by a watchlist."""
+
+    watchlist = models.ForeignKey(Watchlist, on_delete=models.CASCADE, related_name="hits")
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="watchlist_hits")
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, related_name="+")
+    value = models.ForeignKey(Value, on_delete=models.CASCADE, related_name="+")
+    preview = models.CharField(max_length=240, blank=True, default="")
+    matches = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = ("watchlist", "value")
+
+    def __str__(self):
+        return f"{self.watchlist} @ {self.dump}"
+
+
+class PlaybookRun(models.Model):
+    """One execution of a workflow playbook on a dump: the graph snapshot, what ran and what it waits for."""
+
+    STATUS_RUNNING = "running"
+    STATUS_COMPLETED = "completed"
+    STATUS_ABORTED = "aborted"
+    STATUS_CHOICES = ((STATUS_RUNNING, "Running"), (STATUS_COMPLETED, "Completed"), (STATUS_ABORTED, "Aborted"))
+
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="playbook_runs")
+    playbook_id = models.CharField(max_length=100)
+    playbook_name = models.CharField(max_length=255, blank=True, default="")
+    version = models.PositiveIntegerField(default=1)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    workflow = models.JSONField(default=dict)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_RUNNING)
+    node_log = models.JSONField(default=list, blank=True)
+    # node id -> plugin names the node still waits for
+    waiting = models.JSONField(default=dict, blank=True)
+    # node id -> values passed downstream by a filter node
+    context = models.JSONField(default=dict, blank=True)
+    steps = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["dump", "status"])]
+
+    def __str__(self):
+        return f"{self.playbook_id} on {self.dump} ({self.status})"

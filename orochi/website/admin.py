@@ -37,9 +37,11 @@ from orochi.website.models import (
     Evidence,
     Folder,
     Host,
+    HostDiff,
     HuntingRule,
     Indicator,
     Playbook,
+    PlaybookRun,
     Plugin,
     ReportTemplate,
     Result,
@@ -48,6 +50,8 @@ from orochi.website.models import (
     TriageSuppressionRule,
     UserPlugin,
     Value,
+    Watchlist,
+    WatchlistHit,
 )
 
 
@@ -460,6 +464,46 @@ admin.site.register(Case)
 admin.site.register(Evidence)
 admin.site.register(ReportTemplate)
 admin.site.register(Host)
+
+
+@admin.register(HostDiff)
+class HostDiffAdmin(admin.ModelAdmin):
+    """Diffs between consecutive dumps of a host (audit B4)."""
+
+    list_display = ("host", "dump_before", "dump_after", "created_at")
+    list_filter = ("host",)
+    raw_id_fields = ("dump_before", "dump_after")
+
+
+@admin.register(Watchlist)
+class WatchlistAdmin(admin.ModelAdmin):
+    """Saved text queries and YARA rules run on completed plugin results (audit B3)."""
+
+    list_display = ("name", "owner", "kind", "operating_system", "enabled", "notify", "updated_at")
+    list_filter = ("kind", "enabled")
+    search_fields = ("name", "query", "owner__username")
+    filter_horizontal = ("plugins",)
+
+
+@admin.register(WatchlistHit)
+class WatchlistHitAdmin(admin.ModelAdmin):
+    """Rows matched by watchlists."""
+
+    list_display = ("watchlist", "dump", "result", "created_at")
+    list_filter = ("watchlist",)
+    raw_id_fields = ("dump", "result", "value")
+
+
+@admin.register(PlaybookRun)
+class PlaybookRunAdmin(admin.ModelAdmin):
+    """Runs of workflow playbooks on dumps (audit B3)."""
+
+    list_display = ("playbook_id", "dump", "user", "status", "steps", "created_at")
+    list_filter = ("status", "playbook_id")
+    raw_id_fields = ("dump",)
+    readonly_fields = ("workflow", "node_log", "waiting", "context")
+
+
 admin.site.unregister(Group)
 admin.site.unregister(TemporaryUploadedFile)
 

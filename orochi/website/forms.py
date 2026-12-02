@@ -33,6 +33,7 @@ from orochi.website.models import (
     Plugin,
     Result,
     UserPlugin,
+    Watchlist,
 )
 
 
@@ -709,3 +710,57 @@ class SandboxSubmitForm(forms.Form):
         required=False, max_length=100, help_text="Analysis VM name. Empty: let the sandbox choose."
     )
     tags = forms.CharField(required=False, max_length=200, help_text="Comma separated, e.g. win10,x64.")
+
+
+class WatchlistForm(forms.ModelForm):
+    """Create or edit a watchlist: a text query or YARA rules, optional OS and plugin filters (audit B3)."""
+
+    class Meta:
+        model = Watchlist
+        fields = [
+            "name",
+            "kind",
+            "query",
+            "yara_source",
+            "custom_rule",
+            "operating_system",
+            "plugins",
+            "enabled",
+            "notify",
+        ]
+        widgets = {
+            "yara_source": forms.Textarea(attrs={"rows": 6, "spellcheck": "false"}),
+            "plugins": forms.SelectMultiple(attrs={"size": 6}),
+        }
+        help_texts = {
+            "query": 'Web-search syntax: words, "quoted phrases", OR, -excluded.',
+            "yara_source": "Inline YARA rules. Empty: the selected custom rule, else your default ruleset.",
+            "plugins": "Empty: every plugin.",
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        from django.db.models import Q
+
+        from orochi.website.models import CustomRule
+
+        super().__init__(*args, **kwargs)
+        self.fields["custom_rule"].queryset = (
+            CustomRule.objects.filter(Q(user=user) | Q(public=True)) if user else CustomRule.objects.none()
+        )
+        self.fields["custom_rule"].required = False
+        self.fields["plugins"].queryset = Plugin.objects.order_by("operating_system", "name")
+        self.fields["plugins"].required = False
+        self.fields["operating_system"].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("kind") == Watchlist.KIND_TEXT and not (cleaned.get("query") or "").strip():
+            self.add_error("query", "A text watchlist needs a query.")
+        if cleaned.get("kind") == Watchlist.KIND_YARA and cleaned.get("yara_source"):
+            try:
+                import yara_x
+
+                yara_x.compile(cleaned["yara_source"])
+            except Exception as exc:
+                self.add_error("yara_source", f"YARA does not compile: {exc}")
+        return cleaned
