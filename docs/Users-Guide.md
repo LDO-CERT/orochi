@@ -36,9 +36,11 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
     - [Multi-Format Data Export](#multi-format-data-export)
     - [Unmistakable Dump Selection Recognition](#unmistakable-dump-selection-recognition)
   - [Cross-Dump Global Search](#cross-dump-global-search)
+  - [Watchlists](#watchlists)
   - [Comparing Plugin Results \& Temporal Diff](#comparing-plugin-results--temporal-diff)
     - [1. Single Plugin JSON Diff (Compare-2-Results)](#1-single-plugin-json-diff-compare-2-results)
     - [2. Temporal Diff — Same Host T1 vs T2](#2-temporal-diff--same-host-t1-vs-t2)
+    - [3. Host page \& automatic diffs](#3-host-page--automatic-diffs)
   - [Plugin Result Row Annotations \& Triage Notes](#plugin-result-row-annotations--triage-notes)
     - [Key Capabilities](#key-capabilities)
   - [Secrets \& Credentials Hub](#secrets--credentials-hub)
@@ -56,6 +58,7 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
   - [Auto-Triage Playbooks](#auto-triage-playbooks)
     - [Built-In Playbooks](#built-in-playbooks)
     - [Custom Playbooks](#custom-playbooks)
+    - [Workflow Playbooks](#workflow-playbooks)
     - [Auto-Run on Upload](#auto-run-on-upload)
   - [Threat Intelligence \& IOC Extraction Hub](#threat-intelligence--ioc-extraction-hub)
     - [Automated Indicator Extraction](#automated-indicator-extraction)
@@ -483,6 +486,17 @@ Key capabilities:
 
 ---
 
+## Watchlists
+
+**Watchlists** (`/watchlists`, in the top bar) run a saved check on the rows of every plugin that completes on a dump you can see, and notify you of new matches:
+
+- **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). In the global search, **Save as watchlist** creates one from the current query.
+- **YARA**: inline rules, one of your (or the public) custom rules, else your default ruleset; the rules are compiled when you save.
+
+Optional filters restrict a watchlist to one operating system or to some plugins. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button runs a watchlist on the existing results of your dumps. ReadOnly users can open the page but not create watchlists.
+
+---
+
 ## Comparing Plugin Results & Temporal Diff
 
 ### 1. Single Plugin JSON Diff (Compare-2-Results)
@@ -507,6 +521,11 @@ For timeline and delta analysis of the same machine captured at two points in ti
   - One-click MaxMind GeoIP integration for foreign IP addresses.
 - **All Plugins Diff (Compare-2-Results Integration)**:
   - Lists all common plugins executed across both captures, indicating whether deltas were detected, with direct access to full side-by-side JSON diffs.
+
+### 3. Host page & automatic diffs
+Every host has a page (`/host/<id>/`, opened by clicking the host name in the sidebar): its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a chart of the risk score over time, and the list of changes between consecutive dumps. Analysts can set the host **criticality** and **tags** there.
+
+When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and **Compare** diffs any two dumps of the host.
 
 You can launch Temporal Diff directly by clicking the **Temporal Diff** button in the analysis toolbar whenever two dumps are active, or via the notification banner when checking two dumps in the workbench.
 
@@ -644,7 +663,8 @@ Orochi includes a dedicated **Network Connection Graph & Geo-Map Visualizer** (`
 **Auto-Triage Playbooks** (`/playbooks` and `/dump/<index>/playbooks`) let analysts launch curated, OS-specific chains of Volatility 3 plugins with a single click and automatically trigger behavioral triage scoring once the plugins finish.
 
 ### Built-In Playbooks
-Orochi ships with 6 predefined incident response recipes:
+Orochi ships with 7 predefined incident response recipes:
+- **`win_injection_followup`** (Windows, workflow): Injected Code Follow-up — runs `PsList` and `Malfind`; when Malfind finds injected regions it runs `DumpFiles` on the injected PIDs, re-evaluates triage and notifies you, otherwise it tells you the dump looks clean (see [Workflow Playbooks](#workflow-playbooks))
 - **`win_malware_quick`** (Windows): Quick Malware Triage (`PsList`, `NetScan`, `Malfind`)
 - **`win_ransomware_hunt`** (Windows): Ransomware Hunt (`PsList`, `Handles`, `FileScan`, `MutantScan`)
 - **`win_stealth_rootkit`** (Windows): Stealth Rootkit Hunt (`PsScan`, `LdrModules`, `SSDT`, `DriverScan`)
@@ -660,6 +680,22 @@ Non-ReadOnly users can create, edit, and delete their own custom playbooks from 
 
    ![Re-run completed next to Launch Playbook](images/118_playbook_rerun_completed.png)
 4. Custom playbooks carry a version (`v2`, `v3`, ...) that increases at every edit.
+
+### Workflow Playbooks
+A playbook can also be a **workflow**: a graph of blocks that runs on the dump while its plugins finish, so a later step can depend on what an earlier plugin found. Open the editor with **New Workflow** on `/playbooks`, or with the **Workflow** / **Graph** button of a playbook card (a plain playbook opens as *Start → Run plugins*, ready to be extended).
+
+| Block | What it does |
+| --- | --- |
+| **Start** | Where the workflow begins when the playbook is launched (or auto-run on upload) |
+| **Run plugins** | Queues the selected plugins; the next blocks run when all of them have finished. *Parameter from filtered values* passes the values kept by an earlier **Filter rows** block as a plugin parameter (e.g. `pid`) |
+| **Has result** | *yes* when the plugin stored at least N rows, otherwise *no* |
+| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks |
+| **If** | Compares the dump's risk score, its High/Critical triage findings, its malicious IOCs or its OS with a value |
+| **Run triage** · **Enrich IOCs** · **Notify** | Re-evaluate triage, enrich the dump's indicators, send you a notification (toast, plus e-mail / webhook / Slack per your preferences) |
+
+Drag blocks from the left (or click them), connect an output to the input of the next block — conditions have a green **yes** and a red **no** output — and configure the selected block on the right. **Validate** checks the graph (one Start, installed plugins, no loops); **Save** stores it. Built-in workflows open read-only: **Duplicate to edit** saves a copy as your own playbook.
+
+Each block runs at most once per launch. A condition on a plugin that is still running waits for it; a completed plugin is not re-run unless *Re-run completed plugins* is ticked or the block passes parameters. The dump's **Playbooks** page shows the latest workflow run and what every block decided.
 
 ### Auto-Run on Upload
 The **Auto-run: ON/OFF** toggle on each playbook card (built-in or custom) is personal, like the automatic flag of plugins: when it is on, every dump *you* upload with the playbook's operating system queues the playbook as soon as the automatic plugins are dispatched (or after its missing symbols have been built automatically). `GET /api/playbooks/{playbook_id}/status/{index}` reports the state and row count of each plugin of the playbook on a dump.

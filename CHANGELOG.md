@@ -23,6 +23,9 @@
   * **Hunting rules** [[#1545](https://github.com/LDO-CERT/orochi/issues/1545)]: Sigma-style YAML rules (*Admin › Hunting rules*) evaluated during triage.
   * **Automatic Linux symbols** [[#167](https://github.com/LDO-CERT/orochi/issues/167)]: automatic debug symbol resolution, improved **Symbol Assistant** (ISF build from uploaded `vmlinux`), and **Retry Unsatisfied Plugins** [[#1553](https://github.com/LDO-CERT/orochi/issues/1553), [#1554](https://github.com/LDO-CERT/orochi/issues/1554)].
   * **Cortex analyzers** [[#1550](https://github.com/LDO-CERT/orochi/issues/1550)]: run Cortex analyzers directly on extracted case evidence files.
+  * **Workflow playbooks**: build a playbook as a graph of blocks in a drag-and-drop editor (**New Workflow** on *Playbooks*): run plugins, branch on *Has result*, *Filter rows* or *If* (risk score, triage findings, malicious IOCs), pass filtered values (e.g. PIDs) to the next plugins, run triage, enrich IOCs, notify. Blocks run as the plugins finish; the dump's Playbooks page shows what each block decided. New built-in *Windows Injected Code Follow-up*.
+  * **Watchlists** (`/watchlists`): text queries and YARA rules checked on the rows of every plugin that completes, with notifications of new matches and a retro-run on existing dumps; **Save as watchlist** in the global search.
+  * **Host page & automatic diffs**: each host has a page with its dumps, risk over time and the changes between consecutive dumps; when a dump of a host completes it is compared with the previous one and the users who see both are notified of new processes, injected regions or connections.
   * **Command Palette & keyboard shortcuts**: press `Ctrl+K` (or `/`) and type `>` for quick navigation commands; use `j`/`k`/`d`/`a`/`p` in plugin tables to navigate rows and open Dossier, Annotations, or Add to Case.
 
   #### CTF Mode [[#1542](https://github.com/LDO-CERT/orochi/issues/1542)]
@@ -33,6 +36,7 @@
   * **Self-Service API Tokens (`/users/tokens/`)**: generate, inspect, and revoke personal Bearer tokens from *Account Settings › API Tokens* (or `POST /api/auth/tokens/`) with optional scopes (`read`, `write`, `admin`) and expiration dates.
   * **Python client & CLI (`orochi-client`)** [[#1574](https://github.com/LDO-CERT/orochi/issues/1574)]: upload dumps, launch playbooks, monitor progress, and export reports or bundles from scripts.
   * **Unified notifications & reliable webhooks** [[#167](https://github.com/LDO-CERT/orochi/issues/167), [#1671](https://github.com/LDO-CERT/orochi/issues/1671)]: in-app toasts plus email, Slack, and HMAC-signed webhooks (with automatic retries) for High/Critical triage and case findings.
+  * **Watchlists & host timeline API**: `/api/watchlists/` (CRUD, hits, retro-run), `/api/hosts/{id}/timeline`, and `workflow` on `/api/playbooks/` with `/api/playbooks/workflow/validate`.
   * **API pagination & rate limiting**: optional `limit`/`offset` pagination on `/api/dumps/` and `/api/cases/`, plus per-minute rate limiting with standard `X-RateLimit-*` headers.
 
   ### Improvements & Fixes
@@ -48,6 +52,7 @@
 
   ### For Administrators
   * **Operations dashboard (`/operations`)**: monitor disk usage, Dask workers, Recycle Bin, database table sizes, and run or schedule periodic maintenance jobs (`manage.py run_scheduled_jobs`).
+  * **Host diffs for existing dumps**: `manage.py backfill_host_diffs [--host NAME]` computes the diffs between consecutive dumps uploaded before this release (also **Compute missing diffs** on a host page).
   * **Audit Trail Explorer (`/audit`)**: inspect CRUD, login, download, and case-export activity with filters and CSV export.
   * **Optional feature & security toggles**: disable CTF mode (`ENABLE_CTF_APP=False`), configure API rate limits (`API_RATE_LIMIT_PER_MINUTE`), and enable optional `Content-Security-Policy-Report-Only` headers (`CSP_REPORT_ONLY_POLICY`).
   * **Deployment & storage**: offline container start [[#1670](https://github.com/LDO-CERT/orochi/issues/1670)], safer PostgreSQL upgrades [[#1575](https://github.com/LDO-CERT/orochi/issues/1575), [#1673](https://github.com/LDO-CERT/orochi/issues/1673)], optional sandboxed workers [[#1570](https://github.com/LDO-CERT/orochi/issues/1570)], Azure Blob storage [[#1562](https://github.com/LDO-CERT/orochi/issues/1562)], runtime settings in *Admin › Extra settings* [[#256](https://github.com/LDO-CERT/orochi/issues/256), [#1576](https://github.com/LDO-CERT/orochi/issues/1576)], and signed release images with SBOM [[#1672](https://github.com/LDO-CERT/orochi/issues/1672)].

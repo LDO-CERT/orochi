@@ -197,6 +197,9 @@ Manage host machines linked to memory dumps for temporal forensics and compariso
 | `GET`    | `/api/hosts/`       | List all hosts in the system              | Authenticated |
 | `POST`   | `/api/hosts/`       | Create a new host or return existing host | Non-ReadOnly  |
 | `DELETE` | `/api/hosts/{name}` | Delete an existing host by name           | Non-ReadOnly  |
+| `GET`    | `/api/hosts/{id}/timeline` | Dumps of the host you can see (risk, High/Critical triage, malicious IOCs) and the diffs between them; 404 when you see none | Dump Viewer |
+
+Hosts also return `criticality` (`low`, `medium`, `high`) and `tags`. A diff in the timeline has `dump_before`, `dump_after`, `has_changes` and a `summary` with the counts of new/terminated processes, new injected regions and new/closed connections, plus up to 10 names of what is new.
 
 **Example: Create a Host**
 ```http
@@ -1017,10 +1020,29 @@ Chained execution recipes for rapid incident response triage based on target OS 
 | `POST`   | `/api/playbooks/{playbook_id}/launch/{index}`         | Queue chained plugin execution and trigger triage on a dump          | Non-ReadOnly  |
 | `POST`   | `/api/playbooks/{playbook_id}/auto_run?auto_run=true` | Run this playbook automatically on your uploads of its OS (per user) | Non-ReadOnly  |
 | `GET`    | `/api/playbooks/{playbook_id}/status/{index}`         | Per-plugin state and row count of the playbook's plugins on a dump   | Dump Viewer   |
+| `GET`    | `/api/playbooks/workflow/blocks`                      | Workflow blocks with their outputs, filter operators and `If` metrics | Authenticated |
+| `POST`   | `/api/playbooks/workflow/validate`                    | Errors of a workflow for an OS (`{"operating_system", "workflow"}`)  | Authenticated |
 
 Custom playbooks carry a `version` that increases at every edit.
 
+**Workflow playbooks.** `POST`/`PUT /api/playbooks/` accept a `workflow`; on create, `plugin_names` may be omitted and defaults to the plugins its blocks use. `PUT` with `"workflow": {}` turns it back into a plain plugin list. The status endpoint adds `workflow_run` (status, `node_log` with what each block decided, blocks still waiting).
+
+```json
+{"version": 1,
+ "nodes": [{"id": "start", "type": "start"},
+           {"id": "scan", "type": "run_plugins", "config": {"plugins": ["windows.malfind.Malfind"]}},
+           {"id": "found", "type": "has_result", "config": {"plugin": "windows.malfind.Malfind", "min_rows": 1}},
+           {"id": "pids", "type": "filter", "config": {"plugin": "windows.malfind.Malfind", "field": "PID", "operator": "gt", "value": "0"}},
+           {"id": "files", "type": "run_plugins", "config": {"plugins": ["windows.dumpfiles.DumpFiles"], "param_from": "pid"}}],
+ "edges": [{"from": "start", "port": "out", "to": "scan"},
+           {"from": "scan", "port": "out", "to": "found"},
+           {"from": "found", "port": "yes", "to": "pids"},
+           {"from": "pids", "port": "yes", "to": "files"}]}
+```
+Condition blocks (`has_result`, `filter`, `if`) have the ports `yes` and `no`, the others `out`; other block types are `triage`, `enrich_iocs` and `notify` (`{"message": "..."}`). A workflow has one `start`, at most 40 blocks and no loops.
+
 Available Playbooks:
+- `win_injection_followup`: Windows Injected Code Follow-up (workflow: `PsList`, `Malfind`, then `DumpFiles` on the injected PIDs)
 - `win_malware_quick`: Windows Quick Malware Triage (`PsList`, `NetScan`, `Malfind`)
 - `win_ransomware_hunt`: Windows Ransomware Hunt (`PsList`, `Handles`, `FileScan`, `MutantScan`)
 - `win_stealth_rootkit`: Windows Stealth Rootkit Hunt (`PsScan`, `LdrModules`, `SSDT`, `DriverScan`)
@@ -1073,6 +1095,24 @@ Execute PostgreSQL full-text and vector search across Cases, Dumps, and Plugin R
 | Method | Endpoint       | Description                                                           | Permissions   |
 | ------ | -------------- | --------------------------------------------------------------------- | ------------- |
 | `GET`  | `/api/search/` | Query across cases, dumps, and results with `q`, `scope`, and `limit` | Authenticated |
+
+---
+
+### 12b. Watchlists API (`/api/watchlists/`)
+
+Saved text queries and YARA rules run on every plugin result that completes on a dump the owner can see. Every endpoint works on the caller's own watchlists.
+
+| Method   | Endpoint                               | Description                                                     | Permissions   |
+| -------- | -------------------------------------- | --------------------------------------------------------------- | ------------- |
+| `GET`    | `/api/watchlists/`                     | Your watchlists (paginated: `limit`, `offset`)                  | Authenticated |
+| `POST`   | `/api/watchlists/`                     | Create: `name`, `kind` (`text` or `yara`), `query` or `yara_source` / `custom_rule_id`, optional `operating_system` and `plugins` (names), `enabled`, `notify` | Non-ReadOnly |
+| `GET`    | `/api/watchlists/{id}`                 | One watchlist, with `hit_count`                                 | Owner         |
+| `PUT`    | `/api/watchlists/{id}`                 | Replace its settings                                            | Owner, Non-ReadOnly |
+| `DELETE` | `/api/watchlists/{id}`                 | Delete it and its hits                                          | Owner, Non-ReadOnly |
+| `POST`   | `/api/watchlists/{id}/retro-run`       | Run it on the existing results of your dumps, in the background | Owner, Non-ReadOnly |
+| `GET`    | `/api/watchlists/{id}/hits`            | Matched rows, newest first (paginated): dump, plugin, `value_id`, `preview`, `matches` | Owner |
+
+A YARA watchlist whose rules do not compile, or a text watchlist without a query, is refused with `400`.
 
 ---
 
