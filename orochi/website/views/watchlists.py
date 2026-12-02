@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
@@ -21,6 +22,12 @@ def _queue_retro_run(watchlist: Watchlist) -> None:
         retro_run_watchlist_task.enqueue(watchlist.pk)
 
 
+def _int_pk_or_404(qs, raw_id):
+    if not raw_id or not str(raw_id).isdigit():
+        raise Http404("No Watchlist matches the given query.")
+    return get_object_or_404(qs, pk=int(raw_id))
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def watchlists(request):
@@ -29,7 +36,7 @@ def watchlists(request):
     own = Watchlist.objects.filter(owner=request.user).prefetch_related("plugins").annotate(hit_count=Count("hits"))
     editing = None
     if request.GET.get("edit"):
-        editing = get_object_or_404(own, pk=request.GET["edit"])
+        editing = _int_pk_or_404(own, request.GET["edit"])
 
     if request.method == "POST":
         if not can_edit:
@@ -37,7 +44,7 @@ def watchlists(request):
             return redirect("website:watchlists")
         action = request.POST.get("action", "save")
         if action == "save":
-            instance = get_object_or_404(own, pk=request.POST["id"]) if request.POST.get("id") else None
+            instance = _int_pk_or_404(own, request.POST["id"]) if request.POST.get("id") else None
             form = WatchlistForm(request.POST, instance=instance, user=request.user)
             if form.is_valid():
                 watchlist = form.save(commit=False)
@@ -48,7 +55,7 @@ def watchlists(request):
                 return redirect(f"{request.path}?watchlist={watchlist.pk}")
             editing = instance
         else:
-            watchlist = get_object_or_404(own, pk=request.POST.get("id"))
+            watchlist = _int_pk_or_404(own, request.POST.get("id"))
             if action == "toggle":
                 watchlist.enabled = not watchlist.enabled
                 watchlist.save(update_fields=["enabled", "updated_at"])
@@ -69,8 +76,9 @@ def watchlists(request):
 
     selected = None
     hits_page = None
-    if request.GET.get("watchlist"):
-        selected = own.filter(pk=request.GET["watchlist"]).first()
+    wl_param = request.GET.get("watchlist")
+    if wl_param and str(wl_param).isdigit():
+        selected = own.filter(pk=int(wl_param)).first()
     if selected:
         hits = WatchlistHit.objects.filter(watchlist=selected).select_related("dump", "result__plugin")
         hits_page = Paginator(hits, 50).get_page(request.GET.get("page"))

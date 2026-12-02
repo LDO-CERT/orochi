@@ -237,7 +237,12 @@ def get_playbook(playbook_id: str, user=None) -> dict[str, Any] | None:
         pb_copy["author"] = "System Built-in"
         return pb_copy
 
-    db_pb = Playbook.objects.filter(playbook_id=playbook_id).prefetch_related("plugins", "user").first()
+    from django.db.models import Q
+
+    qs = Playbook.objects.filter(playbook_id=playbook_id).prefetch_related("plugins", "user")
+    if user is not None and not getattr(user, "is_superuser", False):
+        qs = qs.filter(Q(user__isnull=True) | Q(user=user))
+    db_pb = qs.first()
     if db_pb:
         return {
             "id": db_pb.playbook_id,
@@ -252,7 +257,9 @@ def get_playbook(playbook_id: str, user=None) -> dict[str, Any] | None:
             "version": db_pb.version,
             "auto_run_on_upload": auto_run,
             "is_custom": True,
-            "can_delete": True,
+            "can_delete": bool(
+                user and (getattr(user, "is_superuser", False) or db_pb.user_id == getattr(user, "pk", None))
+            ),
             "author": db_pb.user.username if db_pb.user else "System",
         }
 
@@ -567,14 +574,14 @@ def resolve_playbook_plugins(dump: Dump, playbook: dict[str, Any]) -> list[Plugi
     return resolved
 
 
-def get_playbook_run_status(dump: Dump, playbook_id: str) -> dict[str, Any] | None:
+def get_playbook_run_status(dump: Dump, playbook_id: str, user=None) -> dict[str, Any] | None:
     """Return aggregated per-plugin execution status and row counts for a playbook on a dump (#1544)."""
     from django.db.models import Count
 
     from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_SUCCESS, RESULT_STATUS_UNSATISFIED
     from orochi.website.models import Result
 
-    pb = get_playbook(playbook_id)
+    pb = get_playbook(playbook_id, user=user)
     if not pb:
         return None
 

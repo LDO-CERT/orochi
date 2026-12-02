@@ -13,7 +13,7 @@ from orochi.users.models import APIToken
 from orochi.website.defaults import SERVICE_EMAIL
 from orochi.website.models import Case, Dump, Evidence, Folder, Service, TaskLog
 from orochi.website.notifications import send_external_notifications
-from orochi.website.operations import collect_operations_metrics, run_periodic_job
+from orochi.website.operations import PERIODIC_JOBS, collect_operations_metrics, run_periodic_job
 from orochi.website.roles import ROLE_ANALYST, set_user_role
 from orochi.website.tasks import enqueue_hub_task, evaluate_dump_triage_task, hub_task_lock_key
 from orochi.website.views.common import user_can_see_dump
@@ -136,4 +136,4 @@ def test_c1_periodic_jobs_and_operations_dashboard(client, admin, django_user_mo
     call_command("run_scheduled_jobs", "--force", "recycle_bin")
     with patch("orochi.api.routers.tasks.get_dask_cluster_state", return_value={"connected": False, "workers": []}):
         metrics = collect_operations_metrics()
-    assert "disk" in metrics and "db_sizes" in metrics and len(metrics["jobs"]) == 4
+    assert "disk" in metrics and "db_sizes" in metrics and len(metrics["jobs"]) == len(PERIODIC_JOBS)

@@ -342,7 +342,8 @@ class Host(models.Model):
 
     CRITICALITY_CHOICES = (("low", "Low"), ("medium", "Medium"), ("high", "High"))
 
-    name = models.CharField(max_length=250)
+    # unique: concurrent uploads naming the same host share one row (get_or_create retries on IntegrityError)
+    name = models.CharField(max_length=250, unique=True)
     description = models.TextField(blank=True, null=True)
     criticality = models.CharField(max_length=10, choices=CRITICALITY_CHOICES, default="medium")
     tags = models.JSONField(default=list, blank=True)
@@ -595,7 +596,8 @@ class ResultRun(models.Model):
 class Value(models.Model):
     """One output row of a plugin Result (JSON), full-text indexed for the global search."""
 
-    result = models.ForeignKey(Result, on_delete=models.CASCADE)
+    # ``value_result_idx`` below already indexes the column: no second automatic FK index (audit N2)
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, db_index=False)
     value = models.JSONField(blank=True, null=True)
     search_vector = models.GeneratedField(
         expression=SearchVector("value", config="english"),
@@ -1244,3 +1246,22 @@ class PlaybookRun(models.Model):
 
     def __str__(self):
         return f"{self.playbook_id} on {self.dump} ({self.status})"
+
+
+class CaseDumpShare(models.Model):
+    """``can_see`` on a dump granted to a collaborator by sharing the dumps of a case (audit N1).
+
+    Kept so the permission can be taken back when the collaborator leaves the case, the dump is no longer
+    linked to it or the case is deleted; see ``orochi.website.case_sharing``.
+    """
+
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="dump_shares")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="case_shares")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("case", "user", "dump")
+
+    def __str__(self):
+        return f"{self.user} sees {self.dump} through {self.case}"

@@ -5,7 +5,7 @@ import threading
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import OperationalError, ProgrammingError, close_old_connections, transaction
-from django.db.models.signals import post_save, pre_save
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 from django.utils.html import escape
 from guardian.shortcuts import assign_perm, get_users_with_perms
@@ -22,7 +22,18 @@ from orochi.website.defaults import (
     TOAST_DUMP_COLORS,
     TOAST_RESULT_COLORS,
 )
-from orochi.website.models import CustomRule, Dump, Finding, Plugin, Result, Service, TaskLog, UserPlugin
+from orochi.website.models import (
+    Case,
+    CustomRule,
+    Dump,
+    Evidence,
+    Finding,
+    Plugin,
+    Result,
+    Service,
+    TaskLog,
+    UserPlugin,
+)
 from orochi.website.notifications import send_external_notifications
 from orochi.website.notifier import bold, notify_user
 from orochi.ya.models import Ruleset
@@ -122,9 +133,86 @@ def new_plugin(sender, instance, created, **kwargs):
 def cache_previous_status(sender, instance, *args, **kwargs):
     """Remember the stored dump status so ``dump_saved`` notifies only on real changes."""
     original_status = None
+    original_folder = None
     if instance.id:
-        original_status = Dump.objects.filter(pk=instance.id).values_list("status", flat=True).first()
+        row = Dump.objects.filter(pk=instance.id).values_list("status", "folder_id").first()
+        if row:
+            original_status, original_folder = row
     instance.__original_status = original_status
+    instance.__original_folder = original_folder
+
+
+@receiver(post_save, sender=Dump)
+def dump_folder_changed(sender, instance, created, **kwargs):
+    """A dump that left a case folder loses the access the case gave through that folder (audit N1)."""
+    if created or kwargs.get("raw") or getattr(instance, "__original_folder", None) == instance.folder_id:
+        return
+    try:
+        from orochi.website.case_sharing import revoke_dump_folder_shares
+
+        revoke_dump_folder_shares(instance)
+    except Exception as exc:
+        logger.warning("Case shares of dump %s not updated after a folder change: %s", instance.pk, exc)
+
+
+def _revoke_stale(case):
+    try:
+        from orochi.website.case_sharing import revoke_stale_case_shares
+
+        revoke_stale_case_shares(case)
+    except Exception as exc:
+        logger.warning("Case shares of case %s not updated: %s", getattr(case, "pk", case), exc)
+
+
+@receiver(m2m_changed, sender=Case.collaborators.through)
+def case_collaborators_changed(sender, instance, action, reverse, pk_set, **kwargs):
+    """A collaborator removed from a case loses the dump access the case gave them (audit N1)."""
+    if action not in ("post_remove", "post_clear"):
+        return
+    if not reverse:
+        _revoke_stale(instance)
+        return
+    # user.collaborating_cases.remove(...): instance is the user
+    cases = Case.objects.filter(pk__in=pk_set) if pk_set else Case.objects.filter(dump_shares__user=instance).distinct()
+    for case in cases:
+        _revoke_stale(case)
+
+
+@receiver(post_delete, sender=Evidence)
+def evidence_removed(sender, instance, **kwargs):
+    """A dump no longer linked to a case loses the access the case gave to its collaborators (audit N1)."""
+    if instance.dump_id and instance.case_id:
+        case = Case.objects.filter(pk=instance.case_id).first()
+        if case is not None:
+            _revoke_stale(case)
+
+
+@receiver(pre_save, sender=Case)
+def cache_previous_case_folder(sender, instance, *args, **kwargs):
+    """Remember the stored case folder so ``case_folder_changed`` revokes stale folder shares (audit N1)."""
+    original_folder = None
+    if instance.id:
+        original_folder = Case.objects.filter(pk=instance.id).values_list("folder_id", flat=True).first()
+    instance.__original_folder = original_folder
+
+
+@receiver(post_save, sender=Case)
+def case_folder_changed(sender, instance, created, **kwargs):
+    """Changing or clearing a case folder takes back grants from dumps of the old folder (audit N1)."""
+    if created or kwargs.get("raw") or getattr(instance, "__original_folder", None) == instance.folder_id:
+        return
+    _revoke_stale(instance)
+
+
+@receiver(pre_delete, sender=Case)
+def case_deleted(sender, instance, **kwargs):
+    """Deleting a case takes back every dump access it granted (audit N1)."""
+    try:
+        from orochi.website.case_sharing import revoke_case_shares
+
+        revoke_case_shares(instance)
+    except Exception as exc:
+        logger.warning("Case shares of case %s not revoked on delete: %s", instance.pk, exc)
 
 
 @receiver(post_save, sender=Dump)

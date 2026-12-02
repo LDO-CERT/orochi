@@ -173,11 +173,16 @@ def test_host_update_and_readonly_refused(client, host, admin, readonly_user):
     assert host.criticality == "high"
 
 
-def test_host_by_name_redirects(client, host, admin):
+def test_host_by_name_redirects(client, host, admin, analyst_user):
+    _dump(host, admin, "only")
     client.force_login(admin)
     resp = client.get(reverse("website:host_by_name"), {"name": host.name})
     assert resp.status_code == 302 and resp.url == reverse("website:host_detail", kwargs={"pk": host.pk})
     assert client.get(reverse("website:host_by_name"), {"name": "nope"}).status_code == 404
+
+    # A user who sees no dump on the host gets 404 rather than leaking host existence/pk
+    client.force_login(analyst_user)
+    assert client.get(reverse("website:host_by_name"), {"name": host.name}).status_code == 404
 
 
 def test_timeline_api_filters_by_visibility(client, host, admin, analyst_user):

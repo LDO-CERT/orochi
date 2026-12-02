@@ -506,6 +506,42 @@ EXTRA_SETTINGS_DEFAULTS = [
         "value": env.int("IOC_ENRICHMENT_TTL_HOURS", default=24),
     },
     {
+        "description": "Interval (in hours) for closing workflow playbook runs stuck waiting for plugins. 0 = disabled.",
+        "name": "PERIODIC_WORKFLOW_RUNS_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_WORKFLOW_RUNS_HOURS", default=1),
+    },
+    {
+        "description": "Hours after which a workflow playbook run still waiting for plugins is marked aborted.",
+        "name": "WORKFLOW_RUN_TIMEOUT_HOURS",
+        "type": "int",
+        "value": env.int("WORKFLOW_RUN_TIMEOUT_HOURS", default=12),
+    },
+    {
+        "description": "Interval (in hours) for deleting old watchlist hits, workflow runs and host diffs. 0 = disabled.",
+        "name": "PERIODIC_RETENTION_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_RETENTION_HOURS", default=24),
+    },
+    {
+        "description": "Days watchlist hits are kept. 0 = forever.",
+        "name": "WATCHLIST_HIT_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("WATCHLIST_HIT_RETENTION_DAYS", default=180),
+    },
+    {
+        "description": "Days finished workflow playbook runs are kept. 0 = forever.",
+        "name": "PLAYBOOK_RUN_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("PLAYBOOK_RUN_RETENTION_DAYS", default=90),
+    },
+    {
+        "description": "Days host diffs are kept. 0 = forever.",
+        "name": "HOST_DIFF_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("HOST_DIFF_RETENTION_DAYS", default=0),
+    },
+    {
         "description": "Path for custom login logo",
         "name": "CUSTOM_LOGO",
         "type": "image",

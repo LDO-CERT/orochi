@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from ninja import Router, Schema, Status
 from ninja.pagination import paginate
@@ -47,7 +48,8 @@ class WatchlistOut(Schema):
 
     @staticmethod
     def resolve_hit_count(obj):
-        return obj.hits.count()
+        annotated = getattr(obj, "hit_count", None)
+        return annotated if annotated is not None else obj.hits.count()
 
 
 class WatchlistHitOut(Schema):
@@ -74,7 +76,7 @@ class WatchlistHitOut(Schema):
 
 
 def _own(request):
-    return Watchlist.objects.filter(owner=request.user).prefetch_related("plugins")
+    return Watchlist.objects.filter(owner=request.user).prefetch_related("plugins").annotate(hit_count=Count("hits"))
 
 
 def _apply(watchlist: Watchlist, payload: WatchlistIn) -> list[str]:

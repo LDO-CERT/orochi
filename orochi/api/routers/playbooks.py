@@ -208,7 +208,7 @@ def get_playbook_status_endpoint(request: HttpRequest, playbook_id: str, dump_in
     if not request.user.is_superuser and dump not in get_objects_for_user(request.user, "website.can_see"):
         return Status(403, {"errors": "Permission denied."})
 
-    status_data = get_playbook_run_status(dump, playbook_id)
+    status_data = get_playbook_run_status(dump, playbook_id, user=request.user)
     if not status_data:
         return Status(404, {"errors": f"Playbook '{playbook_id}' not found."})
     return Status(200, PlaybookRunStatusOut(**status_data))
@@ -235,7 +235,7 @@ def launch_playbook_endpoint(request: HttpRequest, playbook_id: str, dump_index:
         if not request.user.has_perm("website.can_see", dump):
             return Status(403, {"errors": "You do not have permission to run playbooks on this dump."})
 
-        pb = get_playbook(playbook_id)
+        pb = get_playbook(playbook_id, user=request.user)
         if not pb:
             return Status(404, {"errors": f"Playbook '{playbook_id}' not found."})
 

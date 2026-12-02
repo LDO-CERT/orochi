@@ -42,7 +42,92 @@ PERIODIC_JOBS: dict[str, dict[str, Any]] = {
         "setting_name": "PERIODIC_PLUGINS_SYNC_HOURS",
         "default_hours": 168,
     },
+    "workflow_runs": {
+        "label": "Close Stuck Workflow Runs",
+        "description": "Marks aborted the workflow playbook runs waiting for plugins longer than WORKFLOW_RUN_TIMEOUT_HOURS.",
+        "setting_name": "PERIODIC_WORKFLOW_RUNS_HOURS",
+        "default_hours": 1,
+    },
+    "retention": {
+        "label": "Apply Retention",
+        "description": "Deletes watchlist hits, finished workflow runs and host diffs past their retention days.",
+        "setting_name": "PERIODIC_RETENTION_HOURS",
+        "default_hours": 24,
+    },
 }
+
+
+def _int_setting(name: str, default: int) -> int:
+    try:
+        return max(0, int(get_runtime_setting(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def abort_stuck_workflow_runs(timeout_hours: int | None = None) -> int:
+    """Mark aborted the workflow runs still waiting for plugins after the timeout (audit N3); returns how many."""
+    from datetime import timedelta
+
+    from django.db import transaction
+    from django.utils import timezone
+
+    from orochi.website.models import PlaybookRun
+
+    hours = _int_setting("WORKFLOW_RUN_TIMEOUT_HOURS", 12) if timeout_hours is None else timeout_hours
+    if hours <= 0:
+        return 0
+    cutoff = timezone.now() - timedelta(hours=hours)
+    aborted = 0
+    for run_pk in list(
+        PlaybookRun.objects.filter(status=PlaybookRun.STATUS_RUNNING, updated_at__lt=cutoff).values_list(
+            "pk", flat=True
+        )
+    ):
+        with transaction.atomic():
+            run = PlaybookRun.objects.select_for_update().get(pk=run_pk)
+            if run.status != PlaybookRun.STATUS_RUNNING or run.updated_at >= cutoff:
+                continue
+            waiting = sorted({p for plugins in (run.waiting or {}).values() for p in plugins})
+            run.node_log.append(
+                {
+                    "node": "timeout",
+                    "type": "limit",
+                    "outcome": "aborted",
+                    "detail": f"still waiting after {hours}h for {', '.join(waiting) or 'nothing'}",
+                    "at": timezone.now().isoformat(),
+                }
+            )
+            run.status = PlaybookRun.STATUS_ABORTED
+            run.waiting = {}
+            run.save(update_fields=["status", "waiting", "node_log", "updated_at"])
+            aborted += 1
+    return aborted
+
+
+def apply_retention() -> dict[str, int]:
+    """Delete watchlist hits, finished workflow runs and host diffs older than their retention (audit N4)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from orochi.website.models import HostDiff, PlaybookRun, WatchlistHit
+
+    now = timezone.now()
+    deleted: dict[str, int] = {}
+    for label, qs, setting, default in (
+        ("watchlist_hits", WatchlistHit.objects.all(), "WATCHLIST_HIT_RETENTION_DAYS", 180),
+        (
+            "playbook_runs",
+            PlaybookRun.objects.exclude(status=PlaybookRun.STATUS_RUNNING),
+            "PLAYBOOK_RUN_RETENTION_DAYS",
+            90,
+        ),
+        ("host_diffs", HostDiff.objects.all(), "HOST_DIFF_RETENTION_DAYS", 0),
+    ):
+        days = _int_setting(setting, default)
+        deleted[label] = qs.filter(created_at__lt=now - timedelta(days=days)).delete()[0] if days else 0
+    return deleted
+
 
 _DB_SIZES_CACHE_KEY = "orochi:ops:db_sizes"
 _DB_SIZES_TTL_SECONDS = 60
@@ -78,6 +163,10 @@ def _dispatch_job(job_key: str) -> Any:
         if _using_dummy_task_backend():
             return sync_volatility_plugins.func()
         return sync_volatility_plugins.enqueue()
+    if job_key == "workflow_runs":
+        return {"aborted": abort_stuck_workflow_runs()}
+    if job_key == "retention":
+        return apply_retention()
     if job_key == "yara_sync":
         from django.core.management import call_command
 

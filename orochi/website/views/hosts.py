@@ -67,7 +67,9 @@ def host_detail(request, pk: int):
 @require_http_methods(["GET"])
 def host_by_name(request):
     """Redirect to the page of the host named ``?name=`` (the sidebar groups dumps by host name)."""
+    from orochi.website.hosts import visible_host_dumps
+
     host = Host.objects.filter(name=request.GET.get("name", "")).order_by("pk").first()
-    if host is None:
+    if host is None or not visible_host_dumps(request.user, host).exists():
         raise Http404("404")
     return redirect("website:host_detail", pk=host.pk)

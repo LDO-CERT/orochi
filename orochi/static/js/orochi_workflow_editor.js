@@ -30,7 +30,7 @@
 
   function esc(value) {
     return String(value === undefined || value === null ? "" : value)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
   function shortName(plugin) {
@@ -351,6 +351,9 @@
     }).then(function (res) {
       self.showErrors(res.json.errors || ["Validation failed."]);
       return res.ok && res.json.errors && !res.json.errors.length;
+    }).catch(function () {
+      self.showErrors(["Validation request failed."]);
+      return false;
     });
   };
 
@@ -374,6 +377,8 @@
       if (!res.ok) { self.showErrors([res.json.errors || res.json.detail || "Save failed."]); return; }
       self.showErrors([], "Saved.");
       if (!id && res.json.id) window.location = root.getAttribute("data-editor-url").replace("__ID__", encodeURIComponent(res.json.id));
+    }).catch(function () {
+      self.showErrors(["Save request failed."]);
     });
   };
 

@@ -323,3 +323,25 @@ def test_playbook_list_links_to_the_editor(client, admin, plugins):
     assert 'id="btn-new-workflow"' in html
     assert reverse("website:workflow_editor", args=["win_injection_followup"]) in html
     assert 'fa-diagram-project"></i> Workflow</span>' in html
+
+
+def test_private_custom_playbook_isolated_across_endpoints(client, admin, analyst_user, dump, plugins):
+    from django.urls import reverse
+
+    from orochi.website.playbooks import create_custom_playbook
+
+    pb = create_custom_playbook("Admin Secret Flow", "Windows", [PSLIST], user=admin)
+    assign_perm("website.can_see", analyst_user, dump)
+
+    client.force_login(analyst_user)
+    assert client.get(f"/api/playbooks/{pb['id']}").status_code == 404
+    assert client.post(f"/api/playbooks/{pb['id']}/auto_run?auto_run=true").status_code == 404
+    assert client.get(f"/api/playbooks/{pb['id']}/status/{dump.index}").status_code == 404
+    assert client.post(f"/api/playbooks/{pb['id']}/launch/{dump.index}").status_code == 404
+    assert (
+        client.post(reverse("website:dump_playbooks", args=[dump.index]), {"playbook_id": pb["id"]}).status_code == 400
+    )
+
+    client.force_login(admin)
+    assert client.get(f"/api/playbooks/{pb['id']}").status_code == 200
+    assert client.get(f"/api/playbooks/{pb['id']}/status/{dump.index}").status_code == 200

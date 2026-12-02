@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 from django.contrib.postgres.search import SearchQuery
@@ -19,26 +20,50 @@ logger = logging.getLogger(__name__)
 MAX_HITS_PER_RESULT = 50
 
 
-def _applies(watchlist: Watchlist, result: Result) -> bool:
-    """True when the watchlist's OS and plugin filters accept the result."""
-    if watchlist.operating_system and watchlist.operating_system != result.dump.operating_system:
-        return False
-    plugin_ids = [p.pk for p in watchlist.plugins.all()]
-    return not plugin_ids or result.plugin_id in plugin_ids
+# Compiled YARA rules per watchlist, reused across plugin results in the same worker (audit N5).
+# Key: (watchlist pk, updated_at); entries expire so a changed rule file or default ruleset is picked up.
+_RULES_CACHE: dict[tuple[int, float], tuple[float, Any]] = {}
+_RULES_CACHE_LOCK = threading.Lock()
+RULES_CACHE_TTL_SECONDS = 600
+RULES_CACHE_MAX = 64
 
 
-def build_scanner(watchlist: Watchlist):
-    """yara-x scanner for a YARA watchlist: inline source, else its custom rule, else the owner's default."""
-    import yara_x
+def _compiled_rules(watchlist: Watchlist):
+    import time
 
     from orochi.ya.forensics import _compile_scanner
 
+    key = (watchlist.pk, watchlist.updated_at.timestamp() if watchlist.updated_at else 0.0)
+    now = time.monotonic()
+    if watchlist.pk:
+        with _RULES_CACHE_LOCK:
+            cached = _RULES_CACHE.get(key)
+            if cached and now - cached[0] < RULES_CACHE_TTL_SECONDS:
+                return cached[1]
     compiled = _compile_scanner(
         rule_source=watchlist.yara_source or None,
         custom_rule_id=watchlist.custom_rule_id,
         user=watchlist.owner,
     )
-    scanner = yara_x.Scanner(compiled)
+    if watchlist.pk:
+        with _RULES_CACHE_LOCK:
+            for stale in [k for k in _RULES_CACHE if k[0] == watchlist.pk]:
+                _RULES_CACHE.pop(stale, None)
+            if len(_RULES_CACHE) >= RULES_CACHE_MAX:
+                oldest = min(_RULES_CACHE, key=lambda k: _RULES_CACHE[k][0])
+                _RULES_CACHE.pop(oldest, None)
+            _RULES_CACHE[key] = (now, compiled)
+    return compiled
+
+
+def build_scanner(watchlist: Watchlist):
+    """yara-x scanner for a YARA watchlist: inline source, else its custom rule, else the owner's default.
+
+    The compiled rules are cached; the scanner itself is new each time (it holds per-scan state).
+    """
+    import yara_x
+
+    scanner = yara_x.Scanner(_compiled_rules(watchlist))
     scanner.set_timeout(15)
     return scanner
 
@@ -121,16 +146,31 @@ def _notify(watchlist: Watchlist, result: Result, count: int) -> None:
         logger.warning("External notification for watchlist %s not sent: %s", watchlist.pk, exc)
 
 
+def candidate_watchlists(result: Result):
+    """Enabled watchlists that apply to the result: owner can see the dump, OS and plugin filters match.
+
+    Filtered in the database, so the cost does not grow with the watchlists of users who cannot see the dump.
+    """
+    from django.db.models import Q
+    from guardian.shortcuts import get_users_with_perms
+
+    dump = result.dump
+    owners = {u.pk for u in get_users_with_perms(dump, only_with_perms_in=["can_see"], with_superusers=True)}
+    return (
+        Watchlist.objects.filter(enabled=True, owner_id__in=owners)
+        .filter(Q(operating_system="") | Q(operating_system=dump.operating_system))
+        .filter(Q(plugins__isnull=True) | Q(plugins=result.plugin_id))
+        .distinct()
+        .select_related("owner")
+    )
+
+
 def evaluate_result(result: Result) -> int:
-    """Run every enabled watchlist whose owner can see the dump on a successful result; returns new hits."""
+    """Run the watchlists that apply to a successful result; returns new hits."""
     if result.result != RESULT_STATUS_SUCCESS:
         return 0
     total = 0
-    for watchlist in Watchlist.objects.filter(enabled=True).select_related("owner").prefetch_related("plugins"):
-        if not _applies(watchlist, result):
-            continue
-        if not watchlist.owner.has_perm("website.can_see", result.dump):
-            continue
+    for watchlist in candidate_watchlists(result):
         try:
             total += run_watchlist_on_result(watchlist, result)
         except Exception as exc:

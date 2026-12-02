@@ -198,7 +198,7 @@ def dump_playbooks(request, index):
             return HttpResponseForbidden("Read-only users cannot execute playbooks.")
 
         playbook_id = request.POST.get("playbook_id")
-        pb = get_playbook(playbook_id)
+        pb = get_playbook(playbook_id, user=request.user)
         if not pb:
             return HttpResponseBadRequest("Unknown playbook ID.")
         if pb["operating_system"].lower() != dump.operating_system.lower():
@@ -275,7 +275,9 @@ def workflow_editor(request, playbook_id: str | None = None):
             if owner_id not in (None, request.user.pk):
                 raise Http404("404")
 
-    can_edit = is_not_readonly(request.user) and bool(playbook is None or playbook.get("is_custom"))
+    can_edit = is_not_readonly(request.user) and bool(
+        playbook is None or (playbook.get("is_custom") and playbook.get("can_delete"))
+    )
     workflow = (playbook or {}).get("workflow")
     if playbook and not workflow:
         workflow = {

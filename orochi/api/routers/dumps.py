@@ -549,6 +549,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
         PATCH /dumps/{pk}
     """
     try:
+        if not has_role(request.user, ROLE_ANALYST):
+            return Status(403, {"errors": "Permission Denied: Only Analysts and Admins can edit dumps."})
         dump = get_object_or_404(Dump, index=pk)
         if dump not in get_objects_for_user(request.user, "website.can_see"):
             return Status(403, {"errors": "Unauthorized"})
@@ -588,15 +590,21 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
         for attr, value in payload.items():
             if attr not in ["authorized_users", "folder", "host"]:
                 setattr(dump, attr, value)
-            else:
-                for user_pk in payload.get("authorized_users", []):
+
+        if "authorized_users" in payload:
+            from orochi.website.case_sharing import make_direct
+
+            requested_users = payload.get("authorized_users") or []
+            for user_pk in requested_users:
+                user = get_user_model().objects.get(pk=user_pk)
+                if user.pk not in auth_users:
+                    assign_perm("can_see", user, dump)
+                make_direct(user, dump)
+            for user_pk in auth_users:
+                if user_pk not in requested_users:
                     user = get_user_model().objects.get(pk=user_pk)
-                    if user.pk not in auth_users:
-                        assign_perm("can_see", user, dump)
-                for user_pk in auth_users:
-                    if user_pk not in payload.get("authorized_users", []):
-                        user = get_user_model().objects.get(pk=user_pk)
-                        remove_perm("can_see", user, dump)
+                    remove_perm("can_see", user, dump)
+                    make_direct(user, dump)
         dump.save()
         return dump
     except Exception as excp:

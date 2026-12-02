@@ -24,6 +24,7 @@ from orochi.website.attack import (
     get_all_technique_choices,
     get_case_attack_coverage,
 )
+from orochi.website.case_sharing import share_case_dumps_with_collaborators
 from orochi.website.defaults import (
     SERVICE_CAPE,
     SERVICE_CORTEX,
@@ -111,33 +112,6 @@ def folder_create(request):
         except IntegrityError:
             form.add_error("name", "Folder already exists")
     return render(request, "website/partial_folder.html", {"form": form})
-
-
-def share_case_dumps_with_collaborators(case: Case, actor) -> int:
-    """Grant ``website.can_see`` on all actor-visible dumps linked to ``case`` (folder + evidences) to its collaborators."""
-    from guardian.shortcuts import assign_perm, get_objects_for_user
-
-    collaborators = list(case.collaborators.exclude(pk=case.user_id))
-    if not collaborators:
-        return 0
-
-    dump_ids = set(case.evidences.exclude(dump__isnull=True).values_list("dump_id", flat=True))
-    if case.folder_id:
-        dump_ids.update(Dump.objects.filter(folder_id=case.folder_id).values_list("pk", flat=True))
-    if not dump_ids:
-        return 0
-
-    visible_dumps = (
-        Dump.objects.filter(pk__in=dump_ids)
-        if getattr(actor, "is_superuser", False)
-        else get_objects_for_user(actor, "website.can_see", klass=Dump).filter(pk__in=dump_ids)
-    )
-    granted = 0
-    for dump in visible_dumps:
-        for collaborator in collaborators:
-            assign_perm("website.can_see", collaborator, dump)
-            granted += 1
-    return granted
 
 
 @login_required

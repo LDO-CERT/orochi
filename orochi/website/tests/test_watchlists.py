@@ -177,3 +177,11 @@ def test_api_crud_and_hits(client, admin, analyst_user):
     # another user cannot read it
     client.force_login(analyst_user)
     assert client.get(f"/api/watchlists/{wl_id}").status_code == 404
+
+
+def test_watchlists_page_handles_non_integer_ids(client, admin):
+    client.force_login(admin)
+    url = reverse("website:watchlists")
+    assert client.get(url, {"edit": "not-an-int"}).status_code == 404
+    assert client.get(url, {"watchlist": "not-an-int"}).status_code == 200
+    assert client.post(url, {"action": "toggle", "id": "not-an-int"}).status_code == 404

@@ -20,6 +20,7 @@ from import_export import fields, resources
 from import_export.admin import ExportActionMixin, ImportExportModelAdmin
 from import_export.widgets import ForeignKeyWidget
 
+from orochi.website.case_sharing import make_direct
 from orochi.website.defaults import RESULT
 from orochi.website.forms import (
     PluginCreateAdminForm,
@@ -253,6 +254,7 @@ class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixi
                 for user_pk in users:
                     user = get_user_model().objects.get(pk=user_pk)
                     assign_perm("can_see", user, item)
+                    make_direct(user, item)
             self.message_user(request, f"{len(queryset)} dumps added to {len(users)} users")
             return HttpResponseRedirect(request.get_full_path())
         form = UserListForm(initial={"_selected_action": queryset.values_list("id", flat=True)})
@@ -275,6 +277,7 @@ class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixi
                 for user_pk in users:
                     user = get_user_model().objects.get(pk=user_pk)
                     remove_perm("can_see", user, item)
+                    make_direct(user, item)
             self.message_user(request, f"{len(queryset)} dumps removed from {len(users)} users")
             return HttpResponseRedirect(request.get_full_path())
         form = UserListForm(initial={"_selected_action": queryset.values_list("id", flat=True)})
