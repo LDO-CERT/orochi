@@ -216,5 +216,29 @@
         ]
       }
     ]
+  },
+  "drawflow": {
+    "npm_package": "drawflow",
+    "version": "0.0.60",
+    "files": [
+      {
+        "target": "js/drawflow/drawflow.min.js",
+        "cdn_url_template": "https://cdn.jsdelivr.net/npm/drawflow@{version}/dist/drawflow.min.js",
+        "min_size_bytes": 30000,
+        "required_tokens": [
+          "Drawflow",
+          "addNode"
+        ]
+      },
+      {
+        "target": "css/drawflow/drawflow.min.css",
+        "cdn_url_template": "https://cdn.jsdelivr.net/npm/drawflow@{version}/dist/drawflow.min.css",
+        "min_size_bytes": 1000,
+        "required_tokens": [
+          "drawflow"
+        ]
+      }
+    ],
+    "last_updated": "2026-12-02T07:33:30.387555+00:00"
   }
 }
