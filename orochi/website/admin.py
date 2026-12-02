@@ -20,6 +20,7 @@ from import_export import fields, resources
 from import_export.admin import ExportActionMixin, ImportExportModelAdmin
 from import_export.widgets import ForeignKeyWidget
 
+from orochi.website.case_sharing import make_direct
 from orochi.website.defaults import RESULT
 from orochi.website.forms import (
     PluginCreateAdminForm,
@@ -30,11 +31,6 @@ from orochi.website.forms import (
 from orochi.website.models import (
     Bookmark,
     Case,
-    CTFDiscoverySubmission,
-    CTFHint,
-    CTFObjective,
-    CTFQuestion,
-    CTFSubmission,
     CustomRule,
     Dump,
     DumpIOC,
@@ -42,27 +38,39 @@ from orochi.website.models import (
     Evidence,
     Folder,
     Host,
+    HostDiff,
+    HuntingRule,
+    Indicator,
     Playbook,
+    PlaybookRun,
     Plugin,
     ReportTemplate,
     Result,
     Service,
     TaskLog,
+    TriageSuppressionRule,
     UserPlugin,
     Value,
+    Watchlist,
+    WatchlistHit,
 )
 
 
 class ResultListFilter(MultipleChoiceListFilter):
+    """Admin filter on plugin result status."""
+
     title = "Result"
     parameter_name = "result__in"
 
     def lookups(self, request, model_admin):
+        """Result status choices."""
         return RESULT
 
 
 @admin.register(Bookmark)
 class BookmarkAdmin(admin.ModelAdmin):
+    """Admin for user bookmarks."""
+
     list_display = (
         "name",
         "get_indexes_names",
@@ -79,10 +87,13 @@ class BookmarkAdmin(admin.ModelAdmin):
     )
 
     def get_indexes_names(self, obj):
+        """Names of the bookmarked dumps."""
         return ", ".join([p.name for p in obj.indexes.all()])
 
 
 class ResultResource(resources.ModelResource):
+    """Import/export resource for plugin Results (dump referenced by name)."""
+
     dump = fields.Field(
         column_name="dump",
         attribute="dump",
@@ -100,6 +111,7 @@ class ResultResource(resources.ModelResource):
         self.dump_ids = kwargs.get("dump_ids")
 
     def filter_export(self, queryset, **kwargs):
+        """Limit the export to the dumps chosen in the export form."""
         if self.dump_ids:
             return queryset.filter(dump__pk__in=self.dump_ids)
         return queryset.all()
@@ -112,6 +124,8 @@ class ResultResource(resources.ModelResource):
 
 @admin.register(Result)
 class ResultAdmin(ImportExportModelAdmin):
+    """Admin for plugin Results with import/export filtered by dump."""
+
     list_display = ("dump", "plugin", "result")
     search_fields = ("dump__name", "plugin__name")
     resource_classes = [ResultResource]
@@ -127,12 +141,15 @@ class ResultAdmin(ImportExportModelAdmin):
     )
 
     def get_export_resource_kwargs(self, request, **kwargs):
+        """Pass the dumps chosen in the export form to the resource."""
         if export_form := kwargs.get("export_form"):
             kwargs.update(dump_ids=export_form.cleaned_data["dump"])
         return kwargs
 
 
 class ValueResource(resources.ModelResource):
+    """Import/export resource for plugin rows (Result referenced by natural key)."""
+
     result = fields.Field(
         column_name="result",
         attribute="result",
@@ -144,6 +161,7 @@ class ValueResource(resources.ModelResource):
         self.dump_ids = kwargs.get("dump_ids")
 
     def filter_export(self, queryset, **kwargs):
+        """Limit the export to the rows of the dumps chosen in the export form."""
         if self.dump_ids:
             return queryset.filter(result__dump__pk__in=self.dump_ids)
         return queryset.all()
@@ -161,6 +179,8 @@ class ValueResource(resources.ModelResource):
 
 @admin.register(Value)
 class ValueAdmin(ImportExportModelAdmin):
+    """Admin for plugin rows with import/export filtered by dump."""
+
     list_display = ("result__dump__name", "result__plugin__name")
     search_fields = ("result__dump__name", "result__plugin__name")
     resource_classes = [ValueResource]
@@ -175,21 +195,27 @@ class ValueAdmin(ImportExportModelAdmin):
     )
 
     def get_export_resource_kwargs(self, request, **kwargs):
+        """Pass the dumps chosen in the export form to the resource."""
         if export_form := kwargs.get("export_form"):
             kwargs.update(dump_ids=export_form.cleaned_data["dump"])
         return kwargs
 
 
 class AuthorWidget(ForeignKeyWidget):
+    """Import widget resolving the dump author by name."""
+
     def clean(self, value, row=None, *args, **kwargs):
+        """User with that name (created when missing); empty values fall back to the first user."""
         return (
-            get_user_model().objects.get_or_create(name=value)
+            get_user_model().objects.get_or_create(name=value)[0]
             if value and value != ""
             else get_user_model().objects.first()
         )
 
 
 class DumpResource(resources.ModelResource):
+    """Import/export resource for dumps (author referenced by name)."""
+
     author = fields.Field(
         column_name="author",
         attribute="author",
@@ -204,6 +230,8 @@ class DumpResource(resources.ModelResource):
 
 @admin.register(Dump)
 class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixin):
+    """Admin for dumps with actions to grant or revoke visibility to users."""
+
     actions = ["assign_to_users", "remove_from_users"]
     list_display = ("name", "host", "author", "index", "status", "get_auth_users")
     search_fields = ["author__name", "name", "index", "host__name"]
@@ -212,18 +240,21 @@ class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixi
     resource_classes = [DumpResource]
 
     def get_auth_users(self, obj):
+        """Usernames with the ``can_see`` permission on the dump."""
         auth_users = [user.username for user in get_user_model().objects.all() if "can_see" in get_perms(user, obj)]
         return ", ".join(auth_users)
 
     get_auth_users.short_description = "Authorized Users"
 
     def assign_to_users(self, request, queryset):
+        """Grant ``can_see`` on the selected dumps to the chosen users (two-step action form)."""
         if "apply" in request.POST:
             users = request.POST.getlist("authorized_users")
             for item in queryset:
                 for user_pk in users:
                     user = get_user_model().objects.get(pk=user_pk)
                     assign_perm("can_see", user, item)
+                    make_direct(user, item)
             self.message_user(request, f"{len(queryset)} dumps added to {len(users)} users")
             return HttpResponseRedirect(request.get_full_path())
         form = UserListForm(initial={"_selected_action": queryset.values_list("id", flat=True)})
@@ -239,12 +270,14 @@ class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixi
         )
 
     def remove_from_users(self, request, queryset):
+        """Revoke ``can_see`` on the selected dumps from the chosen users (two-step action form)."""
         if "apply" in request.POST:
             users = request.POST.getlist("authorized_users")
             for item in queryset:
                 for user_pk in users:
                     user = get_user_model().objects.get(pk=user_pk)
                     remove_perm("can_see", user, item)
+                    make_direct(user, item)
             self.message_user(request, f"{len(queryset)} dumps removed from {len(users)} users")
             return HttpResponseRedirect(request.get_full_path())
         form = UserListForm(initial={"_selected_action": queryset.values_list("id", flat=True)})
@@ -263,11 +296,14 @@ class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixi
     remove_from_users.short_description = "Remove dumps from users"
 
     def get_queryset(self, request):
+        """Prefetch plugins for the list view."""
         return super().get_queryset(request).prefetch_related("plugins")
 
 
 @admin.register(UserPlugin)
 class UserPluginAdmin(admin.ModelAdmin):
+    """Admin for per-user plugin settings: automatic run and execution override."""
+
     actions = [
         "enable",
         "disable",
@@ -277,22 +313,27 @@ class UserPluginAdmin(admin.ModelAdmin):
     ]
 
     def enable(self, request, queryset):
+        """Run the selected plugins automatically on new dumps."""
         for item in queryset:
             item.automatic = True
             item.save()
 
     def disable(self, request, queryset):
+        """Stop running the selected plugins automatically."""
         for item in queryset:
             item.automatic = False
             item.save()
 
     def allow_execution(self, request, queryset):
+        """Let the users execute the selected plugins whatever the plugin minimum role (ReadOnly users stay blocked)."""
         queryset.update(can_execute=True)
 
     def deny_execution(self, request, queryset):
+        """Forbid the users to execute the selected plugins."""
         queryset.update(can_execute=False)
 
     def reset_execution(self, request, queryset):
+        """Drop the per-user override: the plugin minimum role applies again."""
         queryset.update(can_execute=None)
 
     enable.short_description = "Enable automatic run for selected"
@@ -323,103 +364,17 @@ class UserPluginAdmin(admin.ModelAdmin):
     search_fields = ["plugin__name", "user__username"]
 
 
-class CTFQuestionAdminForm(forms.ModelForm):
-    answer = forms.CharField(
-        required=False,
-        help_text="Expected answer, compared case-insensitively. Only its SHA-256 is stored: "
-        "leave empty to keep the current one.",
-    )
-
-    class Meta:
-        model = CTFQuestion
-        fields = ("case", "question_text", "points", "order", "answer")
-
-    def clean(self):
-        cleaned = super().clean()
-        if not cleaned.get("answer") and not (self.instance and self.instance.answer_hash):
-            self.add_error("answer", "An answer is required for a new question.")
-        return cleaned
-
-    def save(self, commit=True):
-        question = super().save(commit=False)
-        if answer := self.cleaned_data.get("answer"):
-            question.set_answer(answer)
-        if commit:
-            question.save()
-        return question
-
-
-class CTFHintInline(admin.TabularInline):
-    model = CTFHint
-    fields = ("hint_text", "cost")
-    extra = 0
-
-
-@admin.register(CTFQuestion)
-class CTFQuestionAdmin(admin.ModelAdmin):
-    form = CTFQuestionAdminForm
-    inlines = [CTFHintInline]
-    list_display = ("case", "order", "question_text", "points")
-    list_filter = (("case", RelatedDropdownFilter),)
-    search_fields = ("question_text", "case__name")
-
-
-@admin.register(CTFSubmission)
-class CTFSubmissionAdmin(admin.ModelAdmin):
-    list_display = ("question", "user", "is_correct", "awarded_points", "submitted_at")
-    list_filter = ("is_correct", ("question__case", RelatedDropdownFilter))
-    readonly_fields = ("question", "user", "submitted_answer", "is_correct", "awarded_points", "submitted_at")
-
-
-@admin.register(CTFObjective)
-class CTFObjectiveAdmin(admin.ModelAdmin):
-    list_display = ("case", "order", "title", "entity_type", "points", "required_mitre")
-    list_filter = ("entity_type", ("case", RelatedDropdownFilter))
-    search_fields = ("title", "description", "required_mitre", "case__name")
-
-
-@admin.register(CTFDiscoverySubmission)
-class CTFDiscoverySubmissionAdmin(admin.ModelAdmin):
-    list_display = (
-        "case",
-        "user",
-        "objective",
-        "plugin",
-        "is_tp",
-        "is_fp",
-        "is_duplicate",
-        "is_first_blood",
-        "mitre_matched",
-        "awarded_points",
-        "submitted_at",
-    )
-    list_filter = ("is_tp", "is_fp", "is_first_blood", "mitre_matched", ("case", RelatedDropdownFilter))
-    readonly_fields = (
-        "case",
-        "user",
-        "objective",
-        "evidence",
-        "plugin",
-        "result_row",
-        "canonical_entity",
-        "submitted_mitre",
-        "is_tp",
-        "is_fp",
-        "is_duplicate",
-        "is_first_blood",
-        "mitre_matched",
-        "awarded_points",
-        "submitted_at",
-    )
-
-
 @admin.register(Service)
 class ServiceAdmin(admin.ModelAdmin):
+    """Admin for external services (URL, encrypted key, proxy, TLS verification)."""
+
     list_display = ("get_name_display", "url", "verify_ssl")
 
 
 @admin.register(DumpIOC)
 class DumpIOCAdmin(admin.ModelAdmin):
+    """Admin for extracted indicators of compromise."""
+
     list_display = (
         "ioc_type",
         "value",
@@ -433,8 +388,38 @@ class DumpIOCAdmin(admin.ModelAdmin):
     search_fields = ("value", "dump__name", "source_plugin")
 
 
+@admin.register(Indicator)
+class IndicatorAdmin(admin.ModelAdmin):
+    """Admin for global IOC indicator archive and cached threat-intel enrichment (B2)."""
+
+    list_display = ("ioc_type", "value", "threat_score", "is_malicious", "enriched_at", "updated_at")
+    list_filter = ("ioc_type", "is_malicious")
+    search_fields = ("value",)
+
+
+@admin.register(TriageSuppressionRule)
+class TriageSuppressionRuleAdmin(admin.ModelAdmin):
+    """Admin for behavioral triage false-positive suppression rules (B1)."""
+
+    list_display = (
+        "name",
+        "rule_id",
+        "entity_pattern",
+        "scope",
+        "host",
+        "case",
+        "is_active",
+        "expires_at",
+        "created_by",
+    )
+    list_filter = ("scope", "is_active")
+    search_fields = ("name", "rule_id", "entity_pattern", "reason")
+
+
 @admin.register(Plugin)
 class PluginAdmin(FileFormAdmin):
+    """Admin for Volatility plugins: upload custom plugins, set minimum role and options."""
+
     form = PluginEditAdminForm
     add_form = PluginCreateAdminForm
 
@@ -460,6 +445,7 @@ class PluginAdmin(FileFormAdmin):
     search_fields = ("name",)
 
     def get_form(self, request, obj=None, **kwargs):
+        """Use the upload form when adding and the options form when editing."""
         defaults = {}
         if obj is None:
             defaults["form"] = self.add_form
@@ -469,6 +455,8 @@ class PluginAdmin(FileFormAdmin):
 
 @admin.register(CustomRule)
 class CustomRulePluginAdmin(admin.ModelAdmin):
+    """Admin for user YARA rule files."""
+
     list_display = ("name", "path", "public", "default", "user")
     list_filter = ("public", "default", "user")
     search_fields = ("name",)
@@ -479,12 +467,54 @@ admin.site.register(Case)
 admin.site.register(Evidence)
 admin.site.register(ReportTemplate)
 admin.site.register(Host)
+
+
+@admin.register(HostDiff)
+class HostDiffAdmin(admin.ModelAdmin):
+    """Diffs between consecutive dumps of a host (audit B4)."""
+
+    list_display = ("host", "dump_before", "dump_after", "created_at")
+    list_filter = ("host",)
+    raw_id_fields = ("dump_before", "dump_after")
+
+
+@admin.register(Watchlist)
+class WatchlistAdmin(admin.ModelAdmin):
+    """Saved text queries and YARA rules run on completed plugin results (audit B3)."""
+
+    list_display = ("name", "owner", "kind", "operating_system", "enabled", "notify", "updated_at")
+    list_filter = ("kind", "enabled")
+    search_fields = ("name", "query", "owner__username")
+    filter_horizontal = ("plugins",)
+
+
+@admin.register(WatchlistHit)
+class WatchlistHitAdmin(admin.ModelAdmin):
+    """Rows matched by watchlists."""
+
+    list_display = ("watchlist", "dump", "result", "created_at")
+    list_filter = ("watchlist",)
+    raw_id_fields = ("dump", "result", "value")
+
+
+@admin.register(PlaybookRun)
+class PlaybookRunAdmin(admin.ModelAdmin):
+    """Runs of workflow playbooks on dumps (audit B3)."""
+
+    list_display = ("playbook_id", "dump", "user", "status", "steps", "created_at")
+    list_filter = ("status", "playbook_id")
+    raw_id_fields = ("dump",)
+    readonly_fields = ("workflow", "node_log", "waiting", "context")
+
+
 admin.site.unregister(Group)
 admin.site.unregister(TemporaryUploadedFile)
 
 
 @admin.register(TaskLog)
 class TaskLogAdmin(admin.ModelAdmin):
+    """Admin for background tasks with re-run and mark-as-failed actions."""
+
     list_display = (
         "name",
         "task_id",
@@ -508,6 +538,7 @@ class TaskLogAdmin(admin.ModelAdmin):
     actions = ["run_selected_tasks", "mark_as_failed"]
 
     def status_badge(self, obj):
+        """Colored status badge for the list view."""
         colors = {
             "Submitted": "#eab308",
             "Running": "#3b82f6",
@@ -525,6 +556,7 @@ class TaskLogAdmin(admin.ModelAdmin):
 
     @admin.action(description="Run / Re-run selected tasks")
     def run_selected_tasks(self, request, queryset):
+        """Enqueue again the supported maintenance tasks (plugin, symbol, YARA sync and cache build)."""
         enqueued_count = 0
         unsupported = []
 
@@ -579,6 +611,7 @@ class TaskLogAdmin(admin.ModelAdmin):
 
     @admin.action(description="Mark selected tasks as Failed / Cancelled")
     def mark_as_failed(self, request, queryset):
+        """Mark submitted or running tasks as failed (e.g. lost after a worker restart)."""
         updated = queryset.filter(status__in=["Submitted", "Running"]).update(
             status="Failed",
             error="Manually cancelled / marked failed by administrator",
@@ -592,6 +625,8 @@ class TaskLogAdmin(admin.ModelAdmin):
 
 @admin.register(DumpNarrative)
 class DumpNarrativeAdmin(admin.ModelAdmin):
+    """Admin for AI triage narratives."""
+
     list_display = ("dump", "model_name", "author", "created_at")
     list_filter = (
         ("dump", RelatedDropdownFilter),
@@ -603,10 +638,78 @@ class DumpNarrativeAdmin(admin.ModelAdmin):
 
 @admin.register(Playbook)
 class PlaybookAdmin(admin.ModelAdmin):
+    """Admin for incident response playbooks."""
+
     list_display = ("name", "playbook_id", "operating_system", "user", "created_at")
     list_filter = ("operating_system", "created_at")
     search_fields = ("name", "playbook_id", "description")
     filter_horizontal = ("plugins",)
+
+
+class HuntingRuleForm(forms.ModelForm):
+    """Validates the Sigma-style YAML before the rule is saved (#1545)."""
+
+    class Meta:
+        model = HuntingRule
+        fields = [
+            "name",
+            "slug",
+            "description",
+            "enabled",
+            "severity",
+            "score",
+            "mitre_technique",
+            "plugin_filter",
+            "yaml_content",
+            "author",
+        ]
+
+    EXAMPLE = (
+        "title: Encoded PowerShell command line\n"
+        "description: PowerShell started with an encoded command\n"
+        "level: high\n"
+        "logsource:\n"
+        "  plugin: cmdline.CmdLine\n"
+        "detection:\n"
+        "  encoded:\n"
+        "    Args|contains: [' -enc ', ' -encodedcommand ']\n"
+        "  condition: encoded\n"
+    )
+
+    def __init__(self, *args, **kwargs):
+        """Start new rules from a working example."""
+        super().__init__(*args, **kwargs)
+        if not self.is_bound and not self.instance.pk:
+            self.initial.setdefault("yaml_content", self.EXAMPLE)
+
+    def clean_yaml_content(self):
+        """Reject YAML that the hunting engine could not evaluate."""
+        from orochi.website.detection.sigma_engine import SigmaRuleValidationError, parse_and_validate_sigma_rule
+
+        content = self.cleaned_data["yaml_content"]
+        try:
+            parse_and_validate_sigma_rule(content)
+        except SigmaRuleValidationError as exc:
+            raise forms.ValidationError(str(exc)) from exc
+        return content
+
+
+@admin.register(HuntingRule)
+class HuntingRuleAdmin(admin.ModelAdmin):
+    """Declarative hunting rules evaluated with triage over every dump's plugin rows (#1545)."""
+
+    form = HuntingRuleForm
+    list_display = ("name", "slug", "severity", "plugin_filter", "enabled", "author", "updated_at")
+    list_filter = ("enabled", "severity")
+    search_fields = ("name", "slug", "description", "yaml_content")
+    prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("created_at", "updated_at")
+
+    def save_model(self, request, obj, form, change):
+        """Record who wrote the rule."""
+        if not obj.author_id:
+            obj.author = request.user
+        super().save_model(request, obj, form, change)
 
 
 admin.site.site_header = "Orochi Admin"

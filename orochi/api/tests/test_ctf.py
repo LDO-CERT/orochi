@@ -1,7 +1,8 @@
 import pytest
 from django.db import IntegrityError, transaction
 
-from orochi.website.models import Case, CTFHint, CTFQuestion, CTFSubmission
+from orochi.ctf.models import CTFHint, CTFQuestion, CTFSubmission
+from orochi.website.models import Case
 
 pytestmark = pytest.mark.django_db
 

@@ -13,8 +13,6 @@ from zipfile import ZipFile
 import requests
 import urllib3
 import volatility3.plugins
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.tasks import task
@@ -24,27 +22,22 @@ from volatility3.framework import contexts
 
 from orochi.website.defaults import (
     DUMP_STATUS_COMPLETED,
+    DUMP_STATUS_CREATED,
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_NOT_STARTED,
 )
 from orochi.website.detection.engine import evaluate_dump_triage
 from orochi.website.models import Dump, Plugin, Result, SymbolStatus, UserPlugin
 from orochi.website.notifications import send_external_notifications
+from orochi.website.notifier import bold, notify_user
 
 logger = logging.getLogger(__name__)
 
 
-def _send_task_notification(user, title, message, event_type="task"):
+def _send_task_notification(user, title, message, event_type="task", kind="task"):
+    """Toast ``message`` (HTML, dynamic values escaped by the caller) to the user and send it to external channels."""
+    notify_user(user, message, html=True, kind=kind)
     try:
-        channel_layer = get_channel_layer()
-        if channel_layer:
-            async_to_sync(channel_layer.group_send)(
-                f"chat_{user.pk}",
-                {
-                    "type": "chat_message",
-                    "message": f"{datetime.now()} || {message}",
-                },
-            )
         send_external_notifications(user, title, message, event_type=event_type)
     except Exception as exc:
         logger.warning(f"Failed to send notification to user {user}: {exc}")
@@ -149,6 +142,7 @@ def sync_volatility_symbols():
         logger.info(f"Using proxies: {proxies}")
 
     def get_hash_local():
+        """Read the local ``MD5SUMS`` into ``{file: md5}``; ``None`` when it does not exist."""
         if not Path(local_path, "MD5SUMS").exists():
             return None
         hashes = {}
@@ -160,6 +154,10 @@ def sync_volatility_symbols():
         return hashes
 
     def get_hash_online(store=False):
+        """Download the remote ``MD5SUMS`` (GitHub release URLs map to raw.githubusercontent.com).
+
+        With ``store=True`` the file is also saved locally for the next comparison.
+        """
         urls_to_try = [f"{online_path}/MD5SUMS"]
 
         # Support GitHub Releases: hashes are kept under raw.githubusercontent.com/.../symbols/MD5SUMS
@@ -203,6 +201,7 @@ def sync_volatility_symbols():
         return None
 
     def remove(item):
+        """Delete the extracted files of an outdated symbol pack, keeping the bundled base files."""
         logger.info(f"Removing old symbol: {item}")
         path = os.path.join(local_path, item.split(".")[0])
         files = glob(f"{path}/*")
@@ -215,6 +214,7 @@ def sync_volatility_symbols():
                 os.remove(f)
 
     def download(item):
+        """Download a symbol pack zip to a private temporary file and extract it into the symbol folder."""
         logger.info(f"Downloading symbol: {item}")
         url = f"{online_path}/{item}"
         try:
@@ -308,11 +308,15 @@ def download_symbols_task(
     file_list: list[tuple[str, str]] | None = None,
     dump_pk: int | str | None = None,
     user_pk: int | str | None = None,
+    run_automatic: bool = False,
 ):
     """
     Download and compile Volatility 3 symbols in the background using Dask.
     Supports Linux kernel debug packages (deb, ddeb, rpm) compiled via dwarf2json,
     and Windows executable/PDB extraction.
+
+    Progress is pushed to the user over WebSocket. With ``run_automatic`` and a dump whose banner is now satisfied,
+    the user's automatic plugins are started on it.
     """
     start_time = time.time()
     logger.info(
@@ -335,14 +339,21 @@ def download_symbols_task(
     from orochi.website.symbols_assistant import (
         distribute_symbols_to_workers,
         ensure_symbol_environment,
+        notify_symbols,
     )
+
+    def progress(message: str) -> None:
+        if dump is not None:
+            notify_symbols(dump, message, user)
+        elif user is not None:
+            notify_user(user, message, kind="symbols")
 
     try:
         if url_list:
-            d = Downloader(url_list=url_list)
+            d = Downloader(url_list=url_list, progress=progress)
             d.download_list()
         elif file_list:
-            d = Downloader(file_list=file_list)
+            d = Downloader(file_list=file_list, progress=progress)
             d.process_list()
             for filepath, _ in file_list:
                 if filepath and os.path.exists(filepath):
@@ -364,9 +375,24 @@ def download_symbols_task(
                 dump.status = DUMP_STATUS_COMPLETED
                 dump.result_set.filter(result=RESULT_STATUS_DISABLED).update(result=RESULT_STATUS_NOT_STARTED)
                 dump.save(update_fields=["symbol_status", "status"])
-                status_msg = f"Symbols for dump <b>{dump.name}</b> compiled and verified successfully."
+                status_msg = f"Symbols for dump {bold(dump.name)} compiled and verified successfully."
+                if run_automatic:
+                    from orochi.utils.volatility_dask_elk import (
+                        dispatch_automatic_plugins,
+                        mark_automatic_plugins,
+                        trigger_auto_playbooks,
+                    )
+
+                    if count := mark_automatic_plugins(dump, user_pk):
+                        # Processing until finalize_dump marks it Completed
+                        dump.status = DUMP_STATUS_CREATED
+                        dump.save(update_fields=["status"])
+                        dispatch_automatic_plugins(dump, user_pk or dump.author_id)
+                        status_msg += f" Running {count} automatic plugin(s)."
+                    if launched := trigger_auto_playbooks(dump, user_pk or dump.author_id):
+                        status_msg += f" Auto-run playbooks: {', '.join(launched)}."
             else:
-                status_msg = f"Symbols compiled for dump <b>{dump.name}</b>, but kernel banner was not satisfied."
+                status_msg = f"Symbols compiled for dump {bold(dump.name)}, but kernel banner was not satisfied."
                 logger.warning(status_msg)
 
         duration = time.time() - start_time
@@ -374,12 +400,12 @@ def download_symbols_task(
 
         # 3. Notify user(s)
         if user:
-            _send_task_notification(user, "Symbols Downloaded", status_msg, event_type="task")
+            _send_task_notification(user, "Symbols Downloaded", status_msg, event_type="task", kind="symbols")
         elif dump:
             from guardian.shortcuts import get_users_with_perms
 
             for u in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
-                _send_task_notification(u, "Symbols Downloaded", status_msg, event_type="task")
+                _send_task_notification(u, "Symbols Downloaded", status_msg, event_type="task", kind="symbols")
 
         return status_msg
 
@@ -389,12 +415,12 @@ def download_symbols_task(
         logger.error(f"download_symbols_task failed after {duration:.2f}s: {exc}")
 
         if user:
-            _send_task_notification(user, "Symbol Task Failed", err_msg, event_type="task")
+            _send_task_notification(user, "Symbol Task Failed", err_msg, event_type="task", kind="symbols")
         elif dump:
             from guardian.shortcuts import get_users_with_perms
 
             for u in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
-                _send_task_notification(u, "Symbol Task Failed", err_msg, event_type="task")
+                _send_task_notification(u, "Symbol Task Failed", err_msg, event_type="task", kind="symbols")
 
         raise
 
@@ -450,10 +476,10 @@ def generate_dwarf_isf_task(
                 dump.status = DUMP_STATUS_COMPLETED
                 dump.result_set.filter(result=RESULT_STATUS_DISABLED).update(result=RESULT_STATUS_NOT_STARTED)
                 dump.save(update_fields=["symbol_status", "status"])
-                status_msg = f"Symbols for dump <b>{dump.name}</b> compiled and verified with dwarf2json!"
+                status_msg = f"Symbols for dump {bold(dump.name)} compiled and verified with dwarf2json!"
             else:
                 status_msg = (
-                    f"dwarf2json completed for <b>{dump.name}</b>, but kernel banner is still missing required symbols."
+                    f"dwarf2json completed for {bold(dump.name)}, but kernel banner is still missing required symbols."
                 )
                 logger.warning(status_msg)
 
@@ -461,12 +487,12 @@ def generate_dwarf_isf_task(
         logger.info(f"generate_dwarf_isf_task finished in {duration:.2f}s.")
 
         if user:
-            _send_task_notification(user, "dwarf2json Completed", status_msg, event_type="task")
+            _send_task_notification(user, "dwarf2json Completed", status_msg, event_type="task", kind="symbols")
         elif dump:
             from guardian.shortcuts import get_users_with_perms
 
             for u in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
-                _send_task_notification(u, "dwarf2json Completed", status_msg, event_type="task")
+                _send_task_notification(u, "dwarf2json Completed", status_msg, event_type="task", kind="symbols")
 
         return status_msg
 
@@ -476,12 +502,12 @@ def generate_dwarf_isf_task(
         logger.error(f"generate_dwarf_isf_task failed after {duration:.2f}s: {exc}")
 
         if user:
-            _send_task_notification(user, "dwarf2json Failed", err_msg, event_type="task")
+            _send_task_notification(user, "dwarf2json Failed", err_msg, event_type="task", kind="symbols")
         elif dump:
             from guardian.shortcuts import get_users_with_perms
 
             for u in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
-                _send_task_notification(u, "dwarf2json Failed", err_msg, event_type="task")
+                _send_task_notification(u, "dwarf2json Failed", err_msg, event_type="task", kind="symbols")
         raise
     finally:
         # Clean up temporary multipart uploads under MEDIA_ROOT/uploads/dwarf
@@ -557,10 +583,10 @@ def generate_btf_isf_task(
                 dump.status = DUMP_STATUS_COMPLETED
                 dump.result_set.filter(result=RESULT_STATUS_DISABLED).update(result=RESULT_STATUS_NOT_STARTED)
                 dump.save(update_fields=["symbol_status", "status"])
-                status_msg = f"Symbols for dump <b>{dump.name}</b> compiled and verified with btf2json!"
+                status_msg = f"Symbols for dump {bold(dump.name)} compiled and verified with btf2json!"
             else:
                 status_msg = (
-                    f"btf2json completed for <b>{dump.name}</b>, but kernel banner is still missing required symbols."
+                    f"btf2json completed for {bold(dump.name)}, but kernel banner is still missing required symbols."
                 )
                 logger.warning(status_msg)
 
@@ -568,12 +594,12 @@ def generate_btf_isf_task(
         logger.info(f"generate_btf_isf_task finished in {duration:.2f}s.")
 
         if user:
-            _send_task_notification(user, "btf2json Completed", status_msg, event_type="task")
+            _send_task_notification(user, "btf2json Completed", status_msg, event_type="task", kind="symbols")
         elif dump:
             from guardian.shortcuts import get_users_with_perms
 
             for u in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
-                _send_task_notification(u, "btf2json Completed", status_msg, event_type="task")
+                _send_task_notification(u, "btf2json Completed", status_msg, event_type="task", kind="symbols")
 
         return status_msg
 
@@ -583,12 +609,12 @@ def generate_btf_isf_task(
         logger.error(f"generate_btf_isf_task failed after {duration:.2f}s: {exc}")
 
         if user:
-            _send_task_notification(user, "btf2json Failed", err_msg, event_type="task")
+            _send_task_notification(user, "btf2json Failed", err_msg, event_type="task", kind="symbols")
         elif dump:
             from guardian.shortcuts import get_users_with_perms
 
             for u in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
-                _send_task_notification(u, "btf2json Failed", err_msg, event_type="task")
+                _send_task_notification(u, "btf2json Failed", err_msg, event_type="task", kind="symbols")
         raise
     finally:
         # Clean up temporary multipart uploads under MEDIA_ROOT/uploads/btf
@@ -605,7 +631,7 @@ def generate_btf_isf_task(
 
 
 @task(queue_name="default")
-def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str | None = None):
+def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str | None = None, force: bool = False):
     """
     Execute an incident response Auto-Triage Playbook on a Dump (Issue #1544).
     Orchestrates chained execution of Volatility plugins and evaluates triage findings.
@@ -613,10 +639,8 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
     start_time = time.time()
     logger.info(f"Starting run_playbook_task: dump_pk={dump_pk}, playbook_id={playbook_id}, user_pk={user_pk}")
 
-    from orochi.api.routers.dumps import plugin_f_and_f
-    from orochi.website.defaults import RESULT_STATUS_RUNNING
-    from orochi.website.models import Dump, Result, Value
-    from orochi.website.playbooks import get_playbook, resolve_playbook_plugins
+    from orochi.website.models import Dump
+    from orochi.website.playbooks import get_playbook, launch_plugins, resolve_playbook_plugins
 
     User = get_user_model()
     user = User.objects.filter(pk=user_pk).first() if user_pk else None
@@ -635,28 +659,30 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
             f"but dump is '{dump.operating_system}'."
         )
 
+    if playbook.get("workflow"):
+        # Workflow playbooks run block by block as their plugins finish (audit B3)
+        from orochi.website.workflows import start_run
+
+        run = start_run(dump, playbook, user)
+        if user:
+            _send_task_notification(
+                user,
+                "Playbook Launched",
+                f"Workflow playbook {bold(playbook['name'])} started on dump {bold(dump.name)}.",
+                event_type="task",
+                kind="playbook",
+            )
+        return {"dump_pk": dump.pk, "playbook_id": playbook_id, "run_id": run.pk, "status": run.status}
+
     plugins = resolve_playbook_plugins(dump, playbook)
     if not plugins:
         msg = f"No installed plugins found matching playbook '{playbook['name']}' for {dump.operating_system}."
         logger.warning(msg)
         if user:
-            _send_task_notification(user, "Playbook Warning", msg, event_type="task")
+            _send_task_notification(user, "Playbook Warning", msg, event_type="task", kind="playbook")
         return {"dump_pk": dump.pk, "playbook_id": playbook_id, "launched_plugins": []}
 
-    launched = []
-    for plugin in plugins:
-        result, _ = Result.objects.get_or_create(dump=dump, plugin=plugin)
-        result.result = RESULT_STATUS_RUNNING
-        result.description = None
-        result.parameter = {}
-        result.save(update_fields=["result", "description", "parameter"])
-        Value.objects.filter(result=result).delete()
-
-        try:
-            plugin_f_and_f(dump, plugin, {}, user_pk)
-            launched.append(plugin.name)
-        except Exception as p_err:
-            logger.error(f"Error launching plugin {plugin.name} in playbook {playbook_id}: {p_err}")
+    launched, skipped, _running = launch_plugins(dump, plugins, user_pk, force=force, reason=f"playbook {playbook_id}")
 
     # Initial triage evaluation
     try:
@@ -666,19 +692,189 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
 
     duration = time.time() - start_time
     notification_msg = (
-        f"Playbook <b>{playbook['name']}</b> launched for dump <b>{dump.name}</b> "
+        f"Playbook {bold(playbook['name'])} launched for dump {bold(dump.name)} "
         f"({len(launched)}/{len(plugins)} plugins queued in {duration:.2f}s)."
+        + (f" Already completed, kept: {', '.join(skipped)}." if skipped else "")
     )
 
     if user:
-        _send_task_notification(user, "Playbook Launched", notification_msg, event_type="task")
+        _send_task_notification(user, "Playbook Launched", notification_msg, event_type="task", kind="playbook")
 
     return {
         "dump_pk": dump.pk,
         "playbook_id": playbook_id,
         "playbook_name": playbook["name"],
         "launched_plugins": launched,
+        "kept_plugins": skipped,
     }
+
+
+@task(queue_name="default")
+def verify_dump_integrity_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Re-hash a dump's memory image and kept original upload, record the check and notify the user (#1674)."""
+    from orochi.website.integrity import verify_dump
+
+    dump = Dump.objects.get(pk=dump_pk)
+    user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+    check = verify_dump(dump, user=user)
+    if user:
+        verdict = "verified: hashes match" if check.ok else "FAILED"
+        _send_task_notification(
+            user, "Integrity check", f"Dump {bold(dump.name)} {verdict}.", event_type="task", kind="dump"
+        )
+    return {"dump_pk": dump.pk, "ok": check.ok, "detail": check.detail}
+
+
+@task(queue_name="default")
+def purge_recycle_bin_task(days: int | None = None):
+    """Purge the dumps whose recycle-bin retention has expired."""
+    from orochi.website.recycle_bin import purge_expired
+
+    return purge_expired(days)
+
+
+def hub_task_lock_key(kind: str, dump_pk: int | str) -> str:
+    """Cache lock key preventing concurrent duplicate hub scans on the same dump."""
+    return f"orochi:hub_task:{kind}:{dump_pk}"
+
+
+def is_hub_task_running(kind: str, dump_pk: int | str) -> bool:
+    """Return True if an async hub scan of ``kind`` is currently locked for ``dump_pk``."""
+    from django.core.cache import cache
+
+    return bool(cache.get(hub_task_lock_key(kind, dump_pk)))
+
+
+def _using_dummy_task_backend() -> bool:
+    from django.conf import settings
+
+    backend = (getattr(settings, "TASKS", {}) or {}).get("default", {}).get("BACKEND", "")
+    return "DummyBackend" in str(backend)
+
+
+def enqueue_hub_task(kind: str, task_obj, dump: Dump, user_pk: int | str | None = None) -> tuple[bool, bool]:
+    """Enqueue a hub task with a per-dump Redis lock.
+
+    Returns ``(enqueued_async, already_running)``. When ``DummyBackend`` is active (tests), runs synchronously
+    so callers/tests observe immediate results without a worker.
+    """
+    from django.core.cache import cache
+
+    lock_key = hub_task_lock_key(kind, dump.pk)
+    if not cache.add(lock_key, "1", timeout=600):
+        return False, True
+
+    if _using_dummy_task_backend():
+        try:
+            task_obj.func(dump.pk, user_pk)
+        finally:
+            cache.delete(lock_key)
+        return False, False
+
+    try:
+        task_obj.enqueue(dump.pk, user_pk)
+    except Exception:
+        cache.delete(lock_key)
+        raise
+    return True, False
+
+
+@task(queue_name="default")
+def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Run behavioral triage evaluation for a dump asynchronously and notify the user (D3)."""
+    from django.core.cache import cache
+
+    lock_key = hub_task_lock_key("triage", dump_pk)
+    try:
+        dump = Dump.objects.get(pk=dump_pk)
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        findings = evaluate_dump_triage(dump)
+        dump.refresh_from_db()
+        if user:
+            _send_task_notification(
+                user,
+                "Triage complete",
+                f"Dump {bold(dump.name)} scored {dump.risk_score}/100 ({len(findings)} findings).",
+                event_type="task",
+                kind="dump",
+            )
+        return {"dump_pk": dump.pk, "risk_score": dump.risk_score, "findings": len(findings)}
+    finally:
+        cache.delete(lock_key)
+
+
+@task(queue_name="default")
+def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Run secrets & credential scanning for a dump asynchronously and notify the user (D3)."""
+    from django.core.cache import cache
+
+    from orochi.website.secrets_scanner import scan_dump_for_secrets
+
+    lock_key = hub_task_lock_key("secrets", dump_pk)
+    try:
+        dump = Dump.objects.get(pk=dump_pk)
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        secrets = scan_dump_for_secrets(dump)
+        if user:
+            _send_task_notification(
+                user,
+                "Secrets scan complete",
+                f"Dump {bold(dump.name)}: {len(secrets)} secrets extracted.",
+                event_type="task",
+                kind="dump",
+            )
+        return {"dump_pk": dump.pk, "secrets": len(secrets)}
+    finally:
+        cache.delete(lock_key)
+
+
+@task(queue_name="default")
+def deliver_webhook_task(url: str, payload: dict, service_pk: int | None = None, event_type: str = "dump"):
+    """Async HMAC-signed webhook delivery with retry & TaskLog audit (C3)."""
+    from orochi.website.models import Service
+    from orochi.website.notifications import deliver_webhook_payload
+
+    svc = Service.objects.filter(pk=service_pk).first() if service_pk else None
+    secret = svc.decrypted_key if svc else ""
+    verify_ssl = svc.verify_ssl if svc else True
+    return deliver_webhook_payload(
+        url,
+        payload,
+        secret=secret or "",
+        event_type=event_type,
+        verify_ssl=verify_ssl,
+    )
+
+
+@task(queue_name="default")
+def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Enrich all unenriched IOCs of a dump asynchronously and notify the user (D3)."""
+    from django.core.cache import cache
+
+    from orochi.website.ioc import enrich_ioc
+
+    lock_key = hub_task_lock_key("iocs", dump_pk)
+    try:
+        dump = Dump.objects.get(pk=dump_pk)
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        enriched = 0
+        for ioc in dump.iocs.filter(enrichment={}):
+            try:
+                enrich_ioc(ioc)
+                enriched += 1
+            except Exception as exc:
+                logger.warning("IOC enrichment failed for %s: %s", ioc.value, exc)
+        if user:
+            _send_task_notification(
+                user,
+                "IOC enrichment complete",
+                f"Dump {bold(dump.name)}: enriched {enriched} indicators.",
+                event_type="task",
+                kind="dump",
+            )
+        return {"dump_pk": dump.pk, "enriched": enriched}
+    finally:
+        cache.delete(lock_key)
 
 
 # Aliases for backward compatibility with previously queued tasks
@@ -735,6 +931,10 @@ index_result_values = _index_result_values_impl
 
 
 def _parse_forensic_timestamp(val):
+    """Parse a plugin timestamp (datetime, ISO 8601 or ``YYYY-MM-DD HH:MM:SS[.f]`` with optional UTC/Z) as aware UTC datetime.
+
+    Unparseable values give ``None``.
+    """
     if not val:
         return None
     if isinstance(val, datetime):
@@ -923,3 +1123,56 @@ def _build_case_forensic_graph_impl(case_pk: int):
 build_case_forensic_graph = task(queue_name="default")(_build_case_forensic_graph_impl)
 _build_case_forensic_graph = _build_case_forensic_graph_impl
 build_case_forensic_graph_task = build_case_forensic_graph
+
+
+@task(queue_name="default")
+def compute_host_diff_task(dump_pk: int | str):
+    """Diff a newly completed dump with the previous dump of its host and notify what is new (audit B4)."""
+    from orochi.website.hosts import diff_with_previous
+
+    dump = Dump.objects.filter(pk=dump_pk).first()
+    if not dump or not dump.host_id:
+        return {"dump_pk": dump_pk, "diff": None}
+    host_diff = diff_with_previous(dump)
+    return {"dump_pk": dump.pk, "diff": host_diff.pk if host_diff else None}
+
+
+@task(queue_name="default")
+def backfill_host_diffs_task(host_pk: int | str):
+    """Compute the missing diffs between consecutive dumps of a host (audit B4)."""
+    from orochi.website.hosts import backfill_host
+    from orochi.website.models import Host
+
+    host = Host.objects.filter(pk=host_pk).first()
+    return {"host_pk": host_pk, "added": backfill_host(host) if host else 0}
+
+
+@task(queue_name="default")
+def on_result_finished_task(result_pk: int | str):
+    """Advance the workflow playbooks waiting for this result and run the watchlists on its rows (audit B3)."""
+    from orochi.website.watchlists import evaluate_result
+    from orochi.website.workflows import advance_runs_for_result
+
+    result = Result.objects.filter(pk=result_pk).select_related("dump", "plugin").first()
+    if result is None:
+        return {"result_pk": result_pk}
+    out = {"result_pk": result.pk, "workflow_runs": 0, "watchlist_hits": 0}
+    try:
+        out["workflow_runs"] = advance_runs_for_result(result)
+    except Exception as exc:
+        logger.warning("Workflow runs not advanced for result %s: %s", result.pk, exc)
+    try:
+        out["watchlist_hits"] = evaluate_result(result)
+    except Exception as exc:
+        logger.warning("Watchlists not evaluated for result %s: %s", result.pk, exc)
+    return out
+
+
+@task(queue_name="default")
+def retro_run_watchlist_task(watchlist_pk: int | str):
+    """Run a watchlist on the existing results of the dumps its owner can see (audit B3)."""
+    from orochi.website.models import Watchlist
+    from orochi.website.watchlists import retro_run
+
+    watchlist = Watchlist.objects.filter(pk=watchlist_pk).select_related("owner").first()
+    return {"watchlist_pk": watchlist_pk, "new_hits": retro_run(watchlist) if watchlist else 0}

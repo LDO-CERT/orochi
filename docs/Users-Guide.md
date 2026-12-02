@@ -1,6 +1,5 @@
 # Orochi User Guide
 
-_Version 2.8.1 — 2026_  
 _Collaborative Memory Forensics and Threat Intelligence Platform_
 
 ---
@@ -16,9 +15,15 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
   - [Login](#login)
   - [Plugins](#plugins)
     - [Granular Roles and Execution Permissions](#granular-roles-and-execution-permissions)
+    - [Community Plugins Catalog (`orochi_plugins`) \& Custom `.zip` Upload](#community-plugins-catalog-orochi_plugins--custom-zip-upload)
   - [Symbols Management](#symbols-management)
+    - [1. Symbols Hub \& Diagnostics (`/list_symbols`)](#1-symbols-hub--diagnostics-list_symbols)
+    - [2. All Supported Symbol Generation \& Import Methods](#2-all-supported-symbol-generation--import-methods)
   - [Upload Dump \& Folder Organization](#upload-dump--folder-organization)
     - [Folder Organization \& Autocomplete](#folder-organization--autocomplete)
+    - [Evidence Integrity](#evidence-integrity)
+    - [Dump Lifecycle \& Available Actions](#dump-lifecycle--available-actions)
+      - [Recycle Bin](#recycle-bin)
     - [Supported Formats](#supported-formats)
   - [Executing Plugins](#executing-plugins)
     - [MaxMind GeoIP \& ASN Resolution](#maxmind-geoip--asn-resolution)
@@ -27,12 +32,15 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
     - [2. History Log Tab](#2-history-log-tab)
   - [Searching and Exporting Data](#searching-and-exporting-data)
     - [Full-Text \& Column Filtering](#full-text--column-filtering)
+    - [Run History (previous results)](#run-history-previous-results)
     - [Multi-Format Data Export](#multi-format-data-export)
     - [Unmistakable Dump Selection Recognition](#unmistakable-dump-selection-recognition)
   - [Cross-Dump Global Search](#cross-dump-global-search)
+  - [Watchlists](#watchlists)
   - [Comparing Plugin Results \& Temporal Diff](#comparing-plugin-results--temporal-diff)
     - [1. Single Plugin JSON Diff (Compare-2-Results)](#1-single-plugin-json-diff-compare-2-results)
     - [2. Temporal Diff — Same Host T1 vs T2](#2-temporal-diff--same-host-t1-vs-t2)
+    - [3. Host page \& automatic diffs](#3-host-page--automatic-diffs)
   - [Plugin Result Row Annotations \& Triage Notes](#plugin-result-row-annotations--triage-notes)
     - [Key Capabilities](#key-capabilities)
   - [Secrets \& Credentials Hub](#secrets--credentials-hub)
@@ -50,6 +58,8 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
   - [Auto-Triage Playbooks](#auto-triage-playbooks)
     - [Built-In Playbooks](#built-in-playbooks)
     - [Custom Playbooks](#custom-playbooks)
+    - [Workflow Playbooks](#workflow-playbooks)
+    - [Auto-Run on Upload](#auto-run-on-upload)
   - [Threat Intelligence \& IOC Extraction Hub](#threat-intelligence--ioc-extraction-hub)
     - [Automated Indicator Extraction](#automated-indicator-extraction)
     - [Multi-Source Threat Intelligence Enrichment](#multi-source-threat-intelligence-enrichment)
@@ -80,6 +90,7 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
   - [Deleting Dumps](#deleting-dumps)
   - [YARA](#yara)
     - [Example Workflow](#example-workflow)
+    - [YARA Forensic Toolkit (Live Hunt, Artifact Scanning, MITRE Correlation \& Rule Generator)](#yara-forensic-toolkit-live-hunt-artifact-scanning-mitre-correlation--rule-generator)
   - [HEX Viewer](#hex-viewer)
   - [Interactive JSON Viewer](#interactive-json-viewer)
   - [Version Information](#version-information)
@@ -135,6 +146,10 @@ Access the Orochi GUI via Nginx. If you’re running Docker locally, open:
 
 👉 [https://localhost](https://localhost)
 
+On a fresh install sign in with the `admin` account created by the migrations (password `admin`: change it right away), then create the other users from the **Admin Page** (`/admin/`) and give each one a role group.
+
+Self-registration is off by default. When the administrator sets `DJANGO_ACCOUNT_ALLOW_REGISTRATION=True`:
+
 1. Go to the **Sign Up** page to create a new user.
 2. Confirm your email via **Mailpit** (`http://localhost:8025`).
 3. Log in with your new credentials.
@@ -158,17 +173,26 @@ If none are selected, plugins can be executed manually later.
 
 ### Granular Roles and Execution Permissions
 Orochi enforces role-based execution boundaries (`Admin`, `Analyst`, `Reviewer`, and `ReadOnly`):
+
+| Role                                                 | Can do                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Admin** (superuser/staff or `Admin` group)         | Everything, including the Django Admin, Symbols, plugin install and admin API endpoints.                                                                                                                                                    |
+| **Analyst** (default for users without a role group) | Upload, edit and delete the dumps they can see, run plugins whose minimum role is Analyst, work on cases.                                                                                                                                   |
+| **Reviewer**                                         | Open the dumps shared with them, create folders and cases, add evidence, findings and annotations; no upload, edit or delete of dumps and no plugin runs unless a plugin's minimum role is Reviewer or an Admin grants an override.         |
+| **ReadOnly**                                         | Browse shared dumps and the cases they collaborate on, and view `/playbooks` in Read-Only Mode; every create, edit, delete, or run action (including YARA Rules management at `/users/<username>/rules/`) is hidden and refused (HTTP 403). |
+
 - **Role Hierarchy**: Users assigned the **Analyst** role can execute standard analysis plugins (`PsList`, `NetScan`, `Malfind`, `Bash`, etc.). Intensive dumping plugins (such as `windows.dumpfiles.DumpFiles` and `windows.vadyarascan.VadYaraScan`) require **Admin** role or an explicit user override.
 - **Permission Badges & 403 Enforcement**: In the left sidebar dump tree, plugins that your account is not authorized to execute display a locked icon (🔒). Attempting to trigger a restricted plugin or open an Admin-only page (such as Symbols upload) while signed in returns an explicit **HTTP 403 Forbidden** response rather than redirecting to login.
 - **Rerun Controls**: In the plugin result view, the "Rerun" action is replaced with a locked badge if execution permissions are missing.
-- **User Plugin Preferences**: You can review your assigned role, default auto-run selections, and effective permissions at any time via **Account -> Plugins** (`/users/plugins/`).
+- **User Plugin Preferences**: **PLUGINS** in the top bar (`/users/<username>/plugins/`) opens **Manage Automatic Plugins**: for every plugin it shows the role it requires, your effective permission (`Role Allowed`, `Allowed (Explicit)`, `Denied (Explicit)` or `Role Restricted`) and the **Automatic** toggle; select rows and use **Enable** / **Disable** (**Auto Enable** / **Auto Disable** on the staff view) to change the auto-run set.
+- **Per-user overrides**: Administrators set them in the Django Admin under **User plugins** with the actions *Explicitly ALLOW execution*, *Explicitly DENY execution* and *Reset execution to Role Default*.
 
 ![user-plugin-permissions](images/081_user_plugin_permissions.png)
 
-> ⚙️ **Note:** Orochi supports both built-in and custom Volatility plugins added by administrators. Administrators can also grant selective per-user execution overrides for specific plugins.
+> ⚙️ **Note:** Orochi supports both built-in and custom Volatility plugins added by administrators.
 
 ### Community Plugins Catalog (`orochi_plugins`) & Custom `.zip` Upload
-Administrators can expand Orochi's Volatility 3 capabilities directly from **Account -> Plugins -> New Plugins** (`/users/plugins/`):
+Administrators can expand Orochi's Volatility 3 capabilities from the **New Plugins** tab of the **PLUGINS** page (`/users/<username>/plugins/`, shown to staff users next to **Manage Plugins**):
 - **Community Plugins Catalog (`orochi_plugins`)**: Fetched via `GET /api/plugins/catalog` from the [`dadokkio/orochi_plugins`](https://github.com/dadokkio/orochi_plugins) repository and cross-referenced against locally installed plugins:
   - Each catalog entry displays separate **Description** and **Last Update** columns parsed directly from upstream `data.json` (`[YYYY-MM-DD] <description>`), both searchable via the table filter.
   - One-click **Install** (`POST /api/plugins/install`) downloads the `.zip` bundle, extracts `.py` plugin modules into `VOLATILITY_PLUGIN_PATH`, installs any bundled `requirements.txt` (via `uv pip install`) or setup scripts across Orochi and connected Dask workers, and registers all discovered `PluginInterface` subclasses for all users and compatible dumps.
@@ -190,6 +214,9 @@ At the top of `/list_symbols`, Orochi displays a real-time **Symbols Diagnostics
 - **PE Lookup Engine**: Verifies that intermediate Windows tables (`pe.json`, `pdb.json`, `kdbg.json`) and `volatility3.symbols.__path__` are intact and unshadowed.
 - **Active Banners**: Total registered Linux and macOS kernel banners in Volatility's `SymbolFinder` cache.
 - **Windows Profiles & Custom ISFs**: Count of local Windows PDB GUID directories and custom ISF tables under `added/`.
+- **Smart Symbol Assistant for Analysts**: open it from a dump card's menu (Missing Symbols or Completed dumps). Analysts can diagnose, use the 1-click auto-resolve, **Retry Unsatisfied Plugins** once the symbols are in place (`POST /api/dumps/{index}/symbols/retry`) and **Build ISF via dwarf2json** by uploading the debug `vmlinux` of the kernel; the manual URL override and btf2json stay with administrators.
+
+  ![Smart Symbol Assistant as an Analyst](images/113_symbol_assistant_analyst.png)
 - **Dask Workers**: Number of connected Dask workers, with a **Verify & Sync Workers** button (`POST /api/symbols/sync_workers`) that distributes `ensure_symbol_environment()` and refreshes the SQLite symbol cache across all worker nodes.
 
 ### 2. All Supported Symbol Generation & Import Methods
@@ -199,7 +226,13 @@ From `/list_symbols`, per-dump action buttons, the REST API, or management comma
    - Triggered from a dump card when a dump is in `Missing Symbols` status.
    - Automatically diagnoses the dump's OS, kernel banner, distribution (Ubuntu, Debian, Fedora, RHEL/CentOS, Generic Linux), and architecture (`amd64`, `arm64`, `i386`).
    - For **Windows**, repairs missing intermediate PE tables (`pe.json`, `pdb.json`, `kdbg.json`) and distributes them to workers.
-   - For **Linux** (Ubuntu `ddebs.ubuntu.com` / Debian `deb.sipwise.com`), resolves the matching upstream debug package URL and provides a **1-Click Auto-Resolve** button (or manual URL override via `POST /api/symbols/banner`) that downloads the `.deb`/`.ddeb`/`.rpm` package on Dask workers, compiles the `.json.xz` ISF via `dwarf2json`, refreshes all worker caches, and unlocks the dump's plugins.
+   - For **Linux**, resolves the debug package of the **exact** kernel build of the banner, checking with HEAD that it exists:
+     - **Debian**: `linux-image-<kernel>-dbg` at the version after `Debian` in the banner (e.g. `4.19.37-5`, `3.2.57-3+deb7u2`), from `snapshot.debian.org` (every version ever published), then the current `deb.debian.org` / `security.debian.org` pools.
+     - **Ubuntu**: `linux-image[-unsigned]-<kernel>-dbgsym` at the banner version (e.g. `5.4.0-26.30`) on `ddebs.ubuntu.com` (including `linux-hwe-*` sources), then Launchpad.
+     - Other distributions (Fedora, RHEL, custom kernels): upload the debug package or the ISF.
+   - The **1-Click Auto-Resolve** button (or a manual URL via `POST /api/symbols/banner`) downloads the package on a Dask worker, compiles the `.json.xz` ISF via `dwarf2json`, refreshes the worker caches and then **runs your automatic plugins** on the dump.
+   - **Automatic mode**: with the **`AUTO_RESOLVE_SYMBOLS`** Extra Setting enabled (Admin › Extra settings, off by default; initial value from the `AUTO_RESOLVE_SYMBOLS` env variable), the same build starts by itself right after upload when symbols are missing. Leave it off on air-gapped installations: packages are often hundreds of MB.
+   - **Notifications**: every step is pushed to the users of the dump as a toast: missing or unrecognised banner, debug package found or not (with the reason), download size, extraction, ISF build, success with the number of plugins started, or the error.
 2. **Upload Custom ISF Symbols** (**Upload Symbols** button -> `POST /api/symbols/upload`):
    - Upload one or more pre-built `.json` or `.json.xz` ISF files, or compressed archives (`.zip`, `.7z`, `.tar`, `.gz`, `.rar`) which are automatically unpacked into `VOLATILITY_SYMBOL_PATH/added/` and validated.
 3. **Compile Symbols from Kernel Debug Packages or Windows PE Binaries** (**Packages (.deb/.rpm/.exe)** button -> `POST /api/symbols/upload_packages`):
@@ -239,13 +272,18 @@ From `/list_symbols`, per-dump action buttons, the REST API, or management comma
 To upload a memory dump:
 
 1. Click the **➕** button near **DUMPS**.
-2. Choose your file, set the name, and select the target operating system.
-3. (Optional) Assign a **Folder** and a distinct **color label** to organize and differentiate multiple dumps.
-4. Wait for the upload to complete, then click **Create Index**.
+2. Pick the **Source** — the two are exclusive, only the selected one is submitted:
+   - **Upload file**: drag & drop or choose the image from your computer.
+   - **From server folder**: choose a file already copied into the host folder `./uploads` (mounted at `LOCAL_UPLOAD_PATH=/uploads`; set `LOCAL_UPLOAD_HOST_PATH` to use another folder). Nothing is uploaded from the browser and the file is moved into the dump folder.
+3. Set the name and select the target operating system.
+4. (Optional) Assign a **Folder** and a distinct **color label** to organize and differentiate multiple dumps.
+5. Wait for the upload to complete, then click **Create Index**.
 
 ![home-page](animations/upload.gif)
 
 ### Folder Organization & Autocomplete
+
+The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on.
 
 Orochi allows you to organize multiple memory dumps into collapsible folders in the sidebar:
 
@@ -253,13 +291,64 @@ Orochi allows you to organize multiple memory dumps into collapsible folders in 
 - **On-the-Fly Folder Creation**: Typing a name that does not yet exist shows an interactive **Create folder "<name>"** action in the dropdown. Clicking it immediately registers the folder in the database.
 - **Pre-Creation Safety Net**: Even if you submit the form without clicking the dropdown suggestion, Orochi automatically verifies and creates the new folder before saving the dump.
 
+### Evidence Integrity
+- **Where:** **Verify Integrity** in the dump's menu (the ⋮ button that appears when you hover a dump in the sidebar).
+- **Available when:** the dump is *Completed* or *Missing Symbols*. The kept original is checked too for dumps uploaded with `KEEP_ORIGINAL_UPLOAD` on (Admin › Extra settings, on by default); dumps uploaded before 2.8.2 have no received hash, so only the memory image is re-hashed.
+
+![Verify Integrity in the dump menu](images/117_dump_verify_integrity.png)
+
+When a dump is uploaded, Orochi hashes the file exactly as received (before extraction) and, after extraction, the memory image; an uploaded archive is also kept as received in the dump folder. **Verify Integrity** re-hashes the image and the kept original in the background and notifies you of the outcome; a mismatch is notified to everyone who can see the dump. Every check is recorded (`GET /api/dumps/{index}/integrity`, `POST /api/dumps/{index}/verify`) and exported in the case bundle's custody log.
+
+### Dump Lifecycle & Available Actions
+
+Every step pushes a toast to the users who can see the dump (WebSocket), including why symbols are missing and the progress of an automatic symbol build.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Processing: upload / Create Index
+    Processing --> Unzipping: archive (.zip / .7z)
+    Unzipping --> Processing: extracted, hashed
+    Unzipping --> Error: extraction failed
+    Processing --> MissingSymbols: banner without symbols (Linux/Mac)\nor no kernel profile (Windows)
+    Processing --> Completed: automatic plugins finished
+    Processing --> Error: ingestion failed / killed
+    MissingSymbols --> Processing: ISF built (auto-resolve, Smart Symbol Assistant)\nautomatic plugins start
+    MissingSymbols --> Completed: Reload Symbols / uploaded ISF\n(plugins enabled, run them manually)
+    Error --> Processing: Retry Processing
+    Completed --> Processing: Restart Auto Plugin
+    Processing --> Deleted: Delete
+    Completed --> Deleted: Delete
+    Error --> Deleted: Delete
+    MissingSymbols --> Deleted: Delete
+    Deleted --> Completed: Restore (previous status)
+    Deleted --> [*]: Delete permanently / retention expired
+    MissingSymbols: Missing Symbols
+```
+
+| State                     | Meaning                                                        | Card actions (besides Info, Edit, Delete)                                                                                                                                               |
+| ------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Processing** (`1`)      | Uploaded, banner/symbol check done, automatic plugins running. | Analysis hubs (Narrative, Secrets, Triage, Playbooks, IOC, Process Tree, Network), Hex View, Download. Selectable in the sidebar.                                                       |
+| **Unzipping** (`2`)       | Archive being extracted.                                       | Download hidden (the file is being moved); not selectable.                                                                                                                              |
+| **Completed** (`3`)       | All automatic plugins ended.                                   | Analysis hubs, Hex View, **Restart Auto Plugin** (when you have automatic plugins), **Smart Symbol Assistant** (diagnosis, retry of plugins unsatisfied for missing symbols), Download. |
+| **Error** (`5`)           | Extraction or ingestion failed, or the job was killed.         | **View Error**, **Retry Processing**, Download; not selectable.                                                                                                                         |
+| **Missing Symbols** (`6`) | No symbols for the kernel: all plugins disabled.               | **Smart Symbol Assistant**, **Reload Symbols**, Hex View, Download; not selectable.                                                                                                     |
+| **Deleted** (`4`)         | In the recycle bin: hidden everywhere, files and results kept. | Only in the **Recycle Bin** dialog: **Restore**, **Delete permanently**.                                                                                                                |
+
+#### Recycle Bin
+
+**Delete** on a dump card moves the dump to the recycle bin (trash icon next to *New Folder* in the sidebar). The dump disappears from the sidebar, searches, cases and the API, but its files and results stay on disk for `DUMP_RETENTION_DAYS` days (7 by default, Admin › Extra settings); then it is deleted permanently. From the Recycle Bin dialog you can **Restore** a dump, which comes back with the status it had (or reached, if it was still processing when deleted), or **Delete permanently** at once. Only Analysts and Admins who can see the dump can delete, restore or purge it. A new dump cannot reuse the name of one of your dumps in the recycle bin: restore or purge it first. With `DUMP_RETENTION_DAYS = 0` there is no recycle bin and Delete is immediate and permanent; the API also accepts `DELETE /api/dumps/<index>?permanent=true`.
+
+![Recycle Bin dialog](images/105_recycle_bin.png)
+
+The `banners.Banners` plugin is run during upload only for Linux and Mac dumps: Volatility looks for `Linux version` / `Darwin Kernel Version` strings, so on Windows (whose kernel is identified by its PDB) it only finds Linux kernels of guests or WSL2 in memory.
+
 ### Supported Formats
 
 - Raw (`.raw`, `.mem`) and zipped (`.zip`) dumps
 - Password-protected ZIP archives
 - VMware snapshots (`.vmem` + `.vmss`) in a single ZIP
 
-Large memory dumps can also be placed manually in `/media/uploads` and selected via the **Local folder** dropdown or via the API.
+Large memory dumps are best copied into the host folder `./uploads` and selected with **From server folder** (or `local_folder` in the API). `python manage.py import_local --filepath <file under MEDIA_ROOT>` imports a file already in the media volume.
 
 ![upload-dump-swagger](images/061_upload_local_dump_manage.png)
 
@@ -344,8 +433,25 @@ Orochi provides a modernized DataTables interface wrapped in a clean, elevated c
 - **Global Search**: Instant full-text search across all extracted columns with modern focus-ring inputs and live filtering.
 - **Column Footers**: Dedicated per-column filter inputs (`Filter <column>...`) in the table footer allow surgical filtering by specific attributes (e.g. PID, Process Name, IP Address).
 
+### Run History (previous results)
+- **Where:** the **History** button in the toolbar of a plugin result, next to the CSV / Excel / JSON / XML exports.
+- **Available when:** one or more dumps and a plugin are selected in the workbench. Runs are recorded from version 2.8.2: rows stored before it appear as a single run with reason *before history*.
+
+![History button in the plugin result toolbar](images/119_result_history_button.png)
+
+Every execution of a plugin on a dump is recorded: who started it, when it started and ended, the Volatility and plugin versions, the symbol tables used (with their SHA-256), the parameters, the number of rows and the SHA-256 of those rows. When a plugin runs again (re-run, restart, playbook, retry) the rows it replaces are first archived as a compressed snapshot.
+
+The History dialog lists the runs of the plugin on each selected dump, newest first; the run marked *current* holds the rows shown in the table:
+- **Download** (archived runs only) gets the rows of that run as gzipped JSON lines, one row per line; the `X-Rows-SHA256` response header and the Rows column give the hash to check them against.
+- **Visual Run Diff (`/result_run/diff/<run_a>/<run_b>`)**: compare any two recorded runs of the same plugin side by side using `jsondiffpatch` to highlight added, removed, or modified rows between executions.
+- The **bin** icon deletes the archive of a run you no longer need (not available to ReadOnly users); the run record stays, marked *deleted by*.
+
+API: `GET /api/dumps/{index}/plugin/{name}/runs`, `GET|DELETE .../runs/{n}/snapshot`.
+
+![Run History of a plugin, with archived rows to download](images/115_result_run_history.png)
+
 ### Multi-Format Data Export
-Export filtered forensic evidence directly from the toolbar:
+Export the **whole plugin result** from the toolbar: the server writes every stored row (not only the page shown), restricted to the table's current search text. The file is named after the dump and plugin (`<dump>_<plugin>.<ext>`). Cells that a spreadsheet would run as a formula (`=`, `+`, `-`, `@` at the start, from attacker-controlled memory) are prefixed with `'` in CSV.
 - **CSV**: Download clean comma-separated values for custom scripting.
 - **Excel**: Export formatted spreadsheets for stakeholder reporting.
 - **JSON**: Export complete JSON structures for ingestion into external threat intelligence tools.
@@ -371,9 +477,25 @@ The global search input is prominently located in the top navigation bar and acc
 Key capabilities:
 - **Simultaneous Multi-Dump Querying**: Search across all memory dumps you have access to with a single query, matching process names, command lines, IP addresses, hashes, or arbitrary memory strings.
 - **Ranked Match Results**: Results are returned grouped by dump and plugin, highlighted by relevance ranking.
-- **Direct Investigation Linkage**: Each search result row includes an **Add to Case** button, allowing investigators to instantly attach relevant forensic hits as evidence directly into an active investigation case.
+- **Result tabs**: **All Data**, **Cases**, **Dumps** and **Plugin Results**, each with its match count; **Inspect** opens the hit in its dump and plugin.
+- **Direct Investigation Linkage**: tick the result checkboxes (or **Select All Results**) and use **Add to Case** in the selection bar to attach them as evidence to an existing case or a new one.
+- **Quick Search & `>` Command Palette (`Ctrl+K` / `Cmd+K` / `/`)**: press `Ctrl+K` (macOS `Cmd+K`) or `/` from anywhere to open the search modal. Type `>` followed by a keyword to switch to **Command Palette** mode for instant navigation (*Go to Workbench*, *Go to Cases*, *Go to Playbooks*, *Go to Bookmarks*, *Go to CTF Challenges*, *Go to Operations Dashboard* / *Audit Trail Explorer* for staff, *Toggle Dark Mode*, *Toggle Sidebar*).
+- **DataTables Keyboard Shortcuts**: when viewing a plugin results table (outside text inputs), use `j` / `k` to step down/up through visible rows, `d` to open the **Process 360° Dossier** for the focused row, `a` to open **Row Annotations**, and `p` to **Add to Case / Promote**.
 
 ![global-search](images/071_global_search.png)
+
+---
+
+## Watchlists
+
+**Watchlists** (`/watchlists`, in the top bar) run a saved check on the rows of every plugin that completes on a dump you can see, and notify you of new matches:
+
+- **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). A single word with no operators also matches as a substring, like the global search: `powershell` finds `powershell.exe`. In the global search, **Save as watchlist** creates one from the current query.
+- **YARA**: inline rules, one of your (or the public) custom rules, else your default ruleset; the rules are compiled when you save.
+
+Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.
+
+![Watchlists management table, hits panel, and creation form](images/126_watchlists.png)
 
 ---
 
@@ -388,7 +510,7 @@ Colors help identify results per dump, and a JSON diff highlights differences.
 ### 2. Temporal Diff — Same Host T1 vs T2
 For timeline and delta analysis of the same machine captured at two points in time (or any two selected captures):
 
-- **Chronological Baseline Ordering**: Orochi automatically orders dumps into **T1** (earlier baseline capture) and **T2** (later capture), displaying the elapsed delta time (e.g. `Δ Time: +2h 15m`). You can also click **Swap T1 / T2** to invert the reference perspective.
+- **Baseline Ordering**: Orochi orders the dumps by **upload date** into **T1** (uploaded first) and **T2**, and shows the time between the uploads (e.g. `Δ upload: 2h 15m`); the acquisition time is not stored, so upload them in capture order or click **Swap T1 / T2** to invert the perspective.
 - **Processes Delta**:
   - **`+ NEW in T2`**: Processes spawned after baseline capture T1 (highlighted in emerald green).
   - **`- Terminated`**: Processes that were running in T1 but terminated before T2 (highlighted in rose).
@@ -402,6 +524,13 @@ For timeline and delta analysis of the same machine captured at two points in ti
 - **All Plugins Diff (Compare-2-Results Integration)**:
   - Lists all common plugins executed across both captures, indicating whether deltas were detected, with direct access to full side-by-side JSON diffs.
 
+### 3. Host page & automatic diffs
+Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Analysts who can see every dump of the host (and Admins) can set the host **criticality** and **tags** there; with only some of its dumps visible the page is read-only.
+
+When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
+
+![Host detail page with risk trend chart, automatic consecutive dump diffs, and visible dumps table](images/127_host_detail_diffs.png)
+
 You can launch Temporal Diff directly by clicking the **Temporal Diff** button in the analysis toolbar whenever two dumps are active, or via the notification banner when checking two dumps in the workbench.
 
 ![temporal-diff](images/072_temporal_diff.png)
@@ -413,7 +542,7 @@ You can launch Temporal Diff directly by clicking the **Temporal Diff** button i
 In complex investigations, multiple analysts often inspect the same forensic output concurrently. Orochi features **Row-Level Annotations & Collaborative Triage Notes**, allowing investigators to record findings, false positive classifications, and forensic hypotheses directly on individual plugin result rows.
 
 ### Key Capabilities
-- **Multi-User Threaded Notes**: Click on any row within a plugin result table to view its historical investigation thread and post timestamped comments attributed to your analyst profile.
+- **Multi-User Threaded Notes**: Click on any row within a plugin result table to view its historical investigation thread and post timestamped comments attributed to your analyst profile. Through the API a comment can answer another one (`parent_id` in `POST /api/dumps/values/{id}/annotations`); the list returns each annotation with its nested `replies`.
 - **Triage Status Badges**: Assign standardized triage classifications to individual rows:
   - `Under Review` (Cyan): Initial triage stage under active analysis.
   - `Suspicious` (Amber): Anomalous indicator requiring cross-dump verification.
@@ -423,6 +552,10 @@ In complex investigations, multiple analysts often inspect the same forensic out
 - **Direct Case Finding Escalation**: Any annotated row can be promoted into an active investigation case as a formal **Finding** with a single click.
 
 ![row-annotations](images/076_row_annotations.png)
+
+**Threads**: each annotation has a **Reply** link; replies are listed under it (they do not change the row's triage status) and can be deleted by their author or an administrator.
+
+![Annotation thread with replies](images/109_annotation_thread.png)
 
 ---
 
@@ -446,18 +579,19 @@ To accelerate triage without requiring analysts to manually review thousands of 
 
 ### Behavioral Detection Capabilities
 - **Process Tree Anomalies**: Flags suspicious process parentage, such as critical system processes (`svchost.exe`, `lsass.exe`, `csrss.exe`) spawned outside session 0 service hierarchies or launched from interactive shells (`cmd.exe`, `powershell.exe`).
-- **Direct Kernel Object Manipulation (DKOM)**: Detects hidden rootkit processes unlinked from the active process doubly-linked list by computing cross-plugin discrepancies between physical memory tag scans (`psscan`) and scheduler tables (`pslist`).
-- **Memory Code Injection (Malfind)**: Surfaces unbacked executable memory regions (`PAGE_EXECUTE_READWRITE`) containing embedded PE headers (`MZ`) or shellcode preambles.
+- **Direct Kernel Object Manipulation (DKOM)**: Flags live processes found by the pool scan (`psscan`) but missing from the active process list (`pslist`). Exited processes and processes created before the current boot (leftovers of a previous session still in RAM) are not reported.
+- **Memory Code Injection (Malfind)**: Rates each `malfind` region by its evidence: Critical when it starts with a PE (`MZ`) or ELF header, High for writable and executable (RWX) memory, Medium for other executable regions (often heaps or shared sections).
 - **Living-off-the-Land & Command Line LOLBins**: Flags encoded or hidden PowerShell execution switches (`-enc`, `-w hidden`, base64 command lines) and unauthorized privilege escalations (`SeDebugPrivilege`).
 
 ### Triage Health & Cumulative Risk Scoring
-- **Dynamic Risk Gauge (0 - 100)**: Aggregates detection severities into an overarching dump health score:
+- **Dynamic Risk Gauge (0 - 100)**: Sum of the finding scores, capped by the worst finding so the level never exceeds the strongest evidence:
   - `Clean` (0): No behavioral anomalies detected.
   - `Low` (1 - 24): Minor heuristic notices.
   - `Medium` (25 - 49): Suspicious artifacts observed.
   - `High` (50 - 74): Probable malicious execution or tampering.
-  - `Critical` (75 - 100): Confirmed code injection, DKOM rootkit, or active intrusion.
+  - `Critical` (75 - 100): At least one Critical finding (e.g. injected PE image, unlinked process).
 - **MITRE ATT&CK Correlation**: Automatically aggregates and displays all detected ATT&CK techniques (e.g. `T1036.005`, `T1055`, `T1059.001`, `T1014`, `T1071`).
+- **Triage Dispositions & Suppression Rules**: Analysts (non-ReadOnly) can mark any finding as **False Positive (`FP`)**, **Accepted**, **Escalated**, or **Re-open** directly from the Triage Dashboard (or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`). Clicking **Suppress** creates a scoped suppression rule (`Global`, `Host`, or `Case`, manageable in *Admin › Triage Suppression Rules* with optional expiration) that automatically suppresses matching findings on future runs and recalculates `risk_score` excluding suppressed findings. Triage re-evaluation runs asynchronously in the background with an in-progress banner.
 
 ![triage-risk-dashboard](images/078_triage_risk_dashboard.png)
 
@@ -518,9 +652,13 @@ Orochi includes a dedicated **Network Connection Graph & Geo-Map Visualizer** (`
 - **Force-Directed Topology Graph**: Visualizes local processes linked to listening ports and external IP endpoints, highlighting suspicious or external C2 connections.
 - **Interactive GeoIP World Map**: Plots foreign IP endpoints on a dark-tile world map using local **MaxMind GeoLite2** databases (ASN, organization, city, country, coordinates).
 - **Socket Table & Inspector Drawer**: Filter connections by protocol, state, PID, or remote IP, inspect full process context in the side drawer, and export filtered sockets to **CSV**.
+- **DNS records**: below the socket table, the names and addresses reported by DNS-capable plugins; empty when the plugins that ran report none.
+- **GeoIP status**: without the GeoLite2 databases in `/maxmind` the map says so instead of showing no location (see [MaxMind GeoIP & ASN Resolution](#maxmind-geoip--asn-resolution)).
 - **REST API**: Programmatically accessible via `GET /api/dumps/{index}/network`.
 
 ![network-hub](images/090_network_hub.png)
+
+![Socket table with the DNS records section](images/112_network_dns_table.png)
 
 ---
 
@@ -529,7 +667,8 @@ Orochi includes a dedicated **Network Connection Graph & Geo-Map Visualizer** (`
 **Auto-Triage Playbooks** (`/playbooks` and `/dump/<index>/playbooks`) let analysts launch curated, OS-specific chains of Volatility 3 plugins with a single click and automatically trigger behavioral triage scoring once the plugins finish.
 
 ### Built-In Playbooks
-Orochi ships with 6 predefined incident response recipes:
+Orochi ships with 7 predefined incident response recipes:
+- **`win_injection_followup`** (Windows, workflow): Injected Code Follow-up — runs `PsList` and `Malfind`; when Malfind finds injected regions it runs `DumpFiles` on the injected PIDs, re-evaluates triage and notifies you, otherwise it tells you the dump looks clean (see [Workflow Playbooks](#workflow-playbooks))
 - **`win_malware_quick`** (Windows): Quick Malware Triage (`PsList`, `NetScan`, `Malfind`)
 - **`win_ransomware_hunt`** (Windows): Ransomware Hunt (`PsList`, `Handles`, `FileScan`, `MutantScan`)
 - **`win_stealth_rootkit`** (Windows): Stealth Rootkit Hunt (`PsScan`, `LdrModules`, `SSDT`, `DriverScan`)
@@ -538,12 +677,42 @@ Orochi ships with 6 predefined incident response recipes:
 - **`mac_quick_triage`** (Mac): macOS Quick Triage (`PsList`, `Netstat`, `Malfind`)
 
 ### Custom Playbooks
-Non-ReadOnly users can create, edit, and delete their own custom playbooks from the **Playbooks** navigation page (`/playbooks`):
+Non-ReadOnly users can create, edit, and delete their own custom playbooks from the **Playbooks** navigation page (`/playbooks`) — **ReadOnly** users see `/playbooks` in Read-Only Mode without the Create/Edit modal, delete buttons, or auto-run toggles:
 1. Click **New Custom Playbook**, set a name, target OS, icon/color, tags, and select one or more Volatility plugins.
 2. Filter playbooks by OS using the filter pills (`All`, `Windows`, `Linux`, `Mac`).
-3. From any dump's action menu, open **Playbooks** (`/dump/<index>/playbooks`) and click **Launch** to queue the chained plugins on Dask workers (or trigger via `POST /api/playbooks/{playbook_id}/launch/{index}`).
+3. From any dump's action menu, open **Playbooks** (`/dump/<index>/playbooks`) and click **Launch** to queue the chained plugins on Dask workers (or trigger via `POST /api/playbooks/{playbook_id}/launch/{index}`). Plugins that already completed on the dump are kept, not re-run: tick **Re-run completed**, next to **Launch Playbook** on each playbook card (API `?force=true`), to run them again; their previous rows go to the run History. The card shows which chained plugins are already done (green tick) before you launch.
+
+   ![Re-run completed next to Launch Playbook](images/118_playbook_rerun_completed.png)
+4. Custom playbooks carry a version (`v2`, `v3`, ...) that increases at every edit.
+
+### Workflow Playbooks
+A playbook can also be a **workflow**: a graph of blocks that runs on the dump while its plugins finish, so a later step can depend on what an earlier plugin found. Open the editor with **New Workflow** on `/playbooks`, or with the **Workflow** / **Graph** button of a playbook card (a plain playbook opens as *Start → Run plugins*, ready to be extended).
+
+| Block | What it does |
+| --- | --- |
+| **Start** | Where the workflow begins when the playbook is launched (or auto-run on upload) |
+| **Run plugins** | Queues the selected plugins; the next blocks run when all of them have finished. *Parameter from filtered values* passes the values kept by an earlier **Filter rows** block as a plugin parameter (e.g. `pid`) |
+| **Has result** | *yes* when the plugin stored at least N rows, otherwise *no* |
+| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks |
+| **If** | Compares the dump's risk score, its High/Critical triage findings, its malicious IOCs or its OS with a value |
+| **Run triage** · **Enrich IOCs** · **Notify** | Re-evaluate triage, enrich the dump's indicators, send you a notification (toast, plus e-mail / webhook / Slack per your preferences) |
+
+Drag blocks from the left (or click them), connect an output to the input of the next block — conditions have a green **yes** and a red **no** output — and configure the selected block on the right. **Validate** checks the graph (one Start, installed plugins, no loops); **Save** stores it. Built-in workflows open read-only: **Duplicate to edit** saves a copy as your own playbook.
+
+Each block runs at most once per launch. A condition on a plugin that is still running waits for it; a completed plugin is not re-run unless *Re-run completed plugins* is ticked or the block passes parameters. The dump's **Playbooks** page shows the latest workflow run and what every block decided.
+
+![Workflow Playbooks editor with blocks palette, Drawflow canvas, and node inspector](images/125_workflow_playbook_editor.png)
+
+### Auto-Run on Upload
+The **Auto-run: ON/OFF** toggle on each playbook card (built-in or custom) is personal, like the automatic flag of plugins: when it is on, every dump *you* upload with the playbook's operating system queues the playbook as soon as the automatic plugins are dispatched (or after its missing symbols have been built automatically). `GET /api/playbooks/{playbook_id}/status/{index}` reports the state and row count of each plugin of the playbook on a dump.
 
 ![Auto-Triage Playbooks](images/096_auto_triage_playbooks.png)
+
+![Playbooks page with the Auto-run toggle](images/110_playbooks_auto_run.png)
+
+On a dump's **Playbooks** page each chained plugin shows its state on that dump (done, running, failed, not run) and the rows it stored, with a *done/total* counter per playbook:
+
+![Per-dump playbook status](images/111_dump_playbook_status.png)
 
 ---
 
@@ -565,6 +734,10 @@ Extracted indicators can be enriched in 1-click using configured threat intellig
 - **AlienVault OTX**: Cross-references indicators against open threat exchange pulses, extracting adversary tags, targeted sectors, and malware family attributions.
 - **GreyNoise**: Evaluates internet noise and scanner activity, distinguishing opportunistic mass scans and benign cloud infrastructure (`riot: true`) from targeted malicious attacks (`malicious`).
 - **Composite Threat Scoring**: Automatically calculates a composite risk score (0-100) and marks high-confidence malicious indicators (`threat_score >= 50`).
+- **Honest results**: an indicator a provider does not know is shown as *not seen* with a link to the provider's page (VirusTotal `404`, GreyNoise `404` "IP not observed scanning the internet"; AbuseIPDB and OTX always answer, with score 0 or no pulses). A failed lookup (wrong key, quota, network error) is shown as *error* with the reason in the tooltip, and a rate limit (`429`, e.g. the 4 requests/minute of the VirusTotal free tier) is retried after the `Retry-After` delay. *Enrich all* runs asynchronously in the background (with an in-progress banner) and reports how many indicators were checked, how many had provider data, how many were unknown and how many failed. AbuseIPDB also flags Tor exit nodes.
+- **Global Indicator Archive & Cross-Dump Correlation**: every extracted `DumpIOC` links to a shared global `Indicator` record that caches Threat Intelligence enrichment across dumps for `IOC_ENRICHMENT_TTL_HOURS` (default `24` hours, configurable in *Admin › Extra settings*) to conserve external API quotas. The IOC Hub displays `can_see`-scoped **cross-dump** and **cross-case sighting badges** whenever an indicator has been observed in other dumps or cases you have permission to view.
+
+![Enrichment from AbuseIPDB, VirusTotal, OTX and GreyNoise on two IPs: a Tor exit node and an IP GreyNoise has not seen](images/121_ioc_enrichment_badges.png)
 
 ### Interactive Hub Features & Actions
 - **KPI Summary Ribbon**: Displays total indicators, malicious count, average threat score, and break-downs by indicator type (IPs, Hashes, Domains, URLs, YARA rules).
@@ -598,7 +771,8 @@ Traditional tabular outputs from Volatility's `timeliner.Timeliner` plugin can b
   - `A` (Sky Blue): File / Record Accessed
   - `C` (Purple): MFT / Metadata Changed
   - `B` (Emerald): File / Record Created / Born
-- **Behavioral Anomaly & Threat Overlay**: Live cross-referencing against automated detection findings (`TriageFinding`) and extracted credentials (`DumpSecret`). Matching events display high-visibility **Threat Alert** ribbons with one-click pivots, and corresponding histogram bars show pulsing threat beacon indicators.
+- **Findings Overlay**: Events that explicitly name the PID of a process with triage findings (`TriageFinding`) or extracted secrets (`DumpSecret`), e.g. `Pid 620` or `Process: 620 winlogon.exe`, are marked with the finding and counted in **Linked to findings**; histogram bars containing them are highlighted.
+- **Invalid timestamps**: Pre-1970 dates (null or corrupt FILETIMEs such as 1601) are listed after the dated events, left out of the time span and histogram, and counted under **Total Events**.
 - **Incident-Adaptive Plotly Scatter & Swimlanes**: Dynamic zoom range buttons (`10s`, `30s`, `1m`, `2m`, `All` for short bursts ≤ 300s, up to days/weeks for long timelines) with Timesketch categorical color coding and outlier-preserving decimation prioritizing rare process, network, and registry anomalies.
 - **Bi-Directional Cross-Filtering**: Brushing, zooming, or lassoing on the Plotly scatter plot dynamically filters the timeline event stream below; clicking individual points scrolls directly to the corresponding forensic event card.
 - **Client-Side Forensic Export**: Instant, zero-server-load pure-JS export of current filtered events to **Filtered CSV**, **SleuthKit Bodyfile v3** (`MD5|name|inode|mode|UID|GID|size|atime|mtime|ctime|crtime`), and **Timesketch JSONL**.
@@ -622,18 +796,21 @@ Interpreting thousands of structured plugin rows across an unfamiliar memory dum
 ![ai-triage-narrative](images/082_ai_triage_narrative.png)
 
 ### Strict Forensic Principles & Safeguards
-1. **100% On-Premise Inference (Zero Cloud Leakage)**:
-   - All language model inference runs strictly against the local, air-gapped **Ollama** container (`http://ollama:11434`, default model `llama3.2:1b` or user-configured models).
-   - Sensitive memory dump data, process names, command lines, credentials, and network IPs **never leave your private infrastructure**.
+1. **Inference on your Ollama service**:
+   - The narrative is generated by the Ollama endpoint configured in **Admin › Services** (default: the bundled `http://ollama:11434` container, model `llama3.2:1b` or a model you pulled). The panel shows the host in use.
+   - With the bundled container, dump data never leaves your infrastructure. If you point the service to a remote Ollama host, the evidence context (process names, command lines, masked secrets, IPs) is sent to that host.
 2. **Immutable Chain of Custody & Evidence Hash**:
    - The exact evidence context sent to the local model is hashed using **SHA-256** and permanently recorded in the database alongside the model version, author, and timestamp.
    - Any analyst or auditor can verify that the narrative was generated strictly from the recorded forensic evidence snapshot.
 3. **Deterministic Algorithmic Anti-Hallucination Layer**:
    - LLMs can occasionally hallucinate plausible-looking numbers, process IDs, or virtual memory addresses.
-   - Orochi implements a deterministic post-processing verification engine that scans the model output for all asserted PIDs and hex offsets against genuine plugin records.
-   - Any fabrication is immediately quarantined and visually branded with high-visibility warning badges:  
-     `⚠️ Unverified PID: 666` or `⚠️ Unverified Offset: 0x7ffd9b8`.
-4. **Mandatory Forensic Row Citations**:
+   - Orochi checks every PID, hex offset, IPv4 address and MD5/SHA-256 hash quoted in the model output against the evidence sent to the model.
+   - Values not found in the evidence are flagged with warning badges, e.g. `⚠️ Unverified PID: 666`, `⚠️ Unverified Offset: 0x7ffd9b8`, `⚠️ Unverified IP: 203.0.113.9`.
+   - Offsets quoted on a line that names one PID must belong to that process: an offset of `winlogon.exe` attributed to `services.exe (PID 672)` is reported as misattributed. Offsets without an owning process (e.g. found by the raw file scan) cannot be checked this way.
+   - Other claims, timelines and conclusions are not verified: review the narrative before acting on it.
+4. **No raw identifiers outside citations**:
+   - The narrative you read never states a PID, memory offset or hash outside a citation: they are replaced with *omitted — see citation* and the cited record carries the value. The model's raw answer is kept with the narrative for audit, and the checks above run on it.
+5. **Mandatory Forensic Row Citations**:
    - Every factual assertion, anomaly, and suspicious finding cites the exact originating plugin row or triage record (e.g. `[TriageFinding:2]`, `[DumpSecret:1]`, `[Value:142]`).
    - Citations are rendered as interactive, clickable blue badges. Clicking any badge highlights its exact provenance in the **Cited Evidence Rows** inspector drawer on the right.
 
@@ -683,7 +860,7 @@ Bookmarks let you quickly return to specific filtered results.
 
 ![bookmarks](animations/bookmarks.gif)
 
-Starred bookmarks appear in the quick-access menu. Non-starred ones are accessible under **Bookmarks** in the admin panel.
+Starred bookmarks appear in the quick-access **Bookmarks** dropdown in the top bar. All bookmarks (starred and unstarred) are accessible under **Bookmarks › Manage Bookmarks** (`/users/<username>/bookmarks/`) as well as in the Django Admin under **Bookmarks**.
 
 > 💡 **Tip:** Bookmarks can reference queries across multiple dumps.
 
@@ -693,13 +870,16 @@ Starred bookmarks appear in the quick-access menu. Non-starred ones are accessib
 
 Orochi supports programmatic authentication via **Personal API Tokens** (`Authorization: Bearer oro_...`) for headless scripts, CI/CD pipelines, and DFIR orchestration platforms:
 
-1. Navigate to your user settings or use the REST API (`POST /api/auth/tokens/`).
-2. Provide a descriptive label (e.g. `DFIR-Orchestrator`).
-3. Copy the generated token immediately—due to zero-trust storage, the plaintext token is displayed only once.
-4. Authenticate HTTP requests:
+1. Open **User Dropdown › API Tokens** (or **Account Settings › API Tokens** at `/users/tokens/`, or press `Ctrl+K` and type `>token`) — or call `POST /api/auth/tokens/`.
+2. Provide a descriptive label (e.g. `DFIR-Orchestrator`), choose optional **Scopes** (`read`, `write`, and `admin` for staff users; leave unchecked for full access), and pick an **Expiration** (`7`, `30`, `90`, `365` days, or `Never expires`).
+3. Copy the generated token immediately from the emerald confirmation banner—due to zero-trust SHA-256 storage, the plaintext token is displayed only once.
+4. Revoke any token at any time from the **Active & Existing Tokens** table.
+5. Authenticate HTTP requests:
    ```bash
    curl -k -H "Authorization: Bearer oro_your_secret_token_here" https://localhost/api/cases/
    ```
+
+![Personal API Tokens](images/124_user_api_tokens.png)
 
 ---
 
@@ -709,7 +889,7 @@ Orochi supports programmatic authentication via **Personal API Tokens** (`Author
 
 Orochi transforms memory forensics from isolated analysis into a structured incident response workflow through its built-in **Cases** management system.
 
-Located in the left sidebar under the **Cases** header, this suite enables DFIR analysts to group evidence, document attacker activity, map findings to MITRE ATT&CK techniques, and export executive-ready incident reports.
+Located in the **Cases** tab of the left sidebar (also opened by **Cases** in the top bar), this suite enables DFIR analysts to group evidence, document attacker activity, map findings to MITRE ATT&CK techniques, and export executive-ready incident reports.
 
 ### Creating and Managing Cases
 - **Case Workspaces**: Create an investigation case by clicking the **➕** button next to **Cases**. Assign a name, folder, description, and status (**Open**, **In Progress**, **Closed**).
@@ -797,7 +977,7 @@ Orochi integrates natively with **MISP** (Malware Information Sharing Platform) 
 2. **Indicators of Compromise (IOCs)**:
    - Inside the **IOC Extraction Hub** (`/dump/<index>/iocs`), select one or more extracted indicators (or use the *Export Malicious to MISP* shortcut).
    - Orochi creates a tagged MISP event (`orochi`, `memory-forensics`, `threat-intel`) and attaches indicators as MISP attributes (`ip-dst`, `sha256`, `md5`, `domain`, `url`, `yara`) with automatic IDS detection flags.
-3. **Robust Multi-Storage Resolution (Version 2.6.0)**:
+3. **Robust Multi-Storage Resolution**:
    - Resolves dumped files across arbitrary storage directory depths and volume mounts.
    - Pre-validates physical file existence on disk before event submission, displaying clear, actionable alerts if files were removed.
    - Built-in connection testing utility under **Admin -> Services** (`/service/test-connection`) verifies MISP auth keys and reports instance versions.
@@ -816,17 +996,17 @@ Exported files, indicators, and AV signatures appear as correlated MISP objects 
 
 ## Deleting Dumps
 
-Deleting a dump removes it and all associated plugin results permanently.
+Deleting a dump moves it to the **Recycle Bin** (hidden from the sidebar, search, cases, and API while keeping its files and results on disk for `DUMP_RETENTION_DAYS` days, `7` by default), where Analysts and Admins can **Restore** it or **Delete permanently**.
 
 ![dump-delete](animations/delete.gif)
 
-> ⚠️ **Warning:** This action cannot be undone.
+> ⚠️ **Warning:** Clicking **Delete permanently** in the Recycle Bin (or deleting a dump when `DUMP_RETENTION_DAYS = 0`, or via `DELETE /api/dumps/<index>?permanent=true`) removes the dump, its files, and all associated plugin results immediately and cannot be undone.
 
 ---
 
 ## YARA
 
-Orochi provides a dedicated interface for managing YARA rules used by Volatility plugins.
+Orochi provides a dedicated interface for managing YARA rules used by Volatility plugins (`/users/<username>/rules/`). This management interface and its rule/ruleset mutation APIs require a **Non-ReadOnly** role (`ReadOnly` users receive HTTP `403 Forbidden`).
 
 ![yara-user](images/065_yara_user.png)
 
@@ -878,7 +1058,7 @@ You can:
 - Search for ASCII or hexadecimal values.
 - View both hex and ASCII representations.
 
-> ⚡ **Performance Tip:** Large dumps may take several seconds to load depending on size and system resources.
+> ⚡ **Performance Tip:** Large dumps may take several seconds to load depending on size and system resources. If the underlying dump file is missing or unavailable on storage, the HEX Viewer displays an inline error banner (`Dump file unavailable`) and `get_hex` / `search_hex` return HTTP `404` JSON instead of a server error.
 
 ![HEX Viewer Memory Offset Deep-Link](images/083_hex_memory_deeplink.png)
 
@@ -897,7 +1077,7 @@ You can:
 
 ## Version Information
 
-- **Application:** Orochi v2.8.1
+- **Application:** Orochi (see the [CHANGELOG](../CHANGELOG.md) for the current release)
 - **Frameworks:** Django, Dask, Volatility 3
 - **License:** MIT
 - **Repository:** [https://github.com/LDO-CERT/orochi](https://github.com/LDO-CERT/orochi)

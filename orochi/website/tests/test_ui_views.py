@@ -394,6 +394,7 @@ def test_case_lifecycle(client, admin):
         HTTP_HX_REQUEST="true",
     )
     assert resp_del.status_code == 200
+    assert resp_del.headers.get("HX-Redirect") == reverse("website:index")
     assert "Case has been deleted" in resp_del.headers.get("HX-Trigger", "")
     assert not Case.objects.filter(pk=case.pk).exists()
 
@@ -696,12 +697,14 @@ def test_dump_creation_mutual_exclusivity(client, admin):
     assert "#field_container_local_folder" in html
     assert "deleteUploadedFile();" in html
 
-    # Check index.html mutual exclusivity integration
+    # Check index.html mutual exclusivity integration (external JS for CSP)
     resp_index = client.get(reverse("website:index"))
     assert resp_index.status_code == 200
     index_content = resp_index.content.decode("utf-8")
-    assert "MUTUAL EXCLUSIVITY BETWEEN LOCAL FOLDER & UPLOAD" in index_content
-    assert "deleteUploadedFile" in index_content
+    assert "js/orochi_workbench.js" in index_content
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "MUTUAL EXCLUSIVITY BETWEEN LOCAL FOLDER & UPLOAD" in workbench_js
+    assert "deleteUploadedFile" in workbench_js
 
 
 def test_symbols_views(client, admin):
@@ -742,8 +745,10 @@ def test_case_detail_htmx_swap_and_indices_markup(client, admin, dump):
     assert f'data-case-id="{case.pk}"' in content_cases
     assert 'id="empty_stage"' in content_cases
     assert 'id="tmpl_empty_stage"' in content_cases
-    assert "deselectCase" in content_cases
-    assert "renderEmptyStage" in content_cases
+    assert "js/orochi_workbench.js" in content_cases
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "deselectCase" in workbench_js
+    assert "renderEmptyStage" in workbench_js
     assert "Select index(es) and plugin!" not in content_cases
 
     # 2. Case detail via HTMX should render root id="case_detail_view", close button, and evidence delete action
@@ -793,15 +798,17 @@ def test_analysis_and_note_table_styles(client, admin, dump, plugin):
     assert "text-amber-500" in content_analysis  # Bookmark icon color
     assert "text-blue-500" in content_analysis  # Compare icon color
 
-    # 2. Test index view contains modernized datatables export buttons and pagination icons
+    # 2. Test index view loads external workbench JS with modernized datatables export buttons and pagination icons
     resp_index = client.get(reverse("website:index"))
     assert resp_index.status_code == 200
     content_index = resp_index.content.decode()
-    assert "dt-btn-export" in content_index
-    assert "fa-file-csv" in content_index
-    assert "fa-file-excel" in content_index
-    assert "No data available in table" in content_index
-    assert "fa-database" in content_index
+    assert "js/orochi_workbench.js" in content_index
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "dt-btn-export" in workbench_js
+    assert "fa-file-csv" in workbench_js
+    assert "fa-file-excel" in workbench_js
+    assert "No data available in table" in workbench_js
+    assert "fa-database" in workbench_js
 
 
 def test_toast_swal_styles_and_container_transparency(client, admin):
@@ -811,9 +818,13 @@ def test_toast_swal_styles_and_container_transparency(client, admin):
     content = resp.content.decode()
 
     # Verify cache buster version
-    assert "style.css?v=20261119_2" in content
-    # Verify backdrop: false in toast helper
-    assert "backdrop: false" in content
+    assert "style.css?v=20261130_1" in content
+    # Toasts never draw a backdrop: passing ``backdrop`` with ``toast: true`` only makes SweetAlert2 warn
+    base_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_base.js").read_text(encoding="utf-8")
+    assert "js/orochi_base.js" in content
+    toast_helper = base_js[base_js.index("function toast(options)") :][:1500]
+    assert "toast: true" in toast_helper
+    assert "backdrop" not in toast_helper
 
     # Verify style.css rules for toast transparent backdrop
     css_path = Path("orochi/static/css/style.css")
@@ -1027,14 +1038,18 @@ def test_htmx_process_defensive_wrapper_and_datatable_guards(client, admin):
     assert resp.status_code == 200
     content = resp.content.decode()
 
-    # 1. Base template must include the safe htmx.process wrapper
-    assert "_origHtmxProcess" in content
-    assert "htmx.process = function(elt)" in content
-    assert "elt instanceof Element || elt instanceof Document || elt instanceof DocumentFragment" in content
+    # 1. Base template must load the safe htmx.process wrapper (static file: no inline JS under CSP)
+    assert "js/orochi_htmx_patch.js" in content
+    patch_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_htmx_patch.js").read_text(encoding="utf-8")
+    assert "_origHtmxProcess" in patch_js
+    assert "htmx.process = function (elt)" in patch_js
+    assert "elt instanceof Element || elt instanceof Document || elt instanceof DocumentFragment" in patch_js
 
-    # 2. Index template must guard tbody in drawCallback and index-list in refresh_sidebar
-    assert "settings.nTBody" in content
-    assert "indexListEl && typeof htmx !== 'undefined'" in content
+    # 2. Workbench JS must guard tbody in drawCallback and index-list in refresh_sidebar
+    assert "js/orochi_workbench.js" in content
+    workbench_js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_workbench.js").read_text(encoding="utf-8")
+    assert "settings.nTBody" in workbench_js
+    assert 'indexListEl && typeof htmx !== "undefined"' in workbench_js
 
     # 3. Static htmx.min.js must contain null-safety checks in internal data, process, and hx-on handlers
     static_root = Path(settings.APPS_DIR) / "static"

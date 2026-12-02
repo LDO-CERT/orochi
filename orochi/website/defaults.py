@@ -2,6 +2,8 @@ from django.db import models
 
 
 class OSEnum(models.TextChoices):
+    """Operating systems of dumps and plugins."""
+
     LINUX = "Linux"
     WINDOWS = "Windows"
     MAC = "Mac"
@@ -50,6 +52,7 @@ SERVICE_GREYNOISE = 9
 SERVICE_SIEM = 10
 SERVICE_THEHIVE = 11
 SERVICE_CAPE = 12
+SERVICE_CORTEX = 13
 
 SERVICES = (
     (SERVICE_VIRUSTOTAL, "VirusTotal"),
@@ -62,9 +65,13 @@ SERVICES = (
     (SERVICE_OTX, "AlienVault OTX"),
     (SERVICE_GREYNOISE, "GreyNoise"),
     (SERVICE_SIEM, "SIEM (Splunk HEC / Elastic / Sentinel)"),
-    (SERVICE_THEHIVE, "TheHive / Cortex"),
+    (SERVICE_THEHIVE, "TheHive"),
     (SERVICE_CAPE, "CAPE / Cuckoo Sandbox"),
+    (SERVICE_CORTEX, "Cortex"),
 )
+
+# Timeline events recorded automatically for analyst activity (custody); manual entries are everything else
+ACTIVITY_EVENT_TYPES = frozenset({"Evidence Added", "Finding Created", "Case Created", "Note Added", "Bundle Imported"})
 
 DUMP_STATUS_CREATED = 1
 DUMP_STATUS_UNZIPPING = 2
@@ -73,16 +80,19 @@ DUMP_STATUS_DELETED = 4
 DUMP_STATUS_ERROR = 5
 DUMP_STATUS_MISSING_SYMBOLS = 6
 STATUS = (
-    (DUMP_STATUS_CREATED, "Created"),
+    # Set at upload and while the automatic plugins run; finalize_dump moves it to Completed
+    (DUMP_STATUS_CREATED, "Processing"),
     (DUMP_STATUS_UNZIPPING, "Unzipping"),
     (DUMP_STATUS_COMPLETED, "Completed"),
-    (DUMP_STATUS_DELETED, "Deleted"),
+    (DUMP_STATUS_DELETED, "Deleted"),  # in the recycle bin, see orochi.website.recycle_bin
     (DUMP_STATUS_ERROR, "Error"),
     (DUMP_STATUS_MISSING_SYMBOLS, "Missing Symbols"),
 )
 
 
 class SymbolStatus(models.TextChoices):
+    """Symbol diagnosis of a dump (ok, missing, wrong kernel, unsupported, stale)."""
+
     OK = "ok", "OK"
     MISSING = "missing", "Missing"
     WRONG_KERNEL = "wrong_kernel", "Wrong Kernel"
@@ -193,6 +203,8 @@ COLOR_PALETTE = [
 
 
 class IconEnum(models.TextChoices):
+    """Keyrune icon classes available for dump folders and indexes."""
+
     SS_LEA = "ss-lea", "Alpha"
     SS_LEB = "ss-leb", "Beta"
     SS_2ED = "ss-2ed", "Unlimited"

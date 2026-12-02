@@ -3,7 +3,7 @@ import re
 import time
 
 from django.contrib.postgres.search import SearchHeadline, SearchQuery, SearchRank
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.urls import reverse
 from guardian.shortcuts import get_objects_for_user
 
@@ -99,19 +99,22 @@ def execute_vector_search(user, query_str, scope="all", limit=50):
 
     # 1. SEARCH CASES
     if scope in ("all", "cases"):
-        cases_qs = Case.objects.filter(Q(user=user) | Q(collaborators=user)).distinct()
+        cases_qs = Case.objects.visible_to(user)
 
         cases_qs = (
             cases_qs.filter(Q(search_vector=search_query) | Q(name__icontains=q) | Q(description__icontains=q))
-            .annotate(rank=SearchRank(F("search_vector"), search_query))
+            .select_related("user")
             .annotate(
+                rank=SearchRank(F("search_vector"), search_query),
+                evidences_count=Count("evidences", distinct=True),
+                findings_count=Count("findings", distinct=True),
                 headline_desc=SearchHeadline(
                     "description",
                     search_query,
                     config="english",
                     start_sel="<mark class='bg-amber-200 dark:bg-amber-900/60 text-zinc-900 dark:text-zinc-100 font-semibold px-0.5 rounded'>",
                     stop_sel="</mark>",
-                )
+                ),
             )
             .order_by("-rank", "-created_at")
         )
@@ -129,15 +132,18 @@ def execute_vector_search(user, query_str, scope="all", limit=50):
                     "is_ctf": case.is_ctf,
                     "created_at": case.created_at,
                     "author": case.user.username,
-                    "evidences_count": case.evidences.count(),
-                    "findings_count": case.findings.count(),
+                    "evidences_count": case.evidences_count,
+                    "findings_count": case.findings_count,
                     "url": reverse("website:case_detail", kwargs={"pk": case.pk}),
                 }
             )
 
+    allowed_dumps = None
+    if scope in ("all", "dumps", "results"):
+        allowed_dumps = get_objects_for_user(user, "website.can_see")
+
     # 2. SEARCH DUMPS
     if scope in ("all", "dumps"):
-        allowed_dumps = get_objects_for_user(user, "website.can_see")
         dumps_qs = (
             allowed_dumps.filter(
                 Q(search_vector=search_query)
@@ -147,6 +153,7 @@ def execute_vector_search(user, query_str, scope="all", limit=50):
                 | Q(md5__iexact=q)
                 | Q(sha256__iexact=q)
             )
+            .select_related("author")
             .annotate(rank=SearchRank(F("search_vector"), search_query))
             .order_by("-rank", "-created_at")
         )
@@ -177,7 +184,6 @@ def execute_vector_search(user, query_str, scope="all", limit=50):
 
     # 3. SEARCH PLUGIN RESULTS (Value)
     if scope in ("all", "results"):
-        allowed_dumps = get_objects_for_user(user, "website.can_see")
         values_qs = (
             Value.objects.filter(
                 result__dump__in=allowed_dumps,

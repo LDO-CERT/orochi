@@ -2,14 +2,18 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from orochi.backends.dask_client import wait_for_scheduler
 from orochi.website.models import TaskLog
 from orochi.website.tasks import sync_volatility_plugins
 
 
 class Command(BaseCommand):
+    """Enqueue the Volatility plugin sync task (``--wait`` to block and print the result)."""
+
     help = "Sync Volatility Plugins (Background Task)"
 
     def add_arguments(self, parser):
+        """Declare ``--wait`` and ``--timeout``."""
         parser.add_argument(
             "--wait",
             action="store_true",
@@ -23,12 +27,17 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        """Enqueue ``sync_volatility_plugins`` and optionally wait for it."""
         wait = options.get("wait", False)
         timeout = options.get("timeout", 300)
 
         self.stdout.write("Enqueueing plugin sync task...")
         task_result = sync_volatility_plugins.enqueue()
         self.stdout.write(self.style.SUCCESS(f"Task enqueued! ID: {task_result.id}"))
+        # This process may exit right away: make sure the scheduler received the task
+        if not wait_for_scheduler(task_result.id):
+            self.stderr.write(self.style.ERROR("The Dask scheduler did not receive the task."))
+            return
 
         if not wait:
             return

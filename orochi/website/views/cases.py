@@ -5,10 +5,8 @@ from pathlib import Path
 import requests
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
-from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.db.utils import IntegrityError
 from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.http.response import HttpResponse
@@ -20,21 +18,21 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods
 from guardian.shortcuts import get_objects_for_user
 
-from orochi.website import ctf
+from orochi.ctf import services as ctf
 from orochi.website.attack import (
     generate_navigator_layer,
     get_all_technique_choices,
     get_case_attack_coverage,
 )
+from orochi.website.case_sharing import share_case_dumps_with_collaborators
 from orochi.website.defaults import (
     SERVICE_CAPE,
+    SERVICE_CORTEX,
     SERVICE_SIEM,
     SERVICE_THEHIVE,
 )
 from orochi.website.forms import (
     CaseForm,
-    CTFObjectiveForm,
-    CTFQuestionForm,
     EvidenceForm,
     FindingForm,
     FolderForm,
@@ -43,9 +41,6 @@ from orochi.website.forms import (
 from orochi.website.integrations import cape_base_url, submit_file_to_sandbox
 from orochi.website.models import (
     Case,
-    CTFHint,
-    CTFObjective,
-    CTFQuestion,
     Dump,
     DumpSecret,
     Evidence,
@@ -53,6 +48,7 @@ from orochi.website.models import (
     Folder,
     ReportTemplate,
     Service,
+    TimelineEvent,
     TriageFinding,
     UserPlugin,
     Value,
@@ -70,12 +66,12 @@ logger = logging.getLogger(__name__)
 
 
 def _accessible_cases_qs(user):
-    if user.is_superuser:
-        return Case.objects.all()
-    return Case.objects.filter(Q(user=user) | Q(collaborators=user)).distinct()
+    """Cases the user can open: all for superusers, otherwise owned or shared as collaborator."""
+    return Case.objects.visible_to(user, all_for_superuser=True)
 
 
 def _user_can_access_case(case, user) -> bool:
+    """True when the user owns the case, collaborates on it or is a superuser."""
     if not case:
         return False
     return user.is_superuser or case.user_id == user.pk or case.collaborators.filter(pk=user.pk).exists()
@@ -85,6 +81,7 @@ def _user_can_access_case(case, user) -> bool:
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def folder_create(request):
+    """Render the folder form (GET) or create a folder owned by the user (POST)."""
     if request.method != "POST":
         return (
             render(request, "website/partial_folder.html", {"form": FolderForm()})
@@ -121,6 +118,7 @@ def folder_create(request):
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def case_create(request):
+    """Render the case form (GET) or create a case owned by the user (POST)."""
     if request.method != "POST":
         return (
             render(
@@ -153,6 +151,8 @@ def case_create(request):
                 case.user = request.user
                 case.save()
                 form.save_m2m()
+                if form.cleaned_data.get("share_dumps"):
+                    share_case_dumps_with_collaborators(case, request.user)
             return HttpResponse(
                 "",
                 headers={
@@ -172,6 +172,7 @@ def case_create(request):
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def case_edit(request):
+    """Render or save the edit form of a case the user can access (``?pk=`` query parameter)."""
     case = get_object_or_404(
         _accessible_cases_qs(request.user),
         pk=request.GET.get("pk"),
@@ -183,6 +184,8 @@ def case_edit(request):
             try:
                 with transaction.atomic():
                     form.save()
+                    if form.cleaned_data.get("share_dumps"):
+                        share_case_dumps_with_collaborators(case, request.user)
                 return HttpResponse(
                     "",
                     headers={
@@ -221,24 +224,39 @@ def case_edit(request):
 @role_required(is_not_readonly)
 @require_http_methods(["POST"])
 def case_delete(request, pk):
+    """Delete a case with its evidence; only the owner or a superuser can do it."""
     case = (
         get_object_or_404(Case, pk=pk)
         if request.user.is_superuser
         else get_object_or_404(Case, pk=pk, user=request.user)
     )
+    from orochi.website.notifier import bold, notify_users
+
+    recipients = list({case.user, *case.collaborators.all()})
+    case_name = case.name
     case.delete()
-    return HttpResponse(
-        '<div class="flex items-center justify-center h-full p-10"><p class="text-zinc-500 text-lg">Case deleted.</p></div>',
-        headers={
-            "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Case has been deleted", "type": "success"}, "refreshCases": true}'
-        },
+    notify_users(
+        recipients,
+        f"Case {bold(case_name)} has been deleted by {bold(request.user.username)}.",
+        html=True,
+        kind="warning",
     )
+    if getattr(request, "htmx", False):
+        return HttpResponse(
+            "",
+            headers={
+                "HX-Redirect": reverse("website:index"),
+                "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Case has been deleted", "type": "success"}}',
+            },
+        )
+    return redirect("website:index")
 
 
 @login_required
 @role_required(is_not_readonly)
 @require_http_methods(["POST"])
 def case_change_status(request, pk):
+    """Set the status (Open / In Progress / Closed) of an accessible case and refresh the case views."""
     case = get_object_or_404(
         _accessible_cases_qs(request.user),
         pk=pk,
@@ -310,503 +328,190 @@ def sandbox_submit(request):
     return render(request, "website/partial_sandbox_submit.html", context)
 
 
-def _ctf_panel(request, case, message=None, level="info", form=None, objective_form=None):
-    questions = ctf.questions_for_user(case, request.user)
-    objectives = ctf.objectives_for_user(case, request.user)
-    can_manage = ctf.can_manage(case, request.user)
-    is_blind = case.ctf_mode == Case.CTF_MODE_COMPETITION and not can_manage
-    metrics = ctf.user_discovery_metrics(case, request.user)
-    q_points = sum(q["awarded_points"] or 0 for q in questions)
-    my_points = max(0, q_points + metrics["raw_discovery_points"]) if not is_blind else 0
-    solved_count = (sum(1 for q in questions if q["solved"]) + metrics["tp"]) if not is_blind else 0
-    context = {
-        "case": case,
-        "questions": questions,
-        "objectives": objectives,
-        "metrics": metrics,
-        "is_blind": is_blind,
-        "leaderboard": ctf.leaderboard(case),
-        "can_manage": can_manage,
-        "total_points": sum(q["points"] for q in questions) + sum(o["points"] for o in objectives),
-        "my_points": my_points,
-        "solved_count": solved_count,
-        "total_items": len(questions) + len(objectives),
-        "case_evidences": case.evidences.all(),
-        "message": message,
-        "message_level": level,
-        "form": form or CTFQuestionForm(initial={"order": max((q["order"] for q in questions), default=0) + 1}),
-        "objective_form": objective_form
-        or CTFObjectiveForm(initial={"order": max((o["order"] for o in objectives), default=0) + 1}),
-    }
-    return render(request, "website/partial_case_ctf.html", context)
-
-
-def _get_ctf_case(request, pk):
-    case = ctf.get_case_for_user(pk, request.user)
-    if case is None:
-        raise Http404("Case not found")
-    return case
-
-
-@login_required
-@require_http_methods(["GET"])
-def case_ctf(request, pk):
-    return _ctf_panel(request, _get_ctf_case(request, pk))
-
-
-@login_required
-@require_http_methods(["POST"])
-def case_ctf_submit(request, pk, question_id):
-    case = _get_ctf_case(request, pk)
-    question = get_object_or_404(CTFQuestion, case=case, pk=question_id)
-    answer = request.POST.get("answer", "").strip()
-    if not answer:
-        return _ctf_panel(request, case, "Type an answer first.", "warning")
-    try:
-        result = ctf.submit_answer(question, request.user, answer)
-    except ctf.TooManyAttempts as exc:
-        return _ctf_panel(request, case, str(exc), "error")
-    if case.ctf_mode == Case.CTF_MODE_COMPETITION and not ctf.can_manage(case, request.user):
-        return _ctf_panel(
-            request, case, f"Answer recorded for Q{question.order} (Competition mode: results hidden).", "info"
-        )
-    if result.already_solved:
-        return _ctf_panel(request, case, f"Q{question.order} was already solved.", "info")
-    if result.is_correct:
-        fb_tag = " (First Blood!)" if result.is_first_blood else ""
-        return _ctf_panel(request, case, f"Correct! +{result.awarded_points} points.{fb_tag}", "success")
-    return _ctf_panel(request, case, f"Wrong answer for Q{question.order}.", "error")
-
-
-@login_required
-@require_http_methods(["POST"])
-def case_ctf_unlock(request, pk, hint_id):
-    case = _get_ctf_case(request, pk)
-    hint = get_object_or_404(CTFHint, question__case=case, pk=hint_id)
-    ctf.unlock_hint(hint, request.user)
-    return _ctf_panel(request, case, f"Hint unlocked: -{hint.cost} points if you solve the question now.", "info")
-
-
 @login_required
 @role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_question_create(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    form = CTFQuestionForm(request.POST)
-    if not form.is_valid():
-        return _ctf_panel(request, case, "The question was not saved: check the form.", "error", form=form)
-    data = form.cleaned_data
-    question = ctf.create_question(
-        case,
-        question_text=data["question_text"],
-        answer=data["answer"],
-        points=data["points"],
-        order=data["order"],
-        hints=data["hints"],
-    )
-    return _ctf_panel(request, case, f"Question Q{question.order} added.", "success")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_question_delete(request, pk, question_id):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    question = get_object_or_404(CTFQuestion, case=case, pk=question_id)
-    question.delete()
-    return _ctf_panel(request, case, f"Question Q{question.order} deleted.", "success")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_question_edit(request, pk, question_id):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    question = get_object_or_404(CTFQuestion, case=case, pk=question_id)
-    question_text = (request.POST.get("question_text") or "").strip()
-    if not question_text:
-        return _ctf_panel(request, case, f"Q{question.order} not updated: question text cannot be empty.", "error")
-    try:
-        points = int(request.POST.get("points", question.points))
-        order = int(request.POST.get("order", question.order))
-        if points < 0 or order < 1:
-            raise ValueError
-    except (TypeError, ValueError):
-        return _ctf_panel(request, case, f"Q{question.order} not updated: invalid points or order.", "error")
-
-    raw_answer = (request.POST.get("answer") or "").strip()
-    hints_raw = request.POST.get("hints")
-    parsed_hints = None
-    if hints_raw is not None:
-        parsed_hints = []
-        for line in hints_raw.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            if "|" in line:
-                cost_str, text = line.split("|", 1)
-                try:
-                    cost = int(cost_str.strip())
-                    if cost < 0:
-                        raise ValueError
-                except ValueError:
-                    return _ctf_panel(
-                        request,
-                        case,
-                        f"Q{question.order} not updated: invalid hint cost '{cost_str.strip()}'.",
-                        "error",
-                    )
-                text = text.strip()
-            else:
-                cost, text = 10, line
-            if not text:
-                return _ctf_panel(request, case, f"Q{question.order} not updated: hint text cannot be empty.", "error")
-            parsed_hints.append((text, cost))
-
-    ctf.update_question(
-        question,
-        question_text=question_text,
-        points=points,
-        order=order,
-        answer=raw_answer or None,
-        hints=parsed_hints,
-    )
-    return _ctf_panel(request, case, f"Question Q{question.order} updated.", "success")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_reset(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    count = ctf.reset_submissions(case)
-    return _ctf_panel(request, case, f"CTF submissions and hint unlocks reset ({count} submissions cleared).", "info")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_settings(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    ctf_mode = request.POST.get("ctf_mode", case.ctf_mode)
-    dynamic = request.POST.get("ctf_dynamic_scoring") in ("on", "true", "1", "yes")
-    try:
-        fp_penalty = int(request.POST.get("ctf_fp_penalty", case.ctf_fp_penalty))
-        fb_bonus = int(request.POST.get("ctf_first_blood_bonus", case.ctf_first_blood_bonus))
-        ctf.update_settings(
-            case,
-            ctf_mode=ctf_mode,
-            ctf_fp_penalty=fp_penalty,
-            ctf_first_blood_bonus=fb_bonus,
-            ctf_dynamic_scoring=dynamic,
-        )
-    except (TypeError, ValueError) as exc:
-        return _ctf_panel(request, case, f"Invalid CTF settings: {exc}", "error")
-    return _ctf_panel(request, case, "CTF challenge settings updated.", "success")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_objective_create(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    obj_form = CTFObjectiveForm(request.POST)
-    if not obj_form.is_valid():
-        return _ctf_panel(
-            request,
-            case,
-            "The discovery objective was not saved: check the form.",
-            "error",
-            objective_form=obj_form,
-        )
-    data = obj_form.cleaned_data
-    obj = ctf.create_objective(
-        case,
-        title=data["title"],
-        description=data["description"],
-        entity_type=data["entity_type"],
-        criteria=data["criteria"],
-        points=data["points"],
-        required_mitre=data["required_mitre"],
-        mitre_bonus=data["mitre_bonus"],
-        order=data["order"],
-    )
-    return _ctf_panel(request, case, f"Discovery objective '{obj.title}' added.", "success")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_objective_delete(request, pk, objective_id):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    obj = get_object_or_404(CTFObjective, case=case, pk=objective_id)
-    title = obj.title
-    obj.delete()
-    return _ctf_panel(request, case, f"Discovery objective '{title}' deleted.", "success")
-
-
-@login_required
-@role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_promote_evidences(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    created = ctf.promote_evidences_to_objectives(case)
-    if not created:
-        return _ctf_panel(
-            request,
-            case,
-            "No new discovery objectives created (add Evidence with plugin rows first, or all evidences are already promoted).",
-            "warning",
-        )
-    return _ctf_panel(
-        request,
-        case,
-        f"Golden Case promoted: {len(created)} discovery objective(s) created from Case Evidence.",
-        "success",
-    )
-
-
-def _format_discovery_feedback(res: ctf.DiscoverySubmissionResult) -> tuple[str, str]:
-    if res.blind:
-        return "Discovery recorded (Competition mode: evaluation hidden until grading).", "info"
-    if res.is_tp:
-        extras = []
-        if res.mitre_matched:
-            extras.append("MITRE bonus")
-        if res.is_first_blood:
-            extras.append("First Blood!")
-        extra_str = f" ({', '.join(extras)})" if extras else ""
-        return f"Match! Discovered '{res.objective_title}' (+{res.awarded_points} pts){extra_str}.", "success"
-    if res.is_duplicate:
-        return f"Already discovered '{res.objective_title}' (duplicate: 0 pts, no penalty).", "info"
-    penalty_str = f" ({res.awarded_points} pts)" if res.awarded_points < 0 else ""
-    return f"False positive: artifact does not match any ground-truth objective{penalty_str}.", "error"
-
-
-@login_required
-@require_http_methods(["POST"])
-def case_ctf_discovery_submit(request, pk):
-    case = _get_ctf_case(request, pk)
-    evidence_id = (request.POST.get("evidence_id") or "").strip()
-    submitted_mitre = (request.POST.get("submitted_mitre") or "").strip()
-    evidence = None
-    plugin = (request.POST.get("plugin") or "").strip()
-    extracted_file = (request.POST.get("extracted_file") or "").strip()
-    result_row = {}
-
-    if evidence_id:
-        evidence = get_object_or_404(Evidence, case=case, pk=evidence_id)
-        plugin = evidence.plugin or plugin
-        extracted_file = evidence.extracted_file or extracted_file
-        if isinstance(evidence.result_row, dict):
-            result_row = evidence.result_row
-        if not submitted_mitre:
-            first_finding = (
-                evidence.findings.exclude(mitre_attack_technique__isnull=True)
-                .exclude(mitre_attack_technique="")
-                .first()
-            )
-            if first_finding:
-                submitted_mitre = first_finding.mitre_attack_technique
-    else:
-        raw_row = (request.POST.get("result_row") or "").strip()
-        if raw_row:
-            try:
-                parsed = json.loads(raw_row)
-                if isinstance(parsed, dict):
-                    result_row = parsed
-            except json.JSONDecodeError:
-                import base64
-
-                try:
-                    decoded = base64.b64decode(raw_row).decode("utf-8")
-                    parsed = json.loads(decoded)
-                    if isinstance(parsed, dict):
-                        result_row = parsed
-                except Exception:
-                    return _ctf_panel(request, case, "Invalid JSON in submitted artifact row.", "error")
-
-    if not result_row and not extracted_file:
-        return _ctf_panel(request, case, "Select an Evidence item or provide an artifact JSON row first.", "warning")
-
-    res = ctf.submit_discovery(
-        case,
-        request.user,
-        plugin=plugin,
-        result_row=result_row,
-        extracted_file=extracted_file,
-        submitted_mitre=submitted_mitre,
-        evidence=evidence,
-    )
-    msg, level = _format_discovery_feedback(res)
-    return _ctf_panel(request, case, msg, level)
-
-
-@login_required
 @require_http_methods(["GET", "POST"])
-def ctf_discovery_modal(request):
-    """Modal opened from Volatility plugin row actions to submit a row directly to a CTF Case."""
-    ctf_cases = _accessible_cases_qs(request.user).filter(is_ctf=True).order_by("-created_at")
+def cortex_submit(request, pk, evidence_id):
+    """Modal to run a Cortex analyzer on the extracted file of a case evidence (#1550)."""
+    from orochi.website.integrations import run_cortex_analyzer
 
-    if request.method == "POST":
-        case_id = request.POST.get("case")
-        case = ctf.get_case_for_user(int(case_id), request.user) if case_id and str(case_id).isdigit() else None
-        if case is None or not case.is_ctf:
-            return render(
-                request,
-                "website/partial_ctf_discovery_modal.html",
-                {
-                    "ctf_cases": ctf_cases,
-                    "plugin": request.POST.get("plugin", ""),
-                    "result_row": request.POST.get("result_row", ""),
-                    "extracted_file": request.POST.get("extracted_file", ""),
-                    "submitted_mitre": request.POST.get("submitted_mitre", ""),
-                    "error": "Please select a valid CTF case.",
-                },
-            )
-        raw_row = (request.POST.get("result_row") or "").strip()
-        row_dict = {}
-        if raw_row:
-            try:
-                row_dict = json.loads(raw_row)
-            except json.JSONDecodeError:
-                import base64
-
-                try:
-                    row_dict = json.loads(base64.b64decode(raw_row).decode("utf-8"))
-                except Exception:
-                    row_dict = {}
-        res = ctf.submit_discovery(
-            case,
-            request.user,
-            plugin=(request.POST.get("plugin") or "").strip(),
-            result_row=row_dict if isinstance(row_dict, dict) else {},
-            extracted_file=(request.POST.get("extracted_file") or "").strip(),
-            submitted_mitre=(request.POST.get("submitted_mitre") or "").strip(),
-        )
-        msg, level = _format_discovery_feedback(res)
-        return render(
-            request,
-            "website/partial_ctf_discovery_modal.html",
-            {
-                "ctf_cases": ctf_cases,
-                "selected_case": case,
-                "plugin": request.POST.get("plugin", ""),
-                "result_row": raw_row,
-                "extracted_file": request.POST.get("extracted_file", ""),
-                "submitted_mitre": request.POST.get("submitted_mitre", ""),
-                "result": res,
-                "feedback_message": msg,
-                "feedback_level": level,
-            },
-        )
-
-    raw_row = request.GET.get("result_row", "")
-    decoded_row = raw_row
-    if raw_row and not raw_row.strip().startswith("{"):
-        import base64
+    case = get_object_or_404(_accessible_cases_qs(request.user), pk=pk)
+    evidence = get_object_or_404(Evidence.objects.select_related("dump"), case=case, pk=evidence_id)
+    if not Service.objects.filter(name=SERVICE_CORTEX).exclude(url="").exists():
+        return HttpResponseBadRequest("Cortex service is not configured.")
+    filepath = evidence.extracted_file or (
+        evidence.result_row.get("down_path") if isinstance(evidence.result_row, dict) else None
+    )
+    context = {"case": case, "evidence": evidence, "filename": Path(filepath).name if filepath else None}
+    if job_id := request.GET.get("job"):
+        # "Check result": status and report summary of a submitted job
+        from orochi.website.integrations import cortex_job_report
 
         try:
-            decoded_row = base64.b64decode(raw_row).decode("utf-8")
-        except Exception:
-            decoded_row = raw_row
+            context["report"] = cortex_job_report(job_id)
+        except (requests.RequestException, RuntimeError, ValueError) as exc:
+            context["error"] = f"Cannot read the Cortex job: {exc}"
+        context["job"] = {"job_id": job_id, "status": context.get("report", {}).get("status", "?")}
+        return render(request, "website/partial_cortex_submit.html", context)
+    try:
+        from orochi.website.integrations import list_cortex_analyzers
 
-    return render(
-        request,
-        "website/partial_ctf_discovery_modal.html",
-        {
-            "ctf_cases": ctf_cases,
-            "selected_case_id": request.GET.get("case", ""),
-            "plugin": request.GET.get("plugin", ""),
-            "result_row": decoded_row,
-            "extracted_file": request.GET.get("extracted_file", ""),
-        },
-    )
-
-
-@login_required
-@require_http_methods(["GET"])
-def case_ctf_scenario_export(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    fmt = request.GET.get("format", "yaml").lower()
-    if fmt not in ("yaml", "json"):
-        fmt = "yaml"
-    content = ctf.export_scenario(case, fmt=fmt)
-    content_type = "application/json" if fmt == "json" else "application/x-yaml"
-    ext = "json" if fmt == "json" else "yaml"
-    resp = HttpResponse(content, content_type=content_type)
-    resp["Content-Disposition"] = f'attachment; filename="{slugify(case.name) or "ctf"}_scenario.{ext}"'
-    return resp
+        context["analyzers"] = list_cortex_analyzers("file")
+    except (requests.RequestException, RuntimeError, ValueError) as exc:
+        context["analyzers_error"] = f"Analyzers could not be listed from Cortex ({exc}); enter the analyzer name."
+    if request.method == "POST":
+        analyzer_id = (request.POST.get("analyzer_id") or "").strip()
+        if not analyzer_id:
+            context["error"] = "Enter the analyzer to run (e.g. FileInfo_8_0)."
+        elif not (filepath and evidence.dump):
+            context["error"] = "This evidence does not reference a file extracted from a dump."
+        else:
+            try:
+                context["job"] = run_cortex_analyzer(evidence.dump, filepath, analyzer_id)
+            except requests.RequestException as exc:
+                context["error"] = f"Cannot reach Cortex: {exc.__class__.__name__}. Check the service URL and proxy."
+            except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                context["error"] = str(exc)
+        context["analyzer_id"] = analyzer_id
+    return render(request, "website/partial_cortex_submit.html", context)
 
 
 @login_required
 @role_required(is_not_readonly)
-@require_http_methods(["POST"])
-def case_ctf_scenario_import(request, pk):
-    case = _get_ctf_case(request, pk)
-    if not ctf.can_manage(case, request.user):
-        raise PermissionDenied
-    raw = (request.POST.get("scenario_payload") or "").strip()
-    if not raw and request.FILES.get("scenario_file"):
-        raw = request.FILES["scenario_file"].read().decode("utf-8", errors="replace")
-    replace = request.POST.get("replace_existing") in ("on", "true", "1")
-    try:
-        summary = ctf.import_scenario(case, raw, replace_existing=replace)
-    except ctf.ScenarioImportError as exc:
-        return _ctf_panel(request, case, f"Scenario import failed: {exc}", "error")
-    return _ctf_panel(
-        request,
-        case,
-        f"Scenario imported: {summary['objectives_created']} objective(s), {summary['questions_created']} question(s).",
-        "success",
-    )
+@require_http_methods(["GET", "POST"])
+def case_import(request):
+    """Modal to import a .orochi.zip Case Bundle (#1539); verified against its manifest before anything is created."""
+    from orochi.website.case_bundle import BundleIntegrityError, import_case_bundle
+
+    context = {}
+    if request.method == "POST":
+        upload = request.FILES.get("bundle")
+        if not upload:
+            context["error"] = "Choose a .orochi.zip bundle."
+        else:
+            try:
+                case = import_case_bundle(upload.read(), request.user, name_override=request.POST.get("name") or None)
+            except BundleIntegrityError as exc:
+                context["error"] = f"Bundle refused: {exc}"
+            except Exception as exc:
+                logger.warning("Case bundle import failed: %s", exc)
+                context["error"] = "The file is not a valid Orochi case bundle."
+            else:
+                return HttpResponse(headers={"HX-Redirect": reverse("website:case_detail", kwargs={"pk": case.pk})})
+    return render(request, "website/partial_case_import.html", context)
 
 
 @login_required
 def case_detail(request, pk):
+    """Case page: evidence, findings, timeline, related dumps and ATT&CK coverage.
+
+    Related dumps are the visible dumps of the case folder or referenced by its Evidence; CTF cases also list
+    the challenge dumps. HTMX requests get the partial, others the full workbench page.
+    """
     case = get_object_or_404(
         _accessible_cases_qs(request.user),
         pk=pk,
     )
+
+    # Handle manual timeline event create/delete (#1538)
+    if request.method == "POST":
+        if not is_not_readonly(request.user):
+            return HttpResponseForbidden("Read-only users cannot modify case timeline.")
+        action = request.POST.get("action")
+        if action == "add_timeline_event":
+            from datetime import UTC
+
+            from django.utils.dateparse import parse_datetime
+            from django.utils.timezone import is_naive, make_aware
+            from django.utils.timezone import now as tz_now
+
+            desc = (request.POST.get("description") or "").strip()
+            ev_type = (request.POST.get("event_type") or "Manual Entry").strip()
+            ts_raw = (request.POST.get("timestamp") or "").strip()
+            ts = parse_datetime(ts_raw) if ts_raw else tz_now()
+            if ts is None:
+                ts = tz_now()
+            elif is_naive(ts):
+                ts = make_aware(ts, UTC)
+            if desc:
+                TimelineEvent.objects.create(
+                    case=case, timestamp=ts, event_type=ev_type, description=desc, created_by=request.user
+                )
+                messages.success(request, "Manual timeline event added.")
+            else:
+                messages.error(request, "Timeline event description is required.")
+            return redirect("website:case_detail", pk=case.pk)
+        elif action == "delete_timeline_event":
+            from orochi.website.defaults import ACTIVITY_EVENT_TYPES
+
+            ev_id = request.POST.get("event_id")
+            if ev_id and str(ev_id).isdigit():
+                TimelineEvent.objects.filter(case=case, pk=int(ev_id)).exclude(
+                    event_type__in=ACTIVITY_EVENT_TYPES
+                ).delete()
+                messages.success(request, "Timeline event deleted.")
+            return redirect("website:case_detail", pk=case.pk)
+
     visible_dumps = get_objects_for_user(request.user, "website.can_see")
-    evidence_dump_ids = case.evidences.exclude(dump__isnull=True).values_list("dump_id", flat=True)
+    evidence_dump_ids = list(case.evidences.exclude(dump__isnull=True).values_list("dump_id", flat=True))
+    if case.ctf_template_id:
+        evidence_dump_ids += [d.pk for d in ctf.challenge_dumps(case.ctf_template)]
+    elif case.is_ctf:
+        evidence_dump_ids += list(case.ctf_dumps.values_list("pk", flat=True))
     if case.folder:
         related_dumps = visible_dumps.filter(Q(folder=case.folder) | Q(pk__in=evidence_dump_ids)).distinct()
     else:
         related_dumps = visible_dumps.filter(pk__in=evidence_dump_ids).distinct()
+    from orochi.website.case_reporting import _collect_artefact_timeline, _collect_case_dumps
+
+    case_dumps = _collect_case_dumps(case)
+    from orochi.website.defaults import ACTIVITY_EVENT_TYPES as activity_types
+
+    all_tl = list(case.timeline_events.all())
+    manual_timeline = [e for e in all_tl if e.event_type not in activity_types]
+    # One chronological forensic timeline: artefact times from the dumps and the analysts' manual entries
+    forensic_timeline = sorted(
+        [
+            {"timestamp": ts, "event_type": ev_t, "description": desc, "kind": "artefact"}
+            for ts, ev_t, desc in _collect_artefact_timeline(case, case_dumps, include_manual=False)
+        ]
+        + [
+            {
+                "timestamp": e.timestamp,
+                "event_type": e.event_type,
+                "description": e.description,
+                "kind": "manual",
+                "pk": e.pk,
+                "author": e.created_by.username if e.created_by_id else "",
+            }
+            for e in manual_timeline
+        ],
+        key=lambda item: item["timestamp"],
+    )
+    artefact_timeline = [e for e in forensic_timeline if e["kind"] == "artefact"]
+    activity_timeline = [e for e in all_tl if e.event_type in activity_types]
+
     templates = ReportTemplate.objects.all()
     context = {
         "case": case,
         "evidences": case.evidences.all(),
         "findings": case.findings.all(),
-        "timeline_events": case.timeline_events.all(),
+        "timeline_events": all_tl,
+        "forensic_timeline": forensic_timeline,
+        "artefact_timeline": artefact_timeline,
+        "manual_timeline": manual_timeline,
+        "activity_timeline": activity_timeline,
         "related_dumps": related_dumps,
         "report_templates": templates,
         "attack_coverage": get_case_attack_coverage(case.findings.all()),
         "configured_integrations": set(
-            Service.objects.filter(name__in=[SERVICE_SIEM, SERVICE_THEHIVE, SERVICE_CAPE]).values_list(
-                "name", flat=True
-            )
+            Service.objects.filter(name__in=[SERVICE_SIEM, SERVICE_THEHIVE, SERVICE_CORTEX, SERVICE_CAPE])
+            .exclude(url__isnull=True)
+            .exclude(url="")
+            .values_list("name", flat=True)
         ),
         "SERVICE_CAPE": SERVICE_CAPE,
+        "SERVICE_CORTEX": SERVICE_CORTEX,
         "SERVICE_SIEM": SERVICE_SIEM,
         "SERVICE_THEHIVE": SERVICE_THEHIVE,
     }
@@ -831,9 +536,7 @@ def case_detail(request, pk):
         "selected_indexes": [],
         "selected_plugin": None,
         "selected_query": None,
-        "cases": Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user))
-        .prefetch_related("evidences", "collaborators")
-        .distinct(),
+        "cases": Case.objects.visible_to(request.user).prefetch_related("evidences", "collaborators"),
         "readonly": not is_not_readonly(request.user),
     }
     return TemplateResponse(request, "website/index.html", context)
@@ -842,55 +545,29 @@ def case_detail(request, pk):
 @login_required
 @role_required(is_not_readonly)
 def case_export(request, pk):
-    import io
-    import json
-    import tarfile
-    from pathlib import Path
-
-    from django.http import FileResponse
+    """Download a portable, SHA-256-verified ``.orochi.zip`` Case Bundle (Issue #1539)."""
+    from orochi.website.audit import record_semantic_audit
+    from orochi.website.case_bundle import export_case_bundle
 
     case = get_object_or_404(
         _accessible_cases_qs(request.user),
         pk=pk,
     )
-
-    # Collect all data
-    data = {
-        "case": {
-            "name": case.name,
-            "description": case.description,
-            "status": case.status,
-            "created_at": case.created_at,
-        },
-        "evidences": list(case.evidences.values("name", "description", "created_at", "plugin", "result_row")),
-        "findings": list(case.findings.values("severity", "tags", "note", "mitre_attack_technique", "created_at")),
-        "timeline": list(case.timeline_events.values("timestamp", "event_type", "description")),
-    }
-
-    json_data = json.dumps(data, cls=DjangoJSONEncoder, indent=4)
-
-    # Create tar.gz in memory
-    tar_stream = io.BytesIO()
-    with tarfile.open(fileobj=tar_stream, mode="w:gz") as tar:
-        # Add json data
-        json_file = io.BytesIO(json_data.encode("utf-8"))
-        info = tarfile.TarInfo(name=f"case_{case.pk}_export.json")
-        info.size = len(json_file.getvalue())
-        tar.addfile(tarinfo=info, fileobj=json_file)
-
-        # We could also append actual downloaded files if they exist in evidence
-        for ev in case.evidences.all():
-            if ev.result_row and isinstance(ev.result_row, dict) and "down_path" in ev.result_row:
-                down_path = ev.result_row["down_path"]
-                if down_path and Path(down_path).exists():
-                    tar.add(down_path, arcname=f"files/{Path(down_path).name}")
-
-    tar_stream.seek(0)
-    return FileResponse(tar_stream, as_attachment=True, filename=f"case_{case.pk}_bundle.tar.gz")
+    bundle_bytes = export_case_bundle(case)
+    record_semantic_audit(
+        request.user,
+        "case_export",
+        f"case:{case.pk}",
+        {"case_name": case.name, "size_bytes": len(bundle_bytes)},
+    )
+    resp = HttpResponse(bundle_bytes, content_type="application/zip")
+    resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}.orochi.zip"'
+    return resp
 
 
 @login_required
 def case_mitre_export(request, pk):
+    """Download the MITRE ATT&CK Navigator layer (JSON) built from the case findings."""
     case = get_object_or_404(Case, pk=pk)
     if not _user_can_access_case(case, request.user):
         raise Http404("Not authorized")
@@ -908,6 +585,10 @@ def case_mitre_export(request, pk):
 @role_required(is_not_readonly)
 @require_http_methods(["POST"])
 def case_report(request, pk):
+    """Render a case report from a ReportTemplate (DOCX via docxtpl, otherwise a Django HTML template).
+
+    With ``use_ai=true`` an Ollama summary of the findings is added to the context as ``ai_summary``.
+    """
     import io
 
     import requests
@@ -1019,6 +700,7 @@ def case_report(request, pk):
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def evidence_create(request):
+    """Render or save the Evidence form; ``dump`` may be posted as primary key or as dump index."""
     if request.method == "POST":
         data = request.POST.copy()
         dump_val = data.get("dump")
@@ -1104,6 +786,7 @@ def evidence_create(request):
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def finding_create(request, evidence_pk):
+    """Render or save a Finding for an Evidence of an accessible case."""
     evidence = get_object_or_404(Evidence, pk=evidence_pk)
     if not _user_can_access_case(evidence.case, request.user):
         raise Http404("Not authorized")
@@ -1171,6 +854,7 @@ def finding_create(request, evidence_pk):
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def finding_edit(request, pk):
+    """Render or save the edit form of a Finding of an accessible case."""
     finding = get_object_or_404(Finding, pk=pk)
 
     case = finding.case
@@ -1236,6 +920,7 @@ def finding_edit(request, pk):
 @role_required(is_not_readonly)
 @require_http_methods(["POST"])
 def finding_delete(request, pk):
+    """Delete a Finding of an accessible case."""
     finding = get_object_or_404(Finding, pk=pk)
 
     case = finding.case
@@ -1255,6 +940,7 @@ def finding_delete(request, pk):
 @role_required(is_not_readonly)
 @require_http_methods(["POST"])
 def evidence_delete(request, pk):
+    """Delete an Evidence of an accessible case."""
     evidence = get_object_or_404(Evidence, pk=pk)
 
     case = evidence.case
@@ -1289,7 +975,7 @@ def global_search(request):
         "query": q,
         "scope": scope,
         "results": results,
-        "user_cases": Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user)).distinct(),
+        "user_cases": Case.objects.visible_to(request.user),
         "user_folders": Folder.objects.filter(user=request.user),
     }
     return render(request, "website/global_search.html", context)
@@ -1327,7 +1013,7 @@ def add_to_case_from_search(request):
         )
     elif case_id := request.POST.get("case_id"):
         case = get_object_or_404(
-            Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user)),
+            Case.objects.visible_to(request.user),
             pk=case_id,
         )
 
@@ -1337,6 +1023,8 @@ def add_to_case_from_search(request):
     value_ids = request.POST.getlist("selected_values[]") or request.POST.getlist("selected_values")
     if not value_ids and request.POST.get("selected_values_str"):
         value_ids = [v.strip() for v in request.POST.get("selected_values_str").split(",") if v.strip()]
+    # Primary keys only: a stray non-numeric id must not turn into a 500
+    value_ids = [v for v in value_ids if str(v).isdigit()]
 
     allowed_dumps = get_objects_for_user(request.user, "website.can_see")
     created_evidences = []
@@ -1380,6 +1068,7 @@ def add_to_case_from_search(request):
     dump_ids = request.POST.getlist("selected_dumps[]") or request.POST.getlist("selected_dumps")
     if not dump_ids and request.POST.get("selected_dumps_str"):
         dump_ids = [d.strip() for d in request.POST.get("selected_dumps_str").split(",") if d.strip()]
+    dump_ids = [d for d in dump_ids if str(d).isdigit()]
 
     if dump_ids:
         dumps = allowed_dumps.filter(pk__in=dump_ids)
@@ -1431,15 +1120,28 @@ def value_annotations(request, value_id):
             return HttpResponseForbidden("Read-only users cannot add annotations.")
         status = request.POST.get("status", "comment")
         comment = request.POST.get("comment", "").strip()
+        parent = None
+        if parent_id := request.POST.get("parent_id"):
+            # Replies hang off a top-level annotation of the same row (#1669)
+            parent = val.annotations.filter(pk=parent_id).first()
+            parent = parent.parent if parent and parent.parent_id else parent
         if comment:
             ValueAnnotation.objects.create(
                 value=val,
+                parent=parent,
                 user=request.user,
                 status=status,
                 comment=comment,
             )
 
-    annotations = val.annotations.select_related("user").all()
+    annotations = (
+        val.annotations.filter(parent__isnull=True)
+        .select_related("user")
+        .prefetch_related(
+            Prefetch("replies", queryset=ValueAnnotation.objects.select_related("user").order_by("created_at"))
+        )
+        .order_by("created_at")
+    )
     # Extract human-readable summary from JSON row
     val_json = val.value or {}
     summary_fields = []
@@ -1457,7 +1159,7 @@ def value_annotations(request, value_id):
             summary_fields.append(f"{key}: {val_json[key]}")
     row_summary = " | ".join(summary_fields) if summary_fields else f"Offset: {val_json.get('Offset', '-')}"
 
-    return render(
+    response = render(
         request,
         "website/partial_value_annotations.html",
         {
@@ -1470,6 +1172,9 @@ def value_annotations(request, value_id):
             "readonly": not is_not_readonly(request.user),
         },
     )
+    if request.method == "POST" or request.GET.get("updated") == "1":
+        response["HX-Trigger"] = json.dumps({"reloadPluginTable": True})
+    return response
 
 
 @login_required
@@ -1482,7 +1187,7 @@ def delete_value_annotation(request, pk):
         return HttpResponseForbidden("Cannot delete another user's annotation.")
     value_id = annotation.value_id
     annotation.delete()
-    return redirect("website:value_annotations", value_id=value_id)
+    return redirect(f"{reverse('website:value_annotations', kwargs={'value_id': value_id})}?updated=1")
 
 
 @login_required
@@ -1531,7 +1236,7 @@ def promote_to_finding(request):
         else:
             return HttpResponseForbidden("Invalid promotion item type.")
 
-        cases = Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user)).distinct()
+        cases = Case.objects.visible_to(request.user)
 
         return render(
             request,
@@ -1566,11 +1271,11 @@ def promote_to_finding(request):
         )
     elif case_id:
         case = get_object_or_404(
-            Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user)),
+            Case.objects.visible_to(request.user),
             pk=case_id,
         )
     else:
-        cases = Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user)).distinct()
+        cases = Case.objects.visible_to(request.user)
         return render(
             request,
             "website/partial_promote_to_finding.html",

@@ -189,8 +189,9 @@ def download_rule(request, id: int):
     "/",
     auth=dual_auth,
     url_name="delete_rules",
-    response={200: SuccessResponse, 400: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut},
 )
+@ninja_test_required("is_not_readonly")
 def delete_rules(request, info: ListStr):
     """
     Summary:
@@ -227,10 +228,11 @@ def delete_rules(request, info: ListStr):
 
 @router.post(
     "/build",
-    response={200: SuccessResponse, 400: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut},
     url_name="rule_build",
     auth=dual_auth,
 )
+@ninja_test_required("is_not_readonly")
 def build_rules(request, info: RuleBuildSchema):
     """
     Summary:

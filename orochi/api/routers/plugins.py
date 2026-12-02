@@ -1,5 +1,6 @@
 import ast
 import contextlib
+import hashlib
 import io
 import logging
 import os
@@ -12,12 +13,11 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 import requests
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.html import escape
 from extra_settings.models import Setting
 from ninja import File, Form, Query, Router, Status, UploadedFile
 
@@ -43,6 +43,7 @@ from orochi.website.defaults import (
     RESULT_STATUS_NOT_STARTED,
 )
 from orochi.website.models import Dump, Plugin, Result, UserPlugin
+from orochi.website.notifier import notify_user
 from orochi.website.roles import ROLE_ADMIN
 
 logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ def background_install_plugin(
     regipy_check=False,
     maxmind_check=False,
 ):
-    channel_layer = get_channel_layer()
+    """Install an uploaded custom plugin in a background thread and report the result on the user's WebSocket."""
     try:
         installed = process_plugin_installation(
             file_path,
@@ -170,33 +171,18 @@ def background_install_plugin(
         )
         if installed:
             message = (
-                f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')} || "
-                f"Installed {len(installed)} plugin(s): {', '.join(installed)}.<br>"
+                f"Installed {len(installed)} plugin(s): {escape(', '.join(installed))}.<br>"
                 f"Status: <b style='color:green'>Success</b>"
             )
         else:
-            message = (
-                f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')} || "
-                f"Failed to install plugin. Check server logs.<br>"
-                f"Status: <b style='color:red'>Failed</b>"
-            )
+            message = "Failed to install plugin. Check server logs.<br>Status: <b style='color:red'>Failed</b>"
     except Exception as excp:
-        message = (
-            f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')} || "
-            f"Failed to install plugin ({excp}).<br>"
-            f"Status: <b style='color:red'>Failed</b>"
-        )
+        message = f"Failed to install plugin ({escape(str(excp))}).<br>Status: <b style='color:red'>Failed</b>"
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
 
-    async_to_sync(channel_layer.group_send)(
-        f"chat_{user_pk}",
-        {
-            "type": "chat_message",
-            "message": message,
-        },
-    )
+    notify_user(user_pk, message, html=True, kind="plugin")
 
 
 OROCHI_PLUGINS_CATALOG_URL = "https://raw.githubusercontent.com/dadokkio/orochi_plugins/main/data.json"
@@ -248,6 +234,8 @@ def get_community_plugins_catalog(request):
         last_update, parsed_desc = _parse_catalog_update_and_description(str(row[4] or ""))
         os_name = str(row[5] or "Other").strip() or "Other"
         upstream_desc = str(row[6] or "").strip() if len(row) > 6 else ""
+        # Optional 8th column: SHA-256 of the archive, verified on install (#1674 FR-6)
+        archive_sha256 = str(row[7] or "").strip().lower() if len(row) > 7 else ""
 
         download_url = f"{OROCHI_PLUGINS_RAW_BASE_URL}/{zip_path}" if zip_path else None
         stem_candidates = {name.lower().replace("-", "_")}
@@ -278,6 +266,7 @@ def get_community_plugins_catalog(request):
                 "repo_url": repo_url,
                 "zip_path": zip_path,
                 "download_url": download_url,
+                "sha256": archive_sha256 or None,
                 "last_update": last_update,
                 "operating_system": os_name,
                 "installed": is_installed,
@@ -323,6 +312,14 @@ def install_plugin(request, plugin_info: PluginInstallSchema):
         safe_url = validate_public_https_url(plugin_info.plugin_url)
         req = requests.get(safe_url, allow_redirects=True, timeout=120)
         if req.ok:
+            archive_sha256 = hashlib.sha256(req.content).hexdigest()
+            expected = (plugin_info.sha256 or "").strip().lower()
+            if expected and expected != archive_sha256:
+                # #1674 FR-6: a plugin package that is not the published one is not installed
+                return Status(
+                    400, {"errors": f"Plugin archive SHA-256 {archive_sha256} does not match the expected {expected}."}
+                )
+            logger.info("Installing plugin archive %s (SHA-256 %s)", safe_url, archive_sha256)
             f = NamedTemporaryFile(mode="wb", suffix=".zip", delete=False)
             f.write(req.content)
             f.close()
@@ -340,7 +337,9 @@ def install_plugin(request, plugin_info: PluginInstallSchema):
                         return Status(
                             200,
                             {
-                                "message": f"Plugin(s) installed successfully: {', '.join(installed)}",
+                                "message": f"Plugin(s) installed successfully: {', '.join(installed)} "
+                                f"(archive SHA-256 {archive_sha256}"
+                                + (", verified)" if expected else ", no published hash)"),
                                 "installed_plugins": installed,
                             },
                         )

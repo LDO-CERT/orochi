@@ -101,18 +101,26 @@ def get_dump_risk_level(risk_score: int | float) -> str:
 def compute_dump_triage_summary(dump) -> dict[str, Any]:
     """
     Shared helper for Web View (dump_triage) and REST API (_build_triage_report):
-    returns findings queryset, risk_level, severity counts, and sorted MITRE techniques.
+    returns findings queryset, risk_level, active severity counts, suppression counts, and sorted MITRE techniques.
     """
-    findings = dump.triage_findings.all()
-    critical = findings.filter(severity="Critical").count()
-    high = findings.filter(severity="High").count()
-    medium = findings.filter(severity="Medium").count()
-    low = findings.filter(severity="Low").count()
-    info = findings.filter(severity="Info").count()
-    mitre_techniques = sorted({f.mitre_technique for f in findings if f.mitre_technique})
+    from orochi.website.models import TriageFinding
+
+    findings = dump.triage_findings.select_related("suppressed_by_rule", "disposition_by").all()
+    active = findings.filter(status__in=[TriageFinding.STATUS_OPEN, TriageFinding.STATUS_ESCALATED])
+    suppressed_count = findings.filter(
+        status__in=[TriageFinding.STATUS_FALSE_POSITIVE, TriageFinding.STATUS_ACCEPTED]
+    ).count()
+    critical = active.filter(severity="Critical").count()
+    high = active.filter(severity="High").count()
+    medium = active.filter(severity="Medium").count()
+    low = active.filter(severity="Low").count()
+    info = active.filter(severity="Info").count()
+    mitre_techniques = sorted({f.mitre_technique for f in active if f.mitre_technique})
     return {
         "findings": findings,
         "risk_level": get_dump_risk_level(dump.risk_score),
+        "active_count": active.count(),
+        "suppressed_count": suppressed_count,
         "severity_kpis": {
             "critical": critical,
             "high": high,

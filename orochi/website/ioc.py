@@ -1,8 +1,7 @@
 import ipaddress
 import logging
 import re
-import uuid
-from datetime import UTC, datetime
+import time
 from typing import Any
 
 import requests
@@ -287,11 +286,166 @@ def extract_dump_iocs(dump: Dump) -> list[DumpIOC]:
                     )
                     created_or_updated.append(ioc)
 
-    return list(DumpIOC.objects.filter(dump=dump))
+    all_iocs = list(DumpIOC.objects.filter(dump=dump))
+    for ioc in all_iocs:
+        sync_dump_ioc_indicator(ioc)
+    return all_iocs
 
 
-def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
-    """Enrich an IOC using configured Threat Intelligence services."""
+def _ioc_enrichment_ttl_hours() -> int:
+    from orochi.website.settings_registry import get_runtime_setting
+
+    raw = get_runtime_setting("IOC_ENRICHMENT_TTL_HOURS", 24)
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 24
+
+
+def _indicator_cache_is_fresh(indicator) -> bool:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    ttl_hours = _ioc_enrichment_ttl_hours()
+    if ttl_hours <= 0 or not indicator.enriched_at or not indicator.enrichment:
+        return False
+    return (timezone.now() - indicator.enriched_at) < timedelta(hours=ttl_hours)
+
+
+def sync_dump_ioc_indicator(ioc: DumpIOC):
+    """Ensure ``ioc`` is linked to its canonical global Indicator and inherit fresh cached enrichment (B2)."""
+    from orochi.website.models import Indicator
+
+    indicator = ioc.indicator
+    if indicator is None:
+        indicator, _ = Indicator.objects.get_or_create(
+            ioc_type=ioc.ioc_type,
+            value=ioc.value,
+            defaults={
+                "enrichment": ioc.enrichment or {},
+                "is_malicious": bool(ioc.is_malicious),
+                "threat_score": int(ioc.threat_score or 0),
+            },
+        )
+        ioc.indicator = indicator
+        update_fields = ["indicator"]
+    else:
+        update_fields = []
+
+    if _indicator_cache_is_fresh(indicator) and not ioc.enrichment:
+        ioc.enrichment = dict(indicator.enrichment)
+        ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+        ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+        update_fields.extend(["enrichment", "is_malicious", "threat_score"])
+
+    if update_fields:
+        ioc.save(update_fields=update_fields)
+    return indicator
+
+
+def compute_ioc_cross_correlations(user, iocs: list[DumpIOC]) -> dict[int, dict[str, int]]:
+    """Compute visible dump & accessible case counts for each DumpIOC without leaking unauthorized dumps (B2)."""
+    from collections import defaultdict
+
+    from django.db.models import Q
+    from guardian.shortcuts import get_objects_for_user
+
+    from orochi.website.models import Case, Evidence
+
+    if not iocs:
+        return {}
+
+    visible_dump_ids = set(get_objects_for_user(user, "website.can_see", klass=Dump).values_list("pk", flat=True))
+    if not visible_dump_ids:
+        return {ioc.pk: {"dump_count": 0, "case_count": 0} for ioc in iocs}
+
+    keys = {(ioc.ioc_type, ioc.value) for ioc in iocs}
+    values_only = {val for _, val in keys}
+
+    # 1. Batch query: which visible dumps contain each (ioc_type, value)?
+    key_to_dumps: dict[tuple[str, str], set[int]] = defaultdict(set)
+    for row_type, row_val, row_dump_id in DumpIOC.objects.filter(
+        dump_id__in=visible_dump_ids,
+        value__in=values_only,
+    ).values_list("ioc_type", "value", "dump_id"):
+        if (row_type, row_val) in keys:
+            key_to_dumps[(row_type, row_val)].add(row_dump_id)
+
+    # 2. Batch query: which user-accessible cases reference those dumps (via Evidence or Folder)?
+    all_matched_dump_ids = set().union(*key_to_dumps.values()) if key_to_dumps else set()
+    dump_to_cases: dict[int, set[int]] = defaultdict(set)
+    if all_matched_dump_ids:
+        cases_qs = (
+            Case.objects.all()
+            if getattr(user, "is_superuser", False)
+            else Case.objects.filter(Q(user=user) | Q(collaborators=user)).distinct()
+        )
+        accessible_case_ids = set(cases_qs.values_list("pk", flat=True))
+        if accessible_case_ids:
+            for dump_id, case_id in Evidence.objects.filter(
+                case_id__in=accessible_case_ids,
+                dump_id__in=all_matched_dump_ids,
+            ).values_list("dump_id", "case_id"):
+                dump_to_cases[dump_id].add(case_id)
+            folder_cases: dict[int, set[int]] = defaultdict(set)
+            for case_id, folder_id in Case.objects.filter(
+                pk__in=accessible_case_ids, folder_id__isnull=False
+            ).values_list("pk", "folder_id"):
+                folder_cases[folder_id].add(case_id)
+            if folder_cases:
+                for dump_id, folder_id in Dump.objects.filter(
+                    pk__in=all_matched_dump_ids, folder_id__in=folder_cases.keys()
+                ).values_list("pk", "folder_id"):
+                    dump_to_cases[dump_id].update(folder_cases[folder_id])
+
+    correlations: dict[int, dict[str, int]] = {}
+    for ioc in iocs:
+        d_ids = key_to_dumps.get((ioc.ioc_type, ioc.value), set())
+        c_ids = set()
+        for d_id in d_ids:
+            c_ids.update(dump_to_cases.get(d_id, set()))
+        correlations[ioc.pk] = {"dump_count": len(d_ids), "case_count": len(c_ids)}
+    return correlations
+
+
+def _get_with_rate_limit_retry(
+    url: str, *, headers: dict, proxies=None, params=None, attempts: int = 4, timeout: int = 8
+):
+    """GET that waits and retries on HTTP 429 (e.g. VirusTotal free API: 4 requests/minute), honouring Retry-After."""
+    resp = None
+    for attempt in range(attempts):
+        resp = requests.get(url, headers=headers, params=params, proxies=proxies, timeout=timeout)
+        if resp.status_code != 429 or attempt == attempts - 1:
+            return resp
+        try:
+            wait = min(65, int(resp.headers.get("Retry-After") or 0)) or 16 * (attempt + 1)
+        except ValueError:
+            wait = 16 * (attempt + 1)
+        logger.info("[IOC] rate limited by %s, retrying in %ss", url.split("/api")[0], wait)
+        time.sleep(wait)
+    return resp
+
+
+def _record_failure(ioc: DumpIOC, results: dict, key: str, resp=None, exc: Exception | None = None) -> None:
+    """Keep a failed lookup visible on the indicator instead of dropping it (counted as failed by enrich_iocs)."""
+    detail = f"HTTP {resp.status_code}: {resp.text[:120]}" if resp is not None else f"{type(exc).__name__}: {exc}"
+    ioc.enrichment[key] = {"error": detail}
+    results[key] = ioc.enrichment[key]
+
+
+def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Enrich an IOC using configured Threat Intelligence services (with global Indicator TTL cache, B2)."""
+    from django.utils import timezone
+
+    indicator = sync_dump_ioc_indicator(ioc)
+    if not force_refresh and service_type is None and _indicator_cache_is_fresh(indicator):
+        ioc.enrichment = dict(indicator.enrichment)
+        ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+        ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+        ioc.save(update_fields=["enrichment", "is_malicious", "threat_score"])
+        return dict(indicator.enrichment)
+
     results: dict[str, Any] = {}
     services = Service.objects.all()
     if service_type:
@@ -306,16 +460,21 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                 url = "https://api.abuseipdb.com/api/v2/check"
                 headers = {"Key": s.decrypted_key, "Accept": "application/json"}
                 params = {"ipAddress": ioc.value, "maxAgeInDays": "90"}
-                resp = requests.get(url, headers=headers, params=params, proxies=proxy_dict, timeout=8)
-                if resp.status_code == 200:
+                resp = _get_with_rate_limit_retry(url, headers=headers, params=params, proxies=proxy_dict)
+                if resp.status_code != 200:
+                    _record_failure(ioc, results, "abuseipdb", resp)
+                else:
                     data = resp.json().get("data", {})
                     score = int(data.get("abuseConfidenceScore", 0))
                     ioc.enrichment["abuseipdb"] = {
+                        "found": True,
                         "abuse_score": score,
                         "country": data.get("countryCode"),
                         "isp": data.get("isp"),
                         "total_reports": data.get("totalReports", 0),
                         "is_whitelisted": data.get("isWhitelisted", False),
+                        "is_tor": data.get("isTor", False),
+                        "permalink": f"https://www.abuseipdb.com/check/{ioc.value}",
                     }
                     if score >= 25:
                         ioc.is_malicious = True
@@ -323,6 +482,7 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                     results["abuseipdb"] = ioc.enrichment["abuseipdb"]
             except Exception as e:
                 logger.warning(f"[IOC] AbuseIPDB error on {ioc.value}: {e}")
+                _record_failure(ioc, results, "abuseipdb", exc=e)
 
         # ALIENVAULT OTX
         elif s.name == SERVICE_OTX:
@@ -338,8 +498,10 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                 if otx_type:
                     url = f"https://otx.alienvault.com/api/v1/indicators/{otx_type}/{ioc.value}/general"
                     headers = {"X-OTX-API-KEY": s.decrypted_key, "Accept": "application/json"}
-                    resp = requests.get(url, headers=headers, proxies=proxy_dict, timeout=8)
-                    if resp.status_code == 200:
+                    resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict, timeout=15)
+                    if resp.status_code != 200:
+                        _record_failure(ioc, results, "otx", resp)
+                    else:
                         data = resp.json()
                         pulses = data.get("pulse_info", {}).get("pulses", [])
                         pulse_count = data.get("pulse_info", {}).get("count", 0)
@@ -354,9 +516,12 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                         )[:4]
 
                         ioc.enrichment["otx"] = {
+                            # OTX answers 200 for any indicator: no pulses means no community reports
+                            "found": True,
                             "pulse_count": pulse_count,
                             "tags": tags,
                             "malware_families": malware_families,
+                            "permalink": f"https://otx.alienvault.com/indicator/{otx_type.lower()}/{ioc.value}",
                         }
                         if pulse_count > 0:
                             ioc.is_malicious = True
@@ -364,14 +529,25 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                         results["otx"] = ioc.enrichment["otx"]
             except Exception as e:
                 logger.warning(f"[IOC] AlienVault OTX error on {ioc.value}: {e}")
+                _record_failure(ioc, results, "otx", exc=e)
 
         # GREYNOISE
         elif s.name == SERVICE_GREYNOISE and ioc.ioc_type == "ip":
             try:
                 url = f"https://api.greynoise.io/v3/community/{ioc.value}"
                 headers = {"key": s.decrypted_key, "Accept": "application/json"}
-                resp = requests.get(url, headers=headers, proxies=proxy_dict, timeout=8)
-                if resp.status_code == 200:
+                resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict)
+                if resp.status_code == 404:
+                    # "IP not observed scanning the internet": unknown to GreyNoise, not an error
+                    ioc.enrichment["greynoise"] = {
+                        "found": False,
+                        "message": (resp.json() if resp.content else {}).get("message", ""),
+                        "permalink": f"https://viz.greynoise.io/ip/{ioc.value}",
+                    }
+                    results["greynoise"] = ioc.enrichment["greynoise"]
+                elif resp.status_code != 200:
+                    _record_failure(ioc, results, "greynoise", resp)
+                else:
                     data = resp.json()
                     classification = data.get("classification", "unknown")
                     noise = data.get("noise", False)
@@ -379,10 +555,13 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                     name = data.get("name", "")
 
                     ioc.enrichment["greynoise"] = {
+                        "found": True,
                         "classification": classification,
                         "noise": noise,
                         "riot": riot,
                         "actor": name,
+                        "last_seen": data.get("last_seen"),
+                        "permalink": data.get("link") or f"https://viz.greynoise.io/ip/{ioc.value}",
                     }
                     if classification == "malicious":
                         ioc.is_malicious = True
@@ -392,6 +571,7 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                     results["greynoise"] = ioc.enrichment["greynoise"]
             except Exception as e:
                 logger.warning(f"[IOC] GreyNoise error on {ioc.value}: {e}")
+                _record_failure(ioc, results, "greynoise", exc=e)
 
         # VIRUSTOTAL
         elif s.name == SERVICE_VIRUSTOTAL:
@@ -407,7 +587,17 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                 if endpoint:
                     url = f"https://www.virustotal.com/api/v3/{endpoint}"
                     headers = {"x-apikey": s.decrypted_key, "Accept": "application/json"}
-                    resp = requests.get(url, headers=headers, proxies=proxy_dict, timeout=8)
+                    resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict)
+                    if resp.status_code == 404:
+                        # Unknown to VirusTotal is a result too (never-seen file or host)
+                        ioc.enrichment["virustotal"] = {
+                            "found": False,
+                            "permalink": f"https://www.virustotal.com/gui/{endpoint}",
+                        }
+                        results["virustotal"] = ioc.enrichment["virustotal"]
+                    elif resp.status_code != 200:
+                        ioc.enrichment["virustotal"] = {"error": f"HTTP {resp.status_code}: {resp.text[:120]}"}
+                        results["virustotal"] = ioc.enrichment["virustotal"]
                     if resp.status_code == 200:
                         attrs = resp.json().get("data", {}).get("attributes", {})
                         stats = attrs.get("last_analysis_stats", {})
@@ -415,6 +605,7 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                         total = sum(stats.values()) if stats else 0
 
                         ioc.enrichment["virustotal"] = {
+                            "found": True,
                             "positives": positives,
                             "total": total,
                             "last_analysis_stats": stats,
@@ -426,9 +617,46 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                         results["virustotal"] = ioc.enrichment["virustotal"]
             except Exception as e:
                 logger.warning(f"[IOC] VirusTotal error on {ioc.value}: {e}")
+                _record_failure(ioc, results, "virustotal", exc=e)
 
     ioc.save()
+    if results and any(isinstance(v, dict) and "error" not in v for v in results.values()):
+        merged = dict(indicator.enrichment or {})
+        for k, v in results.items():
+            if isinstance(v, dict) and "error" not in v:
+                merged[k] = v
+        indicator.enrichment = merged
+        indicator.is_malicious = bool(indicator.is_malicious or ioc.is_malicious)
+        indicator.threat_score = max(int(indicator.threat_score or 0), int(ioc.threat_score or 0))
+        indicator.enriched_at = timezone.now()
+        indicator.save(update_fields=["enrichment", "is_malicious", "threat_score", "enriched_at", "updated_at"])
     return results
+
+
+def enrich_iocs(iocs, enrich=None) -> dict[str, Any]:
+    """Enrich every IOC and say what actually came back (a failed lookup is not an enrichment)."""
+    enrich = enrich or enrich_ioc
+    count = answered = not_found = failed = 0
+    for ioc in iocs:
+        results = enrich(ioc) or {}
+        count += 1
+        values = [r for r in results.values() if isinstance(r, dict)]
+        if any(r.get("error") for r in values):
+            failed += 1
+        elif values and all(r.get("found") is False for r in values):
+            not_found += 1
+        elif values:
+            answered += 1
+    message = f"{count} indicators checked: {answered} with provider data, {not_found} unknown to the providers"
+    message += f", {failed} failed (rate limit or provider error, see each indicator)." if failed else "."
+    return {
+        "success": not failed,
+        "message": message,
+        "count": count,
+        "answered": answered,
+        "not_found": not_found,
+        "failed": failed,
+    }
 
 
 def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> dict[str, Any]:
@@ -477,7 +705,14 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
             event.add_attribute("url", value=ioc.value, to_ids=ioc.is_malicious, comment=comment)
             exported_count += 1
         elif ioc.ioc_type == "yara":
-            event.add_attribute("yara", value=ioc.value, to_ids=True, comment=comment)
+            # The IOC holds the rule *name*, not its source: MISP "yara" attributes carry rule text (#1674 FR-9)
+            event.add_attribute(
+                "text",
+                value=f"YARA rule match: {ioc.value}",
+                category="Artifacts dropped",
+                to_ids=False,
+                comment=comment,
+            )
             exported_count += 1
 
     res = misp.add_event(event)
@@ -499,72 +734,86 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
     }
 
 
-def export_iocs_to_stix(dump: Dump, iocs: list[DumpIOC]) -> dict[str, Any]:
-    """Export DumpIOC records to standard STIX 2.1 JSON bundle."""
-    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    bundle_id = f"bundle--{uuid.uuid4()}"
-    identity_id = "identity--e1a2f3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+def _escape_stix_pattern_value(value: str) -> str:
+    """Escape backslashes and single quotes for STIX 2.1 pattern string literals."""
+    return str(value).replace("\\", "\\\\").replace("'", "\\'")
 
-    objects: list[dict[str, Any]] = [
-        {
-            "type": "identity",
-            "spec_version": "2.1",
-            "id": identity_id,
-            "created": now_iso,
-            "modified": now_iso,
-            "name": "Orochi Collaborative Forensics Platform",
-            "identity_class": "system",
-        }
-    ]
+
+def export_iocs_to_stix(dump: Dump, iocs: list[DumpIOC]) -> dict[str, Any]:
+    """Export DumpIOC records to a strict OASIS STIX 2.1 JSON bundle (allow_custom=False)."""
+    import json
+
+    import stix2
+
+    identity = stix2.Identity(
+        id="identity--e1a2f3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b",
+        name="Orochi Collaborative Forensics Platform",
+        identity_class="system",
+    )
+    objects: list[Any] = [identity]
 
     for ioc in iocs:
+        raw_val = str(ioc.value or "").strip()
+        if not raw_val:
+            continue
+        escaped = _escape_stix_pattern_value(raw_val)
         pattern = None
-        name = f"Indicator: {ioc.value}"
+        name = f"Indicator: {raw_val}"
+
         if ioc.ioc_type == "ip":
-            pattern = f"[ipv4-addr:value = '{ioc.value}']"
-            name = f"Malicious IP: {ioc.value}"
+            try:
+                ip_obj = ipaddress.ip_address(raw_val)
+                stix_ip_type = "ipv6-addr" if ip_obj.version == 6 else "ipv4-addr"
+            except ValueError:
+                stix_ip_type = "ipv6-addr" if ":" in raw_val else "ipv4-addr"
+            pattern = f"[{stix_ip_type}:value = '{escaped}']"
+            name = f"Malicious IP: {raw_val}"
         elif ioc.ioc_type == "hash_sha256":
-            pattern = f"[file:hashes.'SHA-256' = '{ioc.value}']"
-            name = f"File Hash SHA256: {ioc.value}"
+            pattern = f"[file:hashes.'SHA-256' = '{escaped}']"
+            name = f"File Hash SHA256: {raw_val}"
         elif ioc.ioc_type == "hash_md5":
-            pattern = f"[file:hashes.'MD5' = '{ioc.value}']"
-            name = f"File Hash MD5: {ioc.value}"
+            pattern = f"[file:hashes.'MD5' = '{escaped}']"
+            name = f"File Hash MD5: {raw_val}"
         elif ioc.ioc_type == "domain":
-            pattern = f"[domain-name:value = '{ioc.value}']"
-            name = f"C2 Domain: {ioc.value}"
+            pattern = f"[domain-name:value = '{escaped}']"
+            name = f"C2 Domain: {raw_val}"
         elif ioc.ioc_type == "url":
-            pattern = f"[url:value = '{ioc.value}']"
-            name = f"Malicious URL: {ioc.value}"
+            pattern = f"[url:value = '{escaped}']"
+            name = f"Malicious URL: {raw_val}"
         elif ioc.ioc_type == "yara":
-            pattern = "[file:name MATCHES '.*']"  # STIX pattern for matched signature
-            name = f"YARA Signature: {ioc.value}"
+            # YARA rule-name matches are exported as STIX Note SDOs rather than
+            # wildcard file-name patterns like [file:name MATCHES '.*'].
+            ctx_parts = [f"Dump: {dump.name}", f"Source plugin: {ioc.source_plugin}"]
+            if isinstance(ioc.context, dict):
+                if ioc.context.get("pid"):
+                    ctx_parts.append(f"PID: {ioc.context['pid']}")
+                if ioc.context.get("process"):
+                    ctx_parts.append(f"Process: {ioc.context['process']}")
+                if ioc.context.get("offset"):
+                    ctx_parts.append(f"Offset: {ioc.context['offset']}")
+            note_obj = stix2.Note(
+                abstract=f"YARA Signature Match: {raw_val}",
+                content=f"YARA rule '{raw_val}' matched in memory dump '{dump.name}'. " + " | ".join(ctx_parts),
+                created_by_ref=identity.id,
+                object_refs=[identity.id],
+                labels=["malicious-activity" if ioc.is_malicious else "anomalous-activity"],
+            )
+            objects.append(note_obj)
+            continue
 
         if pattern:
-            indicator_obj = {
-                "type": "indicator",
-                "spec_version": "2.1",
-                "id": f"indicator--{uuid.uuid4()}",
-                "created_by_ref": identity_id,
-                "created": now_iso,
-                "modified": now_iso,
-                "name": name,
-                "description": f"Extracted by Orochi from memory dump '{dump.name}' via {ioc.source_plugin}",
-                "pattern": pattern,
-                "pattern_type": "stix",
-                "valid_from": now_iso,
-                "confidence": ioc.threat_score if ioc.threat_score > 0 else 50,
-                "labels": ["malicious-activity" if ioc.is_malicious else "anomalous-activity"],
-                "custom_properties": {
-                    "x_orochi_dump": dump.name,
-                    "x_orochi_source_plugin": ioc.source_plugin,
-                    "x_orochi_context": ioc.context,
-                    "x_orochi_enrichment": ioc.enrichment,
-                },
-            }
+            confidence = int(ioc.threat_score) if ioc.threat_score and ioc.threat_score > 0 else 50
+            confidence = max(0, min(100, confidence))
+            indicator_obj = stix2.Indicator(
+                created_by_ref=identity.id,
+                name=name,
+                description=f"Extracted by Orochi from memory dump '{dump.name}' via {ioc.source_plugin}",
+                pattern=pattern,
+                pattern_type="stix",
+                confidence=confidence,
+                labels=["malicious-activity" if ioc.is_malicious else "anomalous-activity"],
+            )
             objects.append(indicator_obj)
 
-    return {
-        "type": "bundle",
-        "id": bundle_id,
-        "objects": objects,
-    }
+    bundle = stix2.Bundle(objects=objects, allow_custom=False)
+    return json.loads(bundle.serialize())

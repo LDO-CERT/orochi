@@ -50,7 +50,9 @@ It lets multiple analysts upload, analyze, and correlate memory dumps simultaneo
 - **Multi-OS Memory Forensics (Windows, Linux x86_64 & AArch64, macOS)**: Powered by Volatility 3 and distributed Dask workers with interactive **Process Tree**, **Process 360° Dossier**, **Network Topology & Geo-Map**, **Unified Timeline**, and **Single-Plugin Triage Ribbons**.
 - **YARA-X Forensic Toolkit**: Centralized ruleset management (`/users/<username>/rules/`) with a dedicated **YARA Hunt Sandbox** tab (DB retro-hunt across indexed artifacts, extracted `dumped_files` scanning with `.yara.json` sidecars, ad-hoc text & sample file scanning), **MITRE ATT&CK metadata correlation** on `YaraScan`/`VadYaraScan`/`VmaYaraScan`, and 1-click **Generate YARA** rule builder from `malfind` injections.
 - **Smart Symbol Assistant, DWARF & BTF ISF Builders**: Automated Windows PE table repair, Ubuntu/Debian debug package auto-resolution, `.deb`/`.rpm`/`.exe` package compilation, direct `vmlinux` + `System.map` `dwarf2json` ISF generation, and lightweight Linux BTF-based ISF generation via [`btf2json`](https://github.com/vobst/btf2json).
-- **Collaborative Cases, CTF Mode & Integrations**: Shared investigation workspaces with evidence/findings, MITRE ATT&CK coverage matrix, PDF/HTML/Markdown/STIX 2.1 reports, **dual-track CTF mode** (Jeopardy questions + Forensic Discovery vs. Ground Truth with Precision/Recall/F1 scoring, Golden Case authoring, MITRE bonus, First Blood, YAML/JSON scenarios, and real-time WebSocket leaderboard), and integrations with MISP, TheHive 5, SIEM (Splunk/Elastic/Sentinel), VirusTotal, ClamAV, and CAPE/Cuckoo.
+- **Collaborative Cases, CTF Mode & Integrations**: Shared investigation workspaces with evidence/findings, optional case dump sharing, MITRE ATT&CK coverage matrix, PDF/HTML/Markdown/STIX 2.1 reports, **dual-track CTF mode** (dedicated `orochi.ctf` app toggleable via `ENABLE_CTF_APP` with Jeopardy questions + Forensic Discovery vs. Ground Truth, Golden Case authoring, MITRE bonus, First Blood, YAML/JSON scenarios, and real-time WebSocket leaderboard), and integrations with MISP, TheHive 5, Cortex, SIEM (Splunk/Elastic/Sentinel), VirusTotal, ClamAV, and CAPE/Cuckoo.
+- **Workflow Playbooks, Watchlists & Host Tracking**: Visual drag-and-drop **Workflow Playbook Editor** (`/playbooks/workflow`) with conditional branching (`Has result`, `Filter rows`, `If`) and parameter passing (`win_injection_followup`); saved **Watchlists** (`/watchlists`) running text queries and YARA rules on every completed plugin result (with retro-run); and **Host Detail** pages (`/host/<id>/`) with Plotly risk trends and automatic consecutive dump diffs.
+- **Triage Dispositions, Global IOC Correlation & Operations**: Analyst triage dispositions (`False Positive` / `Accepted` / `Escalated`) with scoped suppression rules, a shared **Global Indicator Archive** with TTL-cached Threat Intel enrichment and cross-dump/cross-case sighting badges, Admin **Operations** (`/operations`) and **Audit Trail** (`/audit`) dashboards, scoped/expiring API tokens with Redis rate limiting, HMAC-signed async webhooks (`X-Orochi-Signature`), visual `ResultRun` diffs, and keyboard-first navigation (`Ctrl+K` `>` Command Palette and DataTables `j`/`k`/`d`/`a`/`p` shortcuts).
 
 ![Orochi-main](docs/animations/000_orochi_main.gif)
 
@@ -196,7 +198,7 @@ Then set a unique `DJANGO_SECRET_KEY` (mandatory, Orochi refuses to start withou
 echo "DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" >> .envs/.local/.django
 ```
 
-> ⚠️ **Upgrading from ≤ 2.7.0 without `DJANGO_SECRET_KEY`?** Your instance was using the public default key. Set a new key, put the old default from `config/settings/local.py` history in `DJANGO_SECRET_KEY_FALLBACKS`, then run `python manage.py reencrypt_service_keys` (see the Admin Guide). Postgres, Redis and the Dask scheduler are now published on `127.0.0.1` only.
+> ⚠️ **Upgrading from ≤ 2.7.0 without `DJANGO_SECRET_KEY`?** Your instance was using the public default key. Set a new key, put the old default from the `config/settings/local.py` history (now `production.py`) in `DJANGO_SECRET_KEY_FALLBACKS`, then run `python manage.py reencrypt_service_keys` (see the Admin Guide). Postgres, Redis and the Dask scheduler are now published on `127.0.0.1` only.
 
 ```ini
 USE_DOCKER=yes
@@ -214,7 +216,7 @@ The `django_wsgi` startup script (`compose/local/django/start`) supports three e
 
 | Variable                 | Default | Description                                                                                                        |
 | :----------------------- | :-----: | :----------------------------------------------------------------------------------------------------------------- |
-| `TAILWIND_REBUILD`       |   `1`   | Set to `0` to skip rebuilding `tailwind_dist.css` on start when the compiled CSS already exists.                   |
+| `TAILWIND_REBUILD`       |   `0`   | Set to `1` to rebuild `tailwind_dist.css` on start; defaults to `0` so production containers start offline using the image's pre-built CSS. |
 | `COLLECTSTATIC_ON_START` |   `0`   | Runs `collectstatic` only when `1`, on first boot, or when files in `orochi/static` are newer than the stamp file. |
 | `TAILWIND_WATCH`         |   `0`   | Set to `1` in local frontend development to run `python manage.py tailwind watch` in the background.               |
 
@@ -290,8 +292,8 @@ docker compose run --rm django_wsgi python manage.py update_vendor_js --update
 
 1. Log in as `admin` / `admin` (or enable `DJANGO_ACCOUNT_ALLOW_REGISTRATION=True` in `.envs/.local/.django` to register via **Sign Up**)
 2. Upload a memory dump (supports `.raw`, `.mem`, and zipped files), organize it into a folder, and choose an OS and color label
-3. Orochi automatically runs enabled Volatility plugins in parallel via **Dask** with real-time tracking in the **Activity Drawer** (or launch an **Auto-Triage Playbook**)
-4. View results in the modernized DataTables workbench, inspect the **Process Tree**, **IOC Hub**, **Network Graph**, and **Timeline Stream**, and export to CSV/Excel/JSON/XML/STIX/MISP
+3. Orochi automatically runs enabled Volatility plugins in parallel via **Dask** with real-time tracking in the **Activity Drawer** (or launch an **Auto-Triage** or **Workflow Playbook**)
+4. View results in the modernized DataTables workbench, inspect the **Process Tree**, **IOC Hub**, **Network Graph**, **Timeline Stream**, **Watchlists**, and **Host** risk/diff timelines, and export to CSV/Excel/JSON/XML/STIX/MISP
 5. Group evidence and findings into **Cases** (with MITRE ATT&CK mapping, PDF/HTML/Markdown/STIX reports, SIEM/TheHive/CAPE Sandbox integrations, and **CTF Challenge Mode** for training)
 
 

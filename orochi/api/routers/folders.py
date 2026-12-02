@@ -58,7 +58,8 @@ def create_folder(request, folder_in: FolderSchema):
         return Status(400, {"errors": str(excp)})
 
 
-@router.delete("/{str:name}", auth=dual_auth, response={200: SuccessResponse, 400: ErrorsOut})
+@router.delete("/{str:name}", auth=dual_auth, response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut})
+@ninja_test_required("is_not_readonly")
 def delete_folder(request, name: str):
     """
     Summary:

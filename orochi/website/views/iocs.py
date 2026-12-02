@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 
 def _views_pkg():
+    """The ``orochi.website.views`` package, so tests can patch helpers exposed there."""
     return sys.modules["orochi.website.views"]
 
 
@@ -53,15 +54,23 @@ def dump_iocs(request, index):
         if not dump.iocs.exists():
             _views_pkg().extract_dump_iocs(dump)
 
-    iocs = dump.iocs.all()
+    iocs = list(dump.iocs.select_related("indicator").all())
+    from orochi.website.ioc import compute_ioc_cross_correlations
+
+    correlations = compute_ioc_cross_correlations(request.user, iocs)
+    for ioc in iocs:
+        corr = correlations.get(ioc.pk, {})
+        ioc.corr_dumps = corr.get("dump_count", 1)
+        ioc.corr_cases = corr.get("case_count", 0)
+
     kpi_counts = {
-        "total": iocs.count(),
-        "malicious": iocs.filter(is_malicious=True).count(),
-        "ip": iocs.filter(ioc_type="ip").count(),
-        "hash": iocs.filter(ioc_type__in=["hash_sha256", "hash_md5"]).count(),
-        "domain": iocs.filter(ioc_type="domain").count(),
-        "url": iocs.filter(ioc_type="url").count(),
-        "yara": iocs.filter(ioc_type="yara").count(),
+        "total": len(iocs),
+        "malicious": sum(1 for i in iocs if i.is_malicious),
+        "ip": sum(1 for i in iocs if i.ioc_type == "ip"),
+        "hash": sum(1 for i in iocs if i.ioc_type in ("hash_sha256", "hash_md5")),
+        "domain": sum(1 for i in iocs if i.ioc_type == "domain"),
+        "url": sum(1 for i in iocs if i.ioc_type == "url"),
+        "yara": sum(1 for i in iocs if i.ioc_type == "yara"),
     }
 
     # Available services status
@@ -124,19 +133,9 @@ def ioc_enrich_all(request, index):
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
 
-    iocs = dump.iocs.all()
-    count = 0
-    for ioc in iocs:
-        _views_pkg().enrich_ioc(ioc)
-        count += 1
+    from orochi.website.ioc import enrich_iocs
 
-    return JsonResponse(
-        {
-            "success": True,
-            "message": f"Successfully enriched {count} indicators.",
-            "count": count,
-        }
-    )
+    return JsonResponse(enrich_iocs(dump.iocs.all(), enrich=_views_pkg().enrich_ioc))
 
 
 @login_required
@@ -190,21 +189,24 @@ def ioc_export_file(request, index):
         import csv
         import io
 
+        from orochi.website.result_export import neutralize_formula
+
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(
             ["IOC Type", "Indicator Value", "Threat Score", "Malicious", "Source Plugin", "Context", "Enrichment"]
         )
         for ioc in iocs:
+            # IOC values, plugin names and context come from the memory image: neutralize spreadsheet formulas
             writer.writerow(
                 [
-                    ioc.ioc_type,
-                    ioc.value,
+                    neutralize_formula(str(ioc.ioc_type)),
+                    neutralize_formula(str(ioc.value)),
                     ioc.threat_score,
                     ioc.is_malicious,
-                    ioc.source_plugin,
-                    json.dumps(ioc.context),
-                    json.dumps(ioc.enrichment),
+                    neutralize_formula(str(ioc.source_plugin or "")),
+                    neutralize_formula(json.dumps(ioc.context)),
+                    neutralize_formula(json.dumps(ioc.enrichment)),
                 ]
             )
         response = HttpResponse(output.getvalue(), content_type="text/csv")

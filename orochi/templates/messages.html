@@ -25,7 +25,7 @@
             </span>
             <div class="text-sm font-medium">{{ message }}</div>
         </div>
-        <button type="button" onclick="this.closest('[role=alert]').remove()" class="p-1 rounded-lg text-current opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 transition-opacity" aria-label="Dismiss">
+        <button type="button" data-action="dismissAlert" class="p-1 rounded-lg text-current opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 transition-opacity" aria-label="Dismiss">
             <i class="fas fa-times text-xs"></i>
         </button>
     </div>

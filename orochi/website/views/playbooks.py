@@ -1,4 +1,3 @@
-import json
 import logging
 
 from django.contrib import messages
@@ -31,6 +30,7 @@ def list_playbooks(request):
         create_custom_playbook,
         delete_custom_playbook,
         get_available_playbooks,
+        set_user_playbook_auto_run,
         update_custom_playbook,
     )
 
@@ -107,6 +107,20 @@ def list_playbooks(request):
 
             return redirect("website:list_playbooks")
 
+        elif action == "toggle_auto_run":
+            playbook_id = request.POST.get("playbook_id")
+            enable = request.POST.get("auto_run") in ("1", "true", "True", "on")
+            if not playbook_id:
+                messages.error(request, "Playbook ID is required.")
+            else:
+                try:
+                    pb = set_user_playbook_auto_run(request.user, playbook_id, auto_run=enable)
+                    state_label = "enabled" if enable else "disabled"
+                    messages.success(request, f"Auto-run on upload {state_label} for '{pb['name']}'.")
+                except Exception as e:
+                    messages.error(request, str(e))
+            return redirect("website:list_playbooks")
+
         elif action == "delete":
             playbook_id = request.POST.get("playbook_id")
             if not playbook_id:
@@ -153,7 +167,6 @@ def list_playbooks(request):
                 "custom": custom_count,
             },
             "plugins_by_os": plugins_by_os,
-            "plugins_by_os_json": json.dumps(plugins_by_os),
             "readonly": not is_not_readonly(request.user),
         },
     )
@@ -170,6 +183,7 @@ def dump_playbooks(request, index):
     from orochi.website.playbooks import (
         get_available_playbooks,
         get_playbook,
+        get_playbook_run_status,
         resolve_playbook_plugins,
     )
     from orochi.website.tasks import run_playbook_task
@@ -182,7 +196,7 @@ def dump_playbooks(request, index):
             return HttpResponseForbidden("Read-only users cannot execute playbooks.")
 
         playbook_id = request.POST.get("playbook_id")
-        pb = get_playbook(playbook_id)
+        pb = get_playbook(playbook_id, user=request.user)
         if not pb:
             return HttpResponseBadRequest("Unknown playbook ID.")
         if pb["operating_system"].lower() != dump.operating_system.lower():
@@ -192,6 +206,7 @@ def dump_playbooks(request, index):
             dump_pk=dump.pk,
             playbook_id=playbook_id,
             user_pk=request.user.pk,
+            force=request.POST.get("force") in ("1", "on", "true"),
         )
         launched_playbook = pb
         launch_message = f"Playbook '{pb['name']}' successfully enqueued (Task: {task_res.id})."
@@ -205,7 +220,9 @@ def dump_playbooks(request, index):
                 "playbook": pb,
                 "plugins": resolved_plugins,
                 "plugin_names": [p.name for p in resolved_plugins],
-                "is_ready": len(resolved_plugins) > 0,
+                "is_ready": len(resolved_plugins) > 0 or bool(pb.get("workflow")),
+                # State and stored rows of each chained plugin on this dump (#1544)
+                "run_status": get_playbook_run_status(dump, pb["id"]),
             }
         )
 
@@ -226,5 +243,92 @@ def dump_playbooks(request, index):
             "launch_message": launch_message,
             "readonly": not is_not_readonly(request.user),
             "is_standalone": not is_htmx,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["GET"])
+def workflow_editor(request, playbook_id: str | None = None):
+    """Graphical editor of workflow playbooks (audit B3): new, or an existing playbook.
+
+    Built-in playbooks and playbooks of other users open read-only and can be duplicated. A plain playbook opens as
+    Start -> Run plugins, so it can be turned into a workflow. Saving goes through ``/api/playbooks/``.
+    """
+    from django.http import Http404
+    from django.urls import reverse
+
+    from orochi.website.playbooks import get_playbook
+    from orochi.website.workflows import BLOCKS, FILTER_OPERATORS, IF_METRICS, IF_OPERATORS
+
+    playbook = None
+    if playbook_id:
+        playbook = get_playbook(playbook_id, user=request.user)
+        if playbook is None:
+            raise Http404("404")
+        if playbook["is_custom"] and not request.user.is_superuser:
+            from orochi.website.models import Playbook
+
+            owner_id = Playbook.objects.filter(playbook_id=playbook_id).values_list("user_id", flat=True).first()
+            if owner_id not in (None, request.user.pk):
+                raise Http404("404")
+
+    can_edit = is_not_readonly(request.user) and bool(
+        playbook is None or (playbook.get("is_custom") and playbook.get("can_delete"))
+    )
+    workflow = (playbook or {}).get("workflow")
+    if playbook and not workflow:
+        workflow = {
+            "version": 1,
+            "nodes": [
+                {"id": "start", "type": "start", "position": {"x": 60, "y": 160}},
+                {
+                    "id": "plugins",
+                    "type": "run_plugins",
+                    "config": {"plugins": playbook.get("plugins", [])},
+                    "position": {"x": 330, "y": 160},
+                },
+            ],
+            "edges": [{"from": "start", "port": "out", "to": "plugins"}],
+        }
+
+    plugins_by_os: dict[str, list[str]] = {}
+    for os_name, name in Plugin.objects.filter(disabled=False).order_by("name").values_list("operating_system", "name"):
+        plugins_by_os.setdefault(os_name, []).append(name)
+
+    return render(
+        request,
+        "website/workflow_editor.html",
+        {
+            "playbook": playbook,
+            "can_edit": can_edit,
+            "can_duplicate": is_not_readonly(request.user),
+            "palette": [
+                (t, BLOCKS[t]["label"], icon)
+                for t, icon in (
+                    ("run_plugins", "fa-puzzle-piece"),
+                    ("has_result", "fa-list-check"),
+                    ("filter", "fa-filter"),
+                    ("if", "fa-code-branch"),
+                    ("triage", "fa-shield-virus"),
+                    ("enrich_iocs", "fa-globe"),
+                    ("notify", "fa-bell"),
+                )
+            ],
+            "editor_data": {
+                "playbook_id": playbook["id"] if playbook and playbook.get("is_custom") else None,
+                "name": (playbook or {}).get("name", ""),
+                "description": (playbook or {}).get("description", ""),
+                "operating_system": (playbook or {}).get("operating_system", "Windows"),
+                "tags": (playbook or {}).get("tags", []),
+                "workflow": workflow,
+                "plugins_by_os": plugins_by_os,
+                "blocks": BLOCKS,
+                "filter_operators": list(FILTER_OPERATORS),
+                "if_metrics": list(IF_METRICS),
+                "if_operators": list(IF_OPERATORS),
+                "can_edit": can_edit,
+                "list_url": reverse("website:list_playbooks"),
+            },
         },
     )

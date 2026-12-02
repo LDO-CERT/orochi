@@ -35,25 +35,36 @@ for rule in rules:
         print(e)
 
 
-results = Result.objects.filter(result__in=[RESULT_STATUS_SUCCESS, RESULT_STATUS_ERROR])
+results = Result.objects.select_related("dump", "plugin").filter(
+    result__in=[RESULT_STATUS_SUCCESS, RESULT_STATUS_ERROR]
+)
 for result in results:
-    if values := Value.objects.filter(result=result):
+    if Value.objects.filter(result=result).exists():
         continue
-    s = Search(using=es_client, index=f"{result.dump.index}_{result.plugin.name.lower()}")
-    vals = s.execute()
-    info = [hit.to_dict() for hit in vals if hit.meta.index.split("_")[0] != ".kibana"]
-    values = []
-    for item in info:
-        tmp = {
-            k: v
-            for k, v in item.items()
-            if k
-            not in [
-                "orochi_createdAt",
-                "orochi_os",
-                "orochi_plugin",
-                "down_path",
-            ]
-        }
-        values.append(Value(result=result, value=tmp))
-    Value.objects.bulk_create(values)
+    index_name = f"{result.dump.index}_{result.plugin.name.lower()}"
+    try:
+        s = Search(using=es_client, index=index_name)
+        values = []
+        for hit in s.scan():
+            if hit.meta.index.split("_")[0] == ".kibana":
+                continue
+            item = hit.to_dict()
+            tmp = {
+                k: v
+                for k, v in item.items()
+                if k
+                not in (
+                    "orochi_createdAt",
+                    "orochi_os",
+                    "orochi_plugin",
+                    "down_path",
+                )
+            }
+            values.append(Value(result=result, value=tmp))
+            if len(values) >= 1000:
+                Value.objects.bulk_create(values, batch_size=1000)
+                values.clear()
+        if values:
+            Value.objects.bulk_create(values, batch_size=1000)
+    except Exception as exc:
+        print(f"Skipping {index_name}: {exc}")

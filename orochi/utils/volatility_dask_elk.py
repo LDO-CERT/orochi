@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import hashlib
+import io
 import json
 import logging
 import os
@@ -17,14 +18,13 @@ from urllib.request import pathname2url
 
 import attr
 import magic
-import requests
 import volatility3.plugins
 import vt
 from asgiref.sync import sync_to_async
-from bs4 import BeautifulSoup
 from clamdpy import ClamdUnixSocket
 from distributed import fire_and_forget, get_client
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import close_old_connections
 from regipy.exceptions import (
@@ -44,7 +44,6 @@ from volatility3.cli.text_renderer import (
     optional,
     quoted_optional,
 )
-from volatility3.cli.volshell.generic import NullFileHandler
 from volatility3.framework import (
     automagic,
     constants,
@@ -62,6 +61,7 @@ from volatility3.framework.configuration.requirements import (
 )
 from volatility3.framework.symbols import intermed
 
+from orochi.utils.symbol_sources import get_path_from_banner  # noqa: F401  (re-exported)
 from orochi.website.defaults import (
     DUMP_STATUS_COMPLETED,
     DUMP_STATUS_CREATED,
@@ -77,6 +77,7 @@ from orochi.website.defaults import (
     RESULT_STATUS_SUCCESS,
     RESULT_STATUS_UNSATISFIED,
     SERVICE_VIRUSTOTAL,
+    SymbolStatus,
 )
 from orochi.website.models import CustomRule, Dump, Result, Service, Value
 
@@ -90,9 +91,32 @@ COLOR_TIMELINER = {
 }
 
 
+class NullFileHandler(io.BytesIO, interfaces.plugins.FileHandlerInterface):
+    """File handler that discards plugin output files without keeping them in memory.
+
+    Defined here instead of importing ``volatility3.cli.volshell.generic``: importing volshell before the
+    plugins are loaded registers its plugin classes early, and Timeliner then fails the automagic of
+    sub-plugins such as PsScan, silently dropping their rows (#1556).
+    """
+
+    def __init__(self, preferred_name: str):
+        interfaces.plugins.FileHandlerInterface.__init__(self, preferred_name)
+        super().__init__()
+
+    def writelines(self, lines):
+        """Discard."""
+
+    def write(self, b: bytes):
+        """Discard, reporting the bytes as written."""
+        return len(b)
+
+
 def file_handler_class_factory(output_dir, file_list):
+    """Return the Volatility FileHandler class for a run: temp files collected in ``file_list``, or NullFileHandler without ``output_dir``."""
 
     class OrochiFileHandler(interfaces.plugins.FileHandlerInterface):
+        """Volatility file handler backed by a temporary file; on close it joins ``file_list`` so the caller can move it."""
+
         def __init__(self, filename: str):
             fd, self._name = tempfile.mkstemp(suffix=".vol3", prefix="tmp_")
             self._file = open(fd, mode="w+b")
@@ -111,14 +135,17 @@ def file_handler_class_factory(output_dir, file_list):
 
         @property
         def closed(self):
+            """True when the underlying file is closed."""
             return self._file.closed
 
         @property
         def mode(self):
+            """Mode of the underlying file."""
             return self._file.mode
 
         @property
         def name(self):
+            """Path of the underlying temporary file."""
             return self._file.name
 
         def getvalue(self) -> bytes:
@@ -128,6 +155,7 @@ def file_handler_class_factory(output_dir, file_list):
                 return this_file.read()
 
         def delete(self):
+            """Close and remove the temporary file."""
             self.close()
             os.remove(self._name)
 
@@ -162,6 +190,7 @@ class ReturnJsonRenderer(JsonRenderer):
     }
 
     def render(self, grid: interfaces.renderers.TreeGrid):
+        """Render a Volatility TreeGrid to ``(rows_by_id, tree)`` dictionaries with nested ``__children``."""
         final_output = ({}, [])
 
         def visitor(
@@ -169,6 +198,7 @@ class ReturnJsonRenderer(JsonRenderer):
             accumulator: tuple[dict[str, dict[str, Any]], list[dict[str, Any]]],
         ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
             # Nodes always have a path value, giving them a path_depth of at least 1, we use max just in case
+            """Turn one TreeGrid node into a row dict and attach it to its parent."""
             acc_map, final_tree = accumulator
             node_dict: dict[str, Any] = {"__children": []}
             line = []
@@ -282,6 +312,7 @@ def _choose_os_automagics_and_stackers(available_automagics, plugin, dump_obj=No
 
 
 def _vol3_config_cache_path(dump_index: str) -> Path:
+    """Path of the cached Volatility configuration (detected layers / symbols) of a dump."""
     return Path(settings.MEDIA_ROOT) / str(dump_index) / _VOL3_CONFIG_CACHE_FILENAME
 
 
@@ -344,7 +375,12 @@ def _apply_cached_vol3_config(ctx, plugin, plugin_config_path: str, cached_cfg: 
                 subset["primary." + k[len(layer_prefix) :]] = v
     if not subset:
         return False
-    ctx.config.splice(plugin_config_path, interfaces.configuration.HierarchicalDict(subset))
+    # Set the cached keys one by one: splice() would replace the whole plugin subtree and drop the user's
+    # parameters (pid, dump, ...) already written under it
+    for key, value in subset.items():
+        path = interfaces.configuration.path_join(plugin_config_path, key)
+        if path not in ctx.config:
+            ctx.config[path] = value
     return True
 
 
@@ -473,7 +509,7 @@ def run_regipy(filepath, plugins=False):
     try:
         registry_hive = RegistryHive(filepath)
         *a, index, _, hive_name = filepath.split("/")
-        dump = Dump.objects.get(index=index)
+        dump = Dump.all_objects.get(index=index)
         data = []
         try:
             data.extend(attr.asdict(entry) for entry in registry_hive.recurse_subkeys(registry_hive.root, as_json=True))
@@ -482,7 +518,10 @@ def run_regipy(filepath, plugins=False):
         with open(f"{filepath}.regipy.json", "w") as f:
             json.dump(json.loads(json.dumps(data).replace(r"\u0000", "")), f)
         if plugins:
-            plugin_to_run = [x for x in PLUGINS if x.NAME in settings.REGIPY_PLUGINS]
+            from orochi.website.runtime_settings import regipy_plugins
+
+            enabled = set(regipy_plugins())
+            plugin_to_run = [x for x in PLUGINS if x.NAME in enabled]
             for plugin_class in plugin_to_run:
                 plugin = plugin_class(registry_hive, as_json=True)
                 if plugin.can_run():
@@ -507,12 +546,23 @@ def run_regipy(filepath, plugins=False):
         logging.error(e)
 
 
+def _apply_runtime_isf_url() -> None:
+    """Use the remote ISF index currently set in Admin › Extra settings (changes apply without restart)."""
+    try:
+        from orochi.website.runtime_settings import apply_remote_isf_url
+
+        apply_remote_isf_url()
+    except Exception as exc:
+        logging.debug(f"Remote ISF setting not applied: {exc}")
+
+
 def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=False):
     """
     Execute a single plugin on a dump with optional params.
     If success data are sent to stored in value table.
     """
     close_old_connections()
+    _apply_runtime_isf_url()
 
     logging.info(f"[dump {dump_obj.name} - plugin {plugin_obj.name}] start")
 
@@ -521,6 +571,12 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
         result, created = Result.objects.get_or_create(plugin=plugin_obj, dump=dump_obj)
         result.result = RESULT_STATUS_RUNNING
         result.save()
+        # Record the run; rows of a previous run are archived as a snapshot first (#1674)
+        from orochi.website.result_history import start_run
+
+        result._run = start_run(
+            result, user_pk=user_pk, parameters=params or {}, reason="regipy" if regipy_plugins else "run"
+        )
 
         ctx = contexts.Context()
         constants.PARALLELISM = constants.Parallelism.Off
@@ -534,6 +590,7 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
                 continue
             seen_automagics.add(amagic)
         plugin = _resolve_volatility_plugin(plugin_list, plugin_obj.name)
+        result._plugin_cls = plugin
         if plugin is None:
             raise ValueError(f"Volatility 3 plugin '{plugin_obj.name}' not found in loaded plugins.")
         base_config_path = "plugins"
@@ -610,23 +667,17 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
 
             logging.debug(f"[dump {dump_obj.pk} - plugin {plugin_obj.name}] params: {ctx.config}")
 
-        # Scope Timeliner sub-plugins to the dump's OS unless caller supplied an explicit plugin_filter
-        if (
-            plugin_obj.name == "timeliner.Timeliner"
-            and not (params and params.get("plugin_filter"))
-            and dump_obj.operating_system in ("Linux", "Mac", "Windows")
-        ):
-            filter_path = interfaces.configuration.path_join(plugin_config_path, "plugin_filter")
-            ctx.config[filter_path] = [dump_obj.operating_system.lower()]
-
-        # Snapshot base config before applying cached automagic config so we can cleanly retry on stale cache
+        # Do not override Timeliner's sub-plugin discovery with synthetic filters or partial
+        # cached configs: let Volatility 3 resolve every applicable TimeLinerInterface plugin
+        # (including PsScan and PsList) identically to the CLI unless caller passed plugin-filter.
         base_config_snapshot = dict(ctx.config)
         used_cached_config = False
-        cached_cfg = _load_vol3_config_cache(dump_obj, file_name)
-        if cached_cfg:
-            used_cached_config = _apply_cached_vol3_config(ctx, plugin, plugin_config_path, cached_cfg)
-            if used_cached_config:
-                logging.info(f"[dump {dump_obj.name} - plugin {plugin_obj.name}] using cached vol3 config")
+        if plugin_obj.name != "timeliner.Timeliner":
+            cached_cfg = _load_vol3_config_cache(dump_obj, file_name)
+            if cached_cfg:
+                used_cached_config = _apply_cached_vol3_config(ctx, plugin, plugin_config_path, cached_cfg)
+                if used_cached_config:
+                    logging.info(f"[dump {dump_obj.name} - plugin {plugin_obj.name}] using cached vol3 config")
 
         try:
             # RUN PLUGIN
@@ -672,6 +723,7 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
                 return
 
         _save_vol3_config_cache(dump_obj, file_name, constructed)
+        result._constructed = constructed
         try:
             runned_plugin = constructed.run()
         except Exception as excp:
@@ -732,18 +784,14 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
                     if plugin_obj.regipy_check or regipy_plugins:
                         fire_and_forget(dask_client.submit(run_regipy, output_path, regipy_plugins))
 
-            save_result_status(result, RESULT_STATUS_SUCCESS, error, "Data saved")
+            # Persist all Value rows BEFORE marking the Result as SUCCESS so any API client,
+            # export, report, or notification observing SUCCESS immediately sees all rows (#1666).
             values_create_list = [Value(value=x, result=result) for x in json_data]
             Value.objects.bulk_create(values_create_list, batch_size=5000)
+            result._rows = json_data
+            save_result_status(result, RESULT_STATUS_SUCCESS, error, "Data saved")
 
-            # Trigger background full-text indexing task if values were created
-            if values_create_list:
-                try:
-                    from orochi.website.tasks import index_result_values_task
-
-                    index_result_values_task.enqueue(result.pk)
-                except Exception as idx_err:
-                    logging.debug(f"[dump {dump_obj.name}] Could not enqueue indexing task: {idx_err}")
+            # Value.search_vector is a stored GeneratedField: PostgreSQL indexes rows on insert
 
             # If this is a core behavioral triage plugin, trigger background triage risk scoring
             core_triage_plugins = (
@@ -786,78 +834,25 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
 
 
 def save_result_status(result, status, description, message):
+    """Store status and description of a plugin Result, close its run record and log the message."""
     result.result = status
     result.description = description
     result.save()
+    if (run := getattr(result, "_run", None)) is not None and status not in (RESULT_STATUS_RUNNING,):
+        try:
+            from orochi.website.result_history import finish_run
+
+            finish_run(
+                run,
+                status=status,
+                rows=getattr(result, "_rows", None),
+                constructed=getattr(result, "_constructed", None),
+                plugin=getattr(result, "_plugin_cls", None),
+            )
+        except Exception as exc:
+            logging.warning(f"Run record of {result} not completed: {exc}")
+        result._run = None
     logging.debug(f"[dump {result.dump.name} - plugin {result.plugin.name}] {message}")
-
-
-def get_path_from_banner(banner):
-    """Find web url for symbols parsing banner"""
-    if m := re.match(BANNER_REGEX, banner):
-        m.groupdict()
-
-        # UBUNTU
-        if "ubuntu" in m["gcc"].lower() or "ubuntu" in m["info"].lower():
-            arch = None
-            if banner.lower().find("amd64") != -1:
-                arch = "amd64"
-            elif banner.lower().find("arm64") != -1:
-                arch = "arm64"
-            elif banner.lower().find("i386") != -1:
-                arch = "i386"
-            else:
-                return ["[OS wip] insert here symbols url!"]
-            package_name = f"linux-image-{m['kernel']}"
-            package_alternative_name = f"linux-image-unsigned-{m['kernel']}"
-            url = "http://ddebs.ubuntu.com/ubuntu/pool/main/l/linux/"
-            try:
-                html_text = requests.get(url, timeout=5).text
-                soup = BeautifulSoup(html_text, "html.parser")
-                for link in soup.find_all("a"):
-                    if link.get("href", None):
-                        if link.get("href").find(package_name) != -1 and link.get("href").find(arch) != -1:
-                            down_url = f"{url}{link.get('href')}"
-                            return [down_url]
-                        if link.get("href").find(package_alternative_name) != -1 and link.get("href").find(arch) != -1:
-                            down_url = f"{url}{link.get('href')}"
-                            return [down_url]
-            except Exception:
-                return ["[Download fail] insert here symbols url!"]
-
-        # DEBIAN
-        elif "debian" in m["gcc"].lower() or "debian" in m["info"].lower():
-            arch = None
-            if banner.lower().find("amd64") != -1:
-                arch = "amd64"
-            elif banner.lower().find("arm64") != -1:
-                arch = "arm64"
-            elif banner.lower().find("i386") != -1:
-                arch = "i386"
-            else:
-                return ["[OS wip] insert here symbols url!"]
-            package_name = f"linux-image-{m['kernel']}-dbg"
-            try:
-                url = "https://deb.sipwise.com/debian/pool/main/l/linux/"
-                html_text = requests.get(url, timeout=5).text
-                soup = BeautifulSoup(html_text, "html.parser")
-                for link in soup.find_all("a"):
-                    href = link.get("href", None)
-                    if href and link.get("href").find(package_name) != -1:
-                        try:
-                            p_kernel, p_info, p_arch = href.split("_")
-                            p_arch = p_arch.split(".")[0]
-                            if p_kernel.find(package_name) != -1 and m["info"].find(p_info) != -1 and p_arch == arch:
-                                down_url = f"{url}{href}"
-                                return [down_url]
-                        except Exception:
-                            print(href.split("_"))
-                            return ["[Download fail] insert here symbols url!"]
-            except Exception:
-                return ["[Download fail] insert here symbols url!"]
-        else:
-            return ["[OS wip] insert here symbols url!"]
-    return ["[Banner parse fail] insert here symbols url!"]
 
 
 def get_banner(result):
@@ -883,6 +878,7 @@ def check_runnable(dump_pk, operating_system, banner):
     Returns:
         True if the dump is runnable, False otherwise.
     """
+    _apply_runtime_isf_url()
     if operating_system == "Windows":
         try:
             ctx = contexts.Context()
@@ -954,6 +950,7 @@ def refresh_symbols():
 
 
 def unzip(dump, filepath, extract_path, password):
+    """Extract an uploaded archive with 7z (optional password) and return the path of the memory image."""
     dump.status = DUMP_STATUS_UNZIPPING
     dump.save()
 
@@ -963,8 +960,8 @@ def unzip(dump, filepath, extract_path, password):
     else:
         subprocess.call([seven_z_path, "e", f"{filepath}", f"-o{extract_path}", "-y"])
 
-    os.unlink(filepath)
-    extracted_files = [str(x) for x in Path(extract_path).glob("**/*") if x.is_file()]
+    archive = Path(filepath).resolve()
+    extracted_files = [str(x) for x in Path(extract_path).glob("**/*") if x.is_file() and x.resolve() != archive]
     newpath = None
     if len(extracted_files) == 1:
         newpath = extracted_files[0]
@@ -972,6 +969,19 @@ def unzip(dump, filepath, extract_path, password):
         for x in extracted_files:
             if x.lower().endswith(".vmem"):
                 newpath = x
+    # Remove the archive only once its memory image is out: a failed extraction must not destroy the dump.
+    # With KEEP_ORIGINAL_UPLOAD the archive is kept as received (evidence preservation, #1674 FR-1).
+    if newpath:
+        from orochi.website.integrity import keep_original_upload
+
+        if keep_original_upload():
+            original_dir = Path(extract_path) / "original"
+            original_dir.mkdir(parents=True, exist_ok=True)
+            kept = shutil.move(filepath, original_dir / Path(filepath).name)
+            dump.original_path = str(kept)
+            dump.save(update_fields=["original_path"])
+        else:
+            os.unlink(filepath)
     return newpath
 
 
@@ -979,21 +989,161 @@ def finalize_dump(results, dump_pk):
     """Callback task executed after all automatic plugins have finished."""
     close_old_connections()
     try:
-        dump = Dump.objects.get(pk=dump_pk)
+        dump = Dump.all_objects.get(pk=dump_pk)
         dump.status = DUMP_STATUS_COMPLETED
         dump.save()
         logging.info(f"[dump {dump_pk}] all automatic plugins completed, status marked Completed")
+        if dump.host_id:
+            # Diff with the previous dump of the same host (audit B4); never blocks the completion
+            try:
+                from orochi.website.tasks import compute_host_diff_task
+
+                compute_host_diff_task.enqueue(dump.pk)
+            except Exception as exc:
+                logging.warning(f"[dump {dump_pk}] host diff not queued: {exc}")
     except Exception as e:
         logging.error(f"[dump {dump_pk}] Error finalizing dump: {e}")
     finally:
         close_old_connections()
 
 
+def mark_automatic_plugins(dump, user_pk) -> int:
+    """Mark the automatic plugins of ``user_pk`` (or of the dump author) as running and the others as not started.
+
+    Used after symbols become available: missing symbols disable every plugin, which loses which ones were
+    automatic. Returns how many plugins will run.
+    """
+    from orochi.website.models import UserPlugin
+    from orochi.website.roles import can_execute_plugin
+
+    user_pk = user_pk or dump.author_id
+    user = get_user_model().objects.filter(pk=user_pk).first()
+    automatic = set(UserPlugin.objects.filter(user_id=user_pk, automatic=True).values_list("plugin_id", flat=True))
+    running = 0
+    for result in dump.result_set.select_related("plugin").exclude(plugin__name="banners.Banners"):
+        run = result.plugin_id in automatic and user is not None and can_execute_plugin(user, result.plugin)
+        result.result = RESULT_STATUS_RUNNING if run else RESULT_STATUS_NOT_STARTED
+        result.save(update_fields=["result"])
+        running += run
+    return running
+
+
+def dispatch_automatic_plugins(dump, user_pk, restart=None, dask_client=None) -> int:
+    """Submit the plugins marked as running (or the ``restart`` ones) to Dask and chain ``finalize_dump``.
+
+    Returns the number of submitted plugins.
+    """
+    dump_pk = dump.pk
+    dask_client = dask_client or get_client()
+    tasks_list = dump.result_set.exclude(result__in=[RESULT_STATUS_DISABLED, RESULT_STATUS_NOT_STARTED])
+    if dump.operating_system == "Linux":
+        tasks_list = tasks_list.exclude(plugin__name="banners.Banners")
+    elif dump.operating_system == "Windows":
+        tasks_list = tasks_list.exclude(plugin__name="windows.registry.hivelist.HiveList")
+
+    if restart:
+        tasks_list = tasks_list.filter(plugin__pk__in=restart)
+
+    logging.debug(f"[dump {dump_pk}] tasks submitted")
+    tasks_len = len(tasks_list)
+    futures = dask_client.map(
+        run_plugin,
+        [dump] * tasks_len,
+        [result.plugin for result in tasks_list],
+        [None] * tasks_len,
+        [user_pk] * tasks_len,
+    )
+    # Chain finalize_dump non-blockingly so manage_upload frees its worker slot immediately
+    if type(dask_client).__name__ in ("MagicMock", "Mock") or getattr(dask_client, "_is_mock", False):
+        if hasattr(dask_client, "gather"):
+            with contextlib.suppress(Exception):
+                _ = dask_client.gather(futures)
+        finalize_dump(None, dump_pk)
+    else:
+        finalize_future = dask_client.submit(
+            finalize_dump,
+            futures,
+            dump_pk,
+            key=f"finalize_dump_{dump_pk}",
+        )
+        fire_and_forget(finalize_future)
+    logging.debug(f"[dump {dump_pk}] tasks dispatched and chained non-blockingly")
+    return tasks_len
+
+
+def trigger_auto_playbooks(dump, user_pk) -> list[str]:
+    """Queue the playbooks the uploader enabled for auto-run on this OS (#1544); never raises."""
+    try:
+        from orochi.website.playbooks import trigger_auto_playbooks_for_dump
+
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        launched = trigger_auto_playbooks_for_dump(dump, user)
+        if launched:
+            logging.info(f"[dump {dump.pk}] auto-run playbooks queued: {', '.join(launched)}")
+        return launched
+    except Exception as exc:
+        logging.warning(f"[dump {dump.pk}] auto-run playbooks not queued: {exc}")
+        return []
+
+
+def handle_missing_symbols(dump, user_pk, diagnosis: dict | None = None) -> None:
+    """Tell the users why the symbols of ``dump`` are missing and, with ``AUTO_RESOLVE_SYMBOLS``, build them."""
+    from extra_settings.models import Setting
+
+    from orochi.website.symbols_assistant import notify_symbols
+
+    user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+    diagnosis = diagnosis or {}
+    if dump.operating_system != "Linux":
+        notify_symbols(dump, f"symbols are missing: {diagnosis.get('message') or 'open Symbols to fix them.'}", user)
+        return
+    if not dump.banner:
+        notify_symbols(
+            dump,
+            "no Linux kernel banner found in the dump, so its symbols cannot be identified. "
+            "Upload the kernel debug package or the ISF from Symbols.",
+            user,
+        )
+        return
+    kernel = diagnosis.get("kernel") or dump.banner
+    suggested = dump.suggested_symbols_path or []
+    urls = [u for u in suggested if u and not u.startswith("[")]
+    if not urls:
+        reason = suggested[0] if suggested else "no debug package found"
+        notify_symbols(
+            dump,
+            f"no symbols for kernel {kernel} ({reason}). Upload the debug package or the ISF from Symbols.",
+            user,
+        )
+        return
+    if not Setting.get("AUTO_RESOLVE_SYMBOLS", default=False):
+        notify_symbols(
+            dump,
+            f"no symbols for kernel {kernel}. Its debug package is available: build the ISF from Symbols "
+            "(or enable the AUTO_RESOLVE_SYMBOLS setting to do it automatically).",
+            user,
+        )
+        return
+    from orochi.utils.download_symbols import package_name_from_url
+    from orochi.website.tasks import download_symbols_task
+
+    notify_symbols(
+        dump,
+        f"no symbols for kernel {kernel}: downloading {package_name_from_url(urls[0])} to build them automatically.",
+        user,
+    )
+    download_symbols_task.enqueue(url_list=urls, dump_pk=dump.pk, user_pk=user_pk, run_automatic=True)
+
+
 def manage_upload(dump_pk, user_pk, password, restart, move):
+    """Process a new or restarted dump: unzip, hash, detect the banner and symbols, then run automatic plugins.
+
+    Windows dumps also get the regipy plugins on the registry hives.
+    """
     close_old_connections()
     try:
         dask_client = get_client()
-        dump = Dump.objects.get(pk=dump_pk)
+        dump = Dump.all_objects.get(pk=dump_pk)
         logging.debug(f"[dump {dump_pk}] Processing")
 
         if not restart:
@@ -1005,7 +1155,13 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
 
             extract_path = f"{settings.MEDIA_ROOT}/{dump.index}"
             source_path = ensure_local_dump_path(dump)
+            # Without the folder, shutil.move would rename the file to "<index>" instead of moving it inside
+            Path(extract_path).mkdir(parents=True, exist_ok=True)
             filepath = shutil.move(source_path, extract_path) if move else source_path
+            # Hash the evidence exactly as received, before any processing (#1674 FR-1)
+            from orochi.website.integrity import record_received
+
+            record_received(dump, filepath, user_pk=user_pk)
             filetype = magic.from_file(filepath, mime=True)
 
             if filetype in MAGIC_ARCHIVE_MIMETYPES:
@@ -1042,6 +1198,9 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
             dump.sha256, dump.md5 = hash_checksum(newpath)
             dump.status = DUMP_STATUS_CREATED
             dump.save()
+            from orochi.website.integrity import record_image
+
+            record_image(dump, user_pk=user_pk)
             banner = False
 
             # check symbols using banners
@@ -1078,49 +1237,28 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
 
         # Restart or unzip+banner ok, run all automatic plugins
         if restart or check_runnable(dump.pk, dump.operating_system, dump.banner):
-            tasks_list = dump.result_set.exclude(result__in=[RESULT_STATUS_DISABLED, RESULT_STATUS_NOT_STARTED])
-            if dump.operating_system == "Linux":
-                tasks_list = tasks_list.exclude(plugin__name="banners.Banners")
-            elif dump.operating_system == "Windows":
-                tasks_list = tasks_list.exclude(plugin__name="windows.registry.hivelist.HiveList")
-
-            if restart:
-                tasks_list = tasks_list.filter(plugin__pk__in=restart)
-
-            logging.debug(f"[dump {dump_pk}] tasks submitted")
-            tasks_len = len(tasks_list)
-            futures = dask_client.map(
-                run_plugin,
-                [dump] * tasks_len,
-                [result.plugin for result in tasks_list],
-                [None] * tasks_len,
-                [user_pk] * tasks_len,
-            )
-            # Chain finalize_dump non-blockingly so manage_upload frees its worker slot immediately
-            if type(dask_client).__name__ in ("MagicMock", "Mock") or getattr(dask_client, "_is_mock", False):
-                if hasattr(dask_client, "gather"):
-                    with contextlib.suppress(Exception):
-                        _ = dask_client.gather(futures)
-                finalize_dump(None, dump_pk)
-            else:
-                finalize_future = dask_client.submit(
-                    finalize_dump,
-                    futures,
-                    dump_pk,
-                    key=f"finalize_dump_{dump_pk}",
-                )
-                fire_and_forget(finalize_future)
-            logging.debug(f"[dump {dump_pk}] tasks dispatched and chained non-blockingly")
+            if restart and dump.status != DUMP_STATUS_CREATED:
+                # Restarted plugins: Processing until finalize_dump marks the dump Completed again
+                dump.status = DUMP_STATUS_CREATED
+                dump.save(update_fields=["status"])
+            if not restart and dump.symbol_status != SymbolStatus.OK:
+                # Symbols were just verified: the persisted state is meaningful before any plugin runs (#1553)
+                dump.symbol_status = SymbolStatus.OK
+                dump.save(update_fields=["symbol_status"])
+            dispatch_automatic_plugins(dump, user_pk, restart=restart, dask_client=dask_client)
+            if not restart:
+                trigger_auto_playbooks(dump, user_pk)
         else:
             # This takes time so we do this one time only
             if dump.banner:
                 dump.suggested_symbols_path = get_path_from_banner(dump.banner)
             dump.status = DUMP_STATUS_MISSING_SYMBOLS
             dump.save()
+            diagnosis = {}
             try:
                 from orochi.website.symbols_assistant import diagnose_symbols
 
-                diagnose_symbols(dump)
+                diagnosis = diagnose_symbols(dump)
             except Exception as exc:
                 logging.warning(f"[dump {dump_pk}] Diagnosis error in manage_upload: {exc}")
             logging.error(f"[dump {dump_pk}] symbols non available. Disabling all plugins")
@@ -1130,8 +1268,13 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
                 else dump.result_set.exclude(plugin__name="banners.Banners")
             )
             tasks_list.update(result=RESULT_STATUS_DISABLED)
+            handle_missing_symbols(dump, user_pk, diagnosis)
     except Exception as excp:
         logging.error(f"[dump {dump_pk}] - {excp}")
+        # The dump may be gone (deleted while queued): nothing to mark
+        dump = Dump.all_objects.filter(pk=dump_pk).first()
+        if dump is None:
+            return
         dump.description = traceback.format_exc()
         dump.status = DUMP_STATUS_ERROR
         dump.save()

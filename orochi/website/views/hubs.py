@@ -1,19 +1,18 @@
 import json
+from urllib.parse import urlparse
 
 import requests
 from django.contrib.auth.decorators import login_required
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import F, Q
+from django.db.models import F
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, render
 from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user
 
 from orochi.backends.dask_client import get_dask_client
 from orochi.website.ai_narrative import generate_dump_narrative, get_local_ollama_config
 from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
-from orochi.website.detection.engine import evaluate_dump_triage
 from orochi.website.forensic_utils import compute_dump_triage_summary, format_narrative_markdown
 from orochi.website.models import (
     Case,
@@ -24,9 +23,17 @@ from orochi.website.models import (
     Result,
     Value,
 )
-from orochi.website.secrets_scanner import scan_dump_for_secrets
 from orochi.website.temporal import compute_temporal_diff
-from orochi.website.views.common import is_not_readonly
+from orochi.website.views.common import is_not_readonly, user_can_see_dump
+
+# Rows per side rendered by the plugin diff: jsondiffpatch runs in the browser and stalls on huge arrays.
+DIFF_VIEW_PAGE_SIZE = 1000
+
+
+def _json_for_script(data) -> str:
+    """JSON safe to embed in an inline ``<script>`` (memory strings may contain ``</script>``)."""
+    text = json.dumps(data, cls=DjangoJSONEncoder)
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
 @login_required
@@ -34,15 +41,24 @@ def diff_view(request, index_a, index_b, plugin):
     """Compare json views"""
     dump1 = get_object_or_404(Dump, index=index_a)
     dump2 = get_object_or_404(Dump, index=index_b)
-    if dump1 not in get_objects_for_user(request.user, "website.can_see") or dump2 not in get_objects_for_user(
-        request.user, "website.can_see"
-    ):
+    if not user_can_see_dump(request.user, dump1) or not user_can_see_dump(request.user, dump2):
         raise Http404("404")
 
+    try:
+        page = max(1, int(request.GET.get("page", "1")))
+    except ValueError:
+        page = 1
+    offset = (page - 1) * DIFF_VIEW_PAGE_SIZE
+
+    def _rows_qs(target_dump: Dump):
+        return Value.objects.filter(
+            result__plugin__name=plugin, result__dump=target_dump, result__result=RESULT_STATUS_SUCCESS
+        )
+
     def _collect_rows(target_dump: Dump) -> list[dict]:
+        """One page of successful rows of a plugin on one dump, annotated with plugin and dump metadata."""
         qs = (
-            Value.objects.select_related("result__plugin", "result__dump")
-            .filter(result__plugin__name=plugin, result__dump=target_dump, result__result=RESULT_STATUS_SUCCESS)
+            _rows_qs(target_dump)
             .annotate(
                 orochi_plugin=F("result__plugin__name"),
                 orochi_name=F("result__dump__name"),
@@ -58,9 +74,10 @@ def diff_view(request, index_a, index_b, plugin):
                 "orochi_createdAt",
                 "value",
             )
+            .order_by("pk")
         )
         rows = []
-        for item in qs.iterator(chunk_size=2000):
+        for item in qs[offset : offset + DIFF_VIEW_PAGE_SIZE]:
             tmp = {k: item[k] for k in item.keys() - {"value"}}
             if isinstance(item["value"], dict):
                 tmp.update(item["value"])
@@ -69,17 +86,35 @@ def diff_view(request, index_a, index_b, plugin):
 
     info_a = _collect_rows(dump1)
     info_b = _collect_rows(dump2)
+    total_a = _rows_qs(dump1).count()
+    total_b = _rows_qs(dump2).count()
+    total = max(total_a, total_b)
+    last_page = max(1, -(-total // DIFF_VIEW_PAGE_SIZE))
     return render(
         request,
         "website/diff_view.html",
         {
-            "info_a": json.dumps(info_a, cls=DjangoJSONEncoder),
-            "info_b": json.dumps(info_b, cls=DjangoJSONEncoder),
+            "info_a": _json_for_script(info_a),
+            "info_b": _json_for_script(info_b),
             "index_a": index_a,
             "index_b": index_b,
             "dump_a": dump1,
             "dump_b": dump2,
             "plugin": plugin,
+            "diff_page": {
+                "page": page,
+                "page_size": DIFF_VIEW_PAGE_SIZE,
+                "first_row": offset + 1 if max(len(info_a), len(info_b)) else 0,
+                "last_row": offset + max(len(info_a), len(info_b)),
+                "total_a": total_a,
+                "total_b": total_b,
+                "shown_a": len(info_a),
+                "shown_b": len(info_b),
+                "capped": total > DIFF_VIEW_PAGE_SIZE,
+                "prev_page": page - 1 if page > 1 else None,
+                "next_page": page + 1 if page < last_page else None,
+                "last_page": last_page,
+            },
         },
     )
 
@@ -89,13 +124,12 @@ def temporal_diff(request, index_a, index_b):
     """Temporal diff view for comparing two captures (same host T1 vs T2)."""
     dump1 = get_object_or_404(Dump, index=index_a)
     dump2 = get_object_or_404(Dump, index=index_b)
-    user_dumps = get_objects_for_user(request.user, "website.can_see")
-    if dump1 not in user_dumps or dump2 not in user_dumps:
+    if not user_can_see_dump(request.user, dump1) or not user_can_see_dump(request.user, dump2):
         raise Http404("404")
 
     reverse_order = request.GET.get("reverse") in ["1", "true", "True"]
     diff_data = compute_temporal_diff(dump1, dump2, reverse=reverse_order)
-    user_cases = Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user)).distinct()
+    user_cases = Case.objects.visible_to(request.user)
 
     return render(
         request,
@@ -115,13 +149,18 @@ def temporal_diff(request, index_a, index_b):
 def dump_secrets(request, index):
     """View and scan secrets for a specific memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
+    task_enqueued = False
     if request.method == "POST":
         if not is_not_readonly(request.user):
             return HttpResponseForbidden("Read-only users cannot run secrets scanner.")
-        scan_dump_for_secrets(dump)
+        from orochi.website.tasks import enqueue_hub_task, scan_dump_secrets_task
+
+        task_enqueued, _ = enqueue_hub_task("secrets", scan_dump_secrets_task, dump, request.user.pk)
+
+    from orochi.website.tasks import is_hub_task_running
 
     secrets = dump.secrets.all()
     is_htmx = getattr(request, "htmx", False)
@@ -135,6 +174,8 @@ def dump_secrets(request, index):
             "categories": DumpSecret.CATEGORY_CHOICES,
             "readonly": not is_not_readonly(request.user),
             "is_standalone": not is_htmx,
+            "task_enqueued": task_enqueued,
+            "task_running": is_hub_task_running("secrets", dump.pk),
         },
     )
 
@@ -144,14 +185,19 @@ def dump_secrets(request, index):
 def dump_triage(request, index):
     """View and evaluate behavioral triage rules and risk scoring for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
+    task_enqueued = False
     if request.method == "POST":
         if not is_not_readonly(request.user):
             return HttpResponseForbidden("Read-only users cannot run triage evaluation.")
-        evaluate_dump_triage(dump)
+        from orochi.website.tasks import enqueue_hub_task, evaluate_dump_triage_task
+
+        task_enqueued, _ = enqueue_hub_task("triage", evaluate_dump_triage_task, dump, request.user.pk)
         dump.refresh_from_db()
+
+    from orochi.website.tasks import is_hub_task_running
 
     summary = compute_dump_triage_summary(dump)
     is_htmx = getattr(request, "htmx", False)
@@ -166,8 +212,84 @@ def dump_triage(request, index):
             "risk_level": summary["risk_level"],
             "severity_kpis": summary["severity_kpis"],
             "mitre_techniques": summary["mitre_techniques"],
+            "suppressed_count": summary["suppressed_count"],
             "readonly": not is_not_readonly(request.user),
             "is_standalone": not is_htmx,
+            "task_enqueued": task_enqueued,
+            "task_running": is_hub_task_running("triage", dump.pk),
+        },
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def triage_finding_disposition(request, index, finding_id):
+    """Update a TriageFinding's disposition (open/false_positive/accepted/escalated) and optionally suppress it (B1)."""
+    from django.utils import timezone
+
+    from orochi.website.detection.engine import recalculate_dump_risk_score
+    from orochi.website.models import TriageFinding, TriageSuppressionRule
+
+    dump = get_object_or_404(Dump, index=index)
+    if not user_can_see_dump(request.user, dump):
+        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not is_not_readonly(request.user):
+        return HttpResponseForbidden("Read-only users cannot update triage findings.")
+
+    finding = get_object_or_404(TriageFinding, pk=finding_id, dump=dump)
+    new_status = (request.POST.get("status") or "").strip()
+    valid_statuses = {c[0] for c in TriageFinding.STATUS_CHOICES}
+    if new_status not in valid_statuses:
+        return HttpResponse("Invalid status", status=400)
+
+    note = (request.POST.get("disposition_note") or "").strip()
+    finding.status = new_status
+    finding.disposition_note = note
+    finding.disposition_by = request.user
+    finding.disposition_at = timezone.now()
+
+    if (
+        request.POST.get("create_suppression") in ("1", "true", "on")
+        and new_status == TriageFinding.STATUS_FALSE_POSITIVE
+    ):
+        scope = (request.POST.get("suppression_scope") or TriageSuppressionRule.SCOPE_GLOBAL).strip()
+        if scope not in {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}:
+            scope = TriageSuppressionRule.SCOPE_GLOBAL
+        rule = TriageSuppressionRule.objects.create(
+            name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
+            rule_id=finding.rule_id,
+            entity_pattern=(finding.entity or "")[:255],
+            scope=scope,
+            host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
+            reason=note or f"Marked false positive on dump {dump.name}",
+            created_by=request.user,
+            is_active=True,
+        )
+        finding.suppressed_by_rule = rule
+    elif new_status == TriageFinding.STATUS_OPEN:
+        finding.suppressed_by_rule = None
+
+    finding.save(update_fields=["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"])
+    recalculate_dump_risk_score(dump)
+    dump.refresh_from_db()
+
+    summary = compute_dump_triage_summary(dump)
+    is_htmx = getattr(request, "htmx", False)
+    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
+    return render(
+        request,
+        template,
+        {
+            "dump": dump,
+            "findings": summary["findings"],
+            "risk_level": summary["risk_level"],
+            "severity_kpis": summary["severity_kpis"],
+            "mitre_techniques": summary["mitre_techniques"],
+            "suppressed_count": summary["suppressed_count"],
+            "readonly": False,
+            "is_standalone": not is_htmx,
+            "task_enqueued": False,
+            "task_running": False,
         },
     )
 
@@ -177,7 +299,7 @@ def dump_triage(request, index):
 def dump_process_tree(request, index):
     """View interactive visual process tree for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.process_tree import build_process_tree
@@ -210,7 +332,7 @@ def dump_process_tree(request, index):
 def dump_narrative(request, index):
     """Generate and display natural-language first-pass triage narrative with local Ollama."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     error = None
@@ -249,6 +371,7 @@ def dump_narrative(request, index):
             "history": history,
             "available_models": available_models,
             "current_model": (latest_narrative.model_name if latest_narrative else default_model),
+            "ollama_host": urlparse(base_url).netloc or base_url,
             "error": error,
             "readonly": not is_not_readonly(request.user),
             "is_standalone": not is_htmx,
@@ -261,7 +384,7 @@ def dump_narrative(request, index):
 def dump_narrative_export(request, index, narrative_id):
     """Export verified AI narrative as a standalone Markdown document."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to access this dump.")
 
     narrative = get_object_or_404(DumpNarrative, pk=narrative_id, dump=dump)
@@ -277,7 +400,7 @@ def dump_narrative_export(request, index, narrative_id):
 def dump_network(request, index):
     """View interactive network topology graph and geo-map for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
@@ -307,7 +430,7 @@ def dump_network(request, index):
 def partial_dump_network(request, index):
     """Render HTMX partial for network topology graph and geo-map."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
@@ -334,7 +457,7 @@ def dump_process_dossier(request, index, pid: int):
     missing forensic plugins on Dask.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.process_dossier import build_process_dossier

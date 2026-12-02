@@ -5,23 +5,23 @@ import mmap
 import os
 import re
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, Q
-from django.http import Http404, HttpResponseForbidden, JsonResponse
-from django.http.response import HttpResponse
+from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound, JsonResponse
+from django.http.response import FileResponse, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
 from django.utils.html import escape
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user, get_perms
+from guardian.shortcuts import get_objects_for_user, get_users_with_perms
 from pymisp import MISPEvent, MISPObject
 from pymisp.tools import FileObject
 
@@ -34,9 +34,11 @@ from orochi.utils.volatility_dask_elk import get_parameters
 from orochi.website.defaults import (
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_EMPTY,
+    RESULT_STATUS_ERROR,
     RESULT_STATUS_NOT_STARTED,
     RESULT_STATUS_RUNNING,
     RESULT_STATUS_SUCCESS,
+    RESULT_STATUS_UNSATISFIED,
     SERVICE_CAPE,
     SERVICE_MISP,
 )
@@ -59,6 +61,7 @@ from orochi.website.models import (
     ValueAnnotation,
 )
 from orochi.website.plugin_summaries import build_plugin_analysis_summaries
+from orochi.website.result_query import apply_column_sort, apply_json_column_filters
 from orochi.website.roles import (
     ROLE_ANALYST,
     can_execute_plugin,
@@ -77,6 +80,7 @@ from orochi.website.views.common import (
     is_not_readonly,
     resolve_dump_file,
     role_required,
+    user_can_see_dump,
 )
 from orochi.website.views.hubs import (
     diff_view,
@@ -95,6 +99,7 @@ logger = logging.getLogger(__name__)
 
 
 def _views_pkg():
+    """The ``orochi.website.views`` package, so tests can patch helpers exposed there."""
     return sys.modules["orochi.website.views"]
 
 
@@ -187,7 +192,7 @@ def generate(request):
     # GET DICT OF COLOR AND CHECK PERMISSIONS
     dumps = Dump.objects.filter(index__in=indexes)
     for dump in dumps:
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     # GET ALL RESULTS
@@ -232,15 +237,15 @@ def generate(request):
                 )
             res = res.filter(search_q)
 
-    # second filtering on each column (dump/plugin in SQL, plus JSONB coarse pre-filter)
-    has_json_col_filters = False
-    if filters:
-        for k, v in dict_filters.items():
-            if k.startswith("orochi_"):
-                res = res.filter(**{f"{k}__icontains": v})
-            else:
-                has_json_col_filters = True
-                res = res.filter(value__icontains=v)
+    # second filtering on each column: dump/plugin annotations, then JSONB keys, all in SQL
+    json_col_filters = {}
+    for k, v in dict_filters.items():
+        if k.startswith("orochi_"):
+            res = res.filter(**{f"{k}__icontains": v})
+        else:
+            json_col_filters[k] = v
+    if json_col_filters:
+        res = apply_json_column_filters(res, json_col_filters)
 
     try:
         _ = Service.objects.get(name=SERVICE_MISP)
@@ -253,6 +258,7 @@ def generate(request):
     actions_idx = ui_columns.index("actions") if has_actions else -1
 
     def _build_list_row(item):
+        """Build one DataTables row (cells in column order, with action buttons) from a plugin value."""
         val = item["value"]
         color = item["orochi_color"]
         list_row = []
@@ -278,55 +284,24 @@ def generate(request):
                 list_row.append("-")
         return list_row
 
-    # Fast-path SQL pagination when no explicit order[0][column] or JSON column post-filter is active
-    has_explicit_sort = request.GET.get("order[0][column]") is not None and sort_column < len(ui_columns)
-    if not has_explicit_sort and not has_json_col_filters:
-        filtered = res.count()
-        paged_items = list(res.order_by("id")[start : start + length])
-        paged_data = [(_build_list_row(item), item) for item in paged_items]
-    else:
-        raw_data = []
-        for item in res.iterator(chunk_size=2000):
-            val = item["value"]
-            if has_json_col_filters:
-                skip = False
-                for k, k_filter in dict_filters.items():
-                    if not k.startswith("orochi_"):
-                        v = val.get(k)
-                        if not (v and k_filter in str(v)):
-                            skip = True
-                            break
-                if skip:
-                    continue
-            raw_data.append((_build_list_row(item), item))
-
-        filtered = len(raw_data)
-
-        if sort_column < len(ui_columns):
-
-            def _sort_key(d):
-                v = d[0][sort_column]
-                if v is None or v == "-":
-                    return (2, 0.0, "")
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    return (0, float(v), "")
-                s = str(v)
-                try:
-                    return (0, float(s), "")
-                except ValueError:
-                    return (1, 0.0, s.lower())
-
-            raw_data.sort(
-                key=_sort_key,
-                reverse=sort_order == "desc",
-            )
-
-        paged_data = raw_data[start : start + length]
+    # Sorting and pagination happen in SQL, so only the requested page is loaded
+    sort_col_name = None
+    if request.GET.get("order[0][column]") is not None and 0 <= sort_column < len(ui_columns):
+        sort_col_name = ui_columns[sort_column]
+        if sort_col_name == "actions":
+            sort_col_name = None
+    res = apply_column_sort(res, sort_col_name, descending=sort_order == "desc")
+    filtered = res.count()
+    paged_data = [(_build_list_row(item), item) for item in res[start : start + length]]
 
     annotations_by_val = defaultdict(list)
     if has_actions and paged_data:
         if paged_val_ids := [item.get("id") for _, item in paged_data if item.get("id")]:
-            for anno in ValueAnnotation.objects.filter(value_id__in=paged_val_ids).select_related("user"):
+            for anno in (
+                ValueAnnotation.objects.filter(value_id__in=paged_val_ids)
+                .select_related("user")
+                .order_by("-created_at")
+            ):
                 annotations_by_val[anno.value_id].append(anno)
 
     data = []
@@ -350,7 +325,8 @@ def generate(request):
             encoded_row = base64.b64encode(json.dumps(item_val).encode("utf-8")).decode("utf-8")
             val_id = item.get("id")
             val_annos = annotations_by_val.get(val_id, [])
-            latest_anno = val_annos[0] if val_annos else None
+            # The row status pill comes from triage annotations, not from replies in their threads
+            latest_anno = next((a for a in val_annos if a.parent_id is None), None)
 
             actions_html = render_to_string(
                 "website/row_actions.html",
@@ -383,6 +359,217 @@ def generate(request):
     )
 
 
+def _render_result_history(request, plugin, indexes, message=None):
+    from orochi.website.models import ResultRun
+
+    visible = get_objects_for_user(request.user, "website.can_see")
+    results = (
+        Result.objects.filter(dump__in=visible.filter(index__in=indexes), plugin=plugin)
+        .select_related("dump")
+        .order_by("dump__name")
+    )
+    entries = [
+        (r, list(ResultRun.objects.filter(result=r).select_related("user", "snapshot_deleted_by"))) for r in results
+    ]
+    response = render(
+        request,
+        "website/partial_result_history.html",
+        {"plugin": plugin, "entries": entries, "readonly": not is_not_readonly(request.user)},
+    )
+    if message:
+        response["HX-Trigger"] = json.dumps(
+            {"showMessage": {"title": "History", "content": message, "type": "success"}}
+        )
+    return response
+
+
+@login_required
+@require_http_methods(["GET"])
+def result_history(request):
+    """Modal with the runs of a plugin on the selected dumps and their archived rows (#1674)."""
+    indexes = request.GET.getlist("indexes[]") or request.GET.getlist("indexes")
+    plugin = get_object_or_404(Plugin, name=(request.GET.get("plugin") or "").strip())
+    return _render_result_history(request, plugin, indexes)
+
+
+def _visible_run(request, run_id):
+    from orochi.website.models import ResultRun
+
+    run = get_object_or_404(ResultRun.objects.select_related("result__dump", "result__plugin"), pk=run_id)
+    if not user_can_see_dump(request.user, run.result.dump):
+        raise Http404("Run not found")
+    return run
+
+
+@login_required
+@require_http_methods(["GET"])
+def result_run_snapshot(request, run_id):
+    """Download the archived rows of a run (gzipped JSON lines, one row per line)."""
+    from django.http import FileResponse
+
+    run = _visible_run(request, run_id)
+    if not run.has_snapshot or not Path(run.snapshot_path).is_file():
+        raise Http404("No archived rows for this run")
+    name = f"{run.result.dump.name}_{run.result.plugin.name}_run{run.number}.jsonl.gz"
+    response = FileResponse(open(run.snapshot_path, "rb"), as_attachment=True, filename=name)
+    response["X-Rows-SHA256"] = run.rows_sha256
+    response["X-Snapshot-SHA256"] = run.snapshot_sha256
+    return response
+
+
+@login_required
+@role_required(is_not_readonly)
+@require_http_methods(["POST"])
+def result_run_snapshot_delete(request, run_id):
+    """Delete the archived rows of a run; the run record stays for custody."""
+    from orochi.website.result_history import delete_snapshot
+
+    run = _visible_run(request, run_id)
+    delete_snapshot(run, request.user)
+    return _render_result_history(
+        request, run.result.plugin, [run.result.dump.index], message=f"Archived rows of run {run.number} deleted."
+    )
+
+
+def _load_run_rows(run, max_rows: int = 2000) -> tuple[list[dict], bool]:
+    """Read up to ``max_rows`` rows from a ResultRun gzipped JSONL snapshot (or live Value rows if current)."""
+    import gzip
+
+    rows: list[dict] = []
+    truncated = False
+    if run.has_snapshot and Path(run.snapshot_path).is_file():
+        with gzip.open(run.snapshot_path, "rt", encoding="utf-8") as fh:
+            for idx, line in enumerate(fh):
+                if idx >= max_rows:
+                    truncated = True
+                    break
+                line = line.strip()
+                if line:
+                    rows.append(json.loads(line))
+        return rows, truncated
+
+    qs = Value.objects.filter(result=run.result).order_by("pk").values_list("value", flat=True)[: max_rows + 1]
+    raw = list(qs)
+    if len(raw) > max_rows:
+        truncated = True
+        raw = raw[:max_rows]
+    return raw, truncated
+
+
+@login_required
+@require_http_methods(["GET"])
+def result_run_diff(request, run_a_id: int, run_b_id: int):
+    """Visual JSON diff between two ResultRun executions (A3), reusing jsondiffpatch."""
+    run_a = _visible_run(request, run_a_id)
+    run_b = _visible_run(request, run_b_id)
+    rows_a, trunc_a = _load_run_rows(run_a)
+    rows_b, trunc_b = _load_run_rows(run_b)
+    return render(
+        request,
+        "website/result_run_diff.html",
+        {
+            "run_a": run_a,
+            "run_b": run_b,
+            "rows_a": rows_a,
+            "rows_b": rows_b,
+            "rows_a_json": json.dumps(rows_a),
+            "rows_b_json": json.dumps(rows_b),
+            "count_a": len(rows_a),
+            "count_b": len(rows_b),
+            "truncated": trunc_a or trunc_b,
+        },
+    )
+
+
+@login_required
+def export_plugin_result(request):
+    """Server-side full-result export in CSV, JSON, XLSX, or XML (Issue #1559)."""
+    from orochi.website.result_export import (
+        build_export_filename,
+        iter_rows_csv,
+        iter_rows_json,
+        iter_rows_xml,
+        write_rows_xlsx,
+    )
+
+    indexes = request.GET.getlist("indexes[]") or request.GET.getlist("indexes")
+    if not indexes and request.GET.get("index"):
+        indexes = [request.GET["index"]]
+    plugin_name = (request.GET.get("plugin") or "").strip()
+    fmt = (request.GET.get("format") or "csv").strip().lower()
+    search_val = (request.GET.get("search") or "").strip()
+
+    if not indexes or not plugin_name:
+        return HttpResponseBadRequest("Missing required parameters: indexes and plugin.")
+    if fmt not in ("csv", "json", "xlsx", "xml"):
+        return HttpResponseBadRequest(f"Unsupported export format: {fmt}")
+
+    plugin = get_object_or_404(Plugin, name=plugin_name)
+    allowed_dumps = get_objects_for_user(request.user, "website.can_see")
+    dumps = list(Dump.objects.filter(index__in=indexes).order_by("name"))
+    if not dumps:
+        return HttpResponseNotFound("Dump not found.")
+    for dump in dumps:
+        if dump not in allowed_dumps:
+            return HttpResponse("Unauthorized", status=403)
+
+    qs = Value.objects.filter(
+        result__dump__in=dumps,
+        result__plugin=plugin,
+        result__result=RESULT_STATUS_SUCCESS,
+    ).order_by("pk")
+    if search_val:
+        qs = qs.filter(Q(value__icontains=search_val) | Q(result__dump__name__icontains=search_val))
+
+    multi_dump = len(dumps) > 1
+    columns: list[str] = ["dump"] if multi_dump else []
+    # Header first (computed in SQL), then rows streamed in chunks: memory stays flat on huge results
+    columns += [k for k in _export_value_keys(qs) if k not in SYSTEM_COLUMNS and k != "__children" and k not in columns]
+
+    def _rows():
+        for value, dump_name in qs.values_list("value", "result__dump__name").iterator(chunk_size=2000):
+            row: dict = {"dump": dump_name} if multi_dump else {}
+            if isinstance(value, dict):
+                row.update(value)
+            yield row
+
+    filename = build_export_filename([d.name for d in dumps], plugin.name, fmt)
+    if fmt == "xlsx":
+        # A zip can't be streamed byte-for-byte cheaply here: build it in a spooled temp file, then serve it
+        tmp = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+        write_rows_xlsx(columns, _rows(), tmp)
+        tmp.seek(0)
+        response = FileResponse(tmp, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    else:
+        streamers = {
+            "csv": (iter_rows_csv, "text/csv; charset=utf-8"),
+            "json": (iter_rows_json, "application/json; charset=utf-8"),
+            "xml": (iter_rows_xml, "application/xml; charset=utf-8"),
+        }
+        streamer, content_type = streamers.get(fmt, streamers["xml"])
+        response = StreamingHttpResponse(streamer(columns, _rows()), content_type=content_type)
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def _export_value_keys(qs) -> list[str]:
+    """JSONB object keys of the rows in ``qs``, in first-seen order (row ``pk``, then key position), via SQL."""
+    sub_sql, params = qs.order_by().values("id", "value").query.sql_with_params()
+    sql = (
+        "SELECT k FROM ("
+        "  SELECT DISTINCT ON (e.k) e.k, v.id, e.ord"
+        f"  FROM ({sub_sql}) v"
+        "  CROSS JOIN LATERAL jsonb_object_keys("
+        "    CASE WHEN jsonb_typeof(v.value) = 'object' THEN v.value ELSE '{}'::jsonb END"
+        "  ) WITH ORDINALITY AS e(k, ord)"
+        "  ORDER BY e.k, v.id, e.ord"
+        ") keys ORDER BY id, ord"
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        return [row[0] for row in cursor.fetchall()]
+
+
 @login_required
 def analysis(request):
     """Get and transform results for selected plugin on selected indexes"""
@@ -398,7 +585,7 @@ def analysis(request):
         dumps = Dump.objects.filter(index__in=indexes)
         colors = {}
         for dump in dumps:
-            if dump not in get_objects_for_user(request.user, "website.can_see"):
+            if not user_can_see_dump(request.user, dump):
                 return JsonResponse({"status_code": 403, "error": "Unauthorized"})
             colors[dump.index] = dump.color
 
@@ -590,6 +777,7 @@ def analysis(request):
 @login_required
 def tree(request):
     # GET DATA
+    """Plugin rows of the selected dumps as nested tree data for tree-shaped plugins (pstree, ...)."""
     plugin = request.GET.get("plugin")
     indexes = request.GET.getlist("indexes[]") or request.GET.getlist("indexes")
     if not indexes and request.GET.get("indexes"):
@@ -602,7 +790,7 @@ def tree(request):
     # GET DICT OF COLOR AND CHECK PERMISSIONS
     dumps = Dump.objects.filter(index__in=indexes)
     for dump in dumps:
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     # GET ALL RESULTS
@@ -687,7 +875,7 @@ def vt(request):
 def hex_view(request, index):
     """Render hex view for dump"""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         raise Http404("404")
 
     initial_offset = (request.GET.get("offset") or request.GET.get("goto") or "").strip()
@@ -726,15 +914,32 @@ def get_hex(request, index):
     except ValueError as e:
         return JsonResponse({"status_code": 404, "error": str(e)})
 
+    if length <= 0:
+        length = 50 * 16
+
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
-    local_dump_path = ensure_local_dump_path(dump)
     try:
-        data, size = get_hex_rec(local_dump_path, length, start)
-    except ValueError:
-        data, size = get_hex_rec(local_dump_path, length, 0)
+        local_dump_path = ensure_local_dump_path(dump)
+        try:
+            data, size = get_hex_rec(local_dump_path, length, start)
+        except ValueError:
+            data, size = get_hex_rec(local_dump_path, length, 0)
+    except OSError:
+        logger.warning("get_hex: dump file unavailable for %s", dump.index, exc_info=True)
+        return JsonResponse(
+            {
+                "data": [],
+                "recordsTotal": 0,
+                "recordsFiltered": 0,
+                "draw": draw,
+                "error": "Dump file unavailable.",
+            },
+            status=404,
+        )
+
     return JsonResponse(
         {
             "data": data,
@@ -751,7 +956,7 @@ def get_hex(request, index):
 def search_hex(request, index):
     """Search for string in memory, return occurence following actual position"""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     findstr = request.GET.get("findstr", None)
@@ -766,16 +971,25 @@ def search_hex(request, index):
 
     pattern = re.compile(re.escape(findstr.encode("utf-8")), re.IGNORECASE)
 
-    local_dump_path = ensure_local_dump_path(dump)
-    with open(local_dump_path, "r+b") as f:
-        map_file = mmap.mmap(f.fileno(), length=0, prot=mmap.PROT_READ)
-        if m := pattern.search(map_file[last:]):
-            new_offset, _ = m.span()
-            return JsonResponse({"found": 1, "pos": new_offset + last}, status=200)
-        if m := pattern.search(map_file[:]):
-            new_offset, _ = m.span()
-            return JsonResponse({"found": 1, "pos": new_offset}, status=200)
-        return JsonResponse({"found": -1, "pos": 0}, status=200)
+    try:
+        local_dump_path = ensure_local_dump_path(dump)
+        if os.path.getsize(local_dump_path) == 0:
+            return JsonResponse({"found": -1, "pos": 0}, status=200)
+        with open(local_dump_path, "r+b") as f:
+            map_file = mmap.mmap(f.fileno(), length=0, prot=mmap.PROT_READ)
+            if m := pattern.search(map_file[last:]):
+                new_offset, _ = m.span()
+                return JsonResponse({"found": 1, "pos": new_offset + last}, status=200)
+            if m := pattern.search(map_file[:]):
+                new_offset, _ = m.span()
+                return JsonResponse({"found": 1, "pos": new_offset}, status=200)
+            return JsonResponse({"found": -1, "pos": 0}, status=200)
+    except OSError:
+        logger.warning("search_hex: dump file unavailable for %s", dump.index, exc_info=True)
+        return JsonResponse(
+            {"found": -1, "pos": 0, "error": "Dump file unavailable."},
+            status=404,
+        )
 
 
 @login_required
@@ -821,39 +1035,61 @@ def restart(request):
 
     if request.method == "POST":
         restart_failed = request.POST.get("restart_failed") == "on"
+        scheduled_plugins: list[str] = []
         with transaction.atomic():
             plugins_id = []
             if plugins:
                 plugins_id.extend([plugin.plugin.id for plugin in plugins])
 
             if restart_failed:
-                failed_results = Result.objects.filter(dump=dump, result=5).select_related(
-                    "plugin"
-                )  # 5 = RESULT_STATUS_ERROR
+                # Cover both ERROR (5) and UNSATISFIED (4) results (#1665)
+                failed_results = Result.objects.filter(
+                    dump=dump,
+                    result__in=[RESULT_STATUS_ERROR, RESULT_STATUS_UNSATISFIED],
+                ).select_related("plugin")
                 plugins_id.extend(
                     [res.plugin_id for res in failed_results if can_execute_plugin(request.user, res.plugin)]
                 )
 
             if plugins_id := list(set(plugins_id)):
-                results = Result.objects.filter(plugin__pk__in=plugins_id, dump=dump)
+                results = list(Result.objects.filter(plugin__pk__in=plugins_id, dump=dump).select_related("plugin"))
                 for result in results:
-                    result.result = 2  # 2 = RESULT_STATUS_RUNNING
+                    result.result = RESULT_STATUS_RUNNING
                 Result.objects.bulk_update(results, ["result"])
+                scheduled_plugins = sorted({r.plugin.name for r in results})
                 transaction.on_commit(
                     lambda: _views_pkg().index_f_and_f(dump.pk, request.user.pk, password=None, restart=plugins_id)
                 )
         if getattr(request, "htmx", False):
-            # Close the modal and show success toast
+            if scheduled_plugins:
+                msg = f"Scheduled {len(scheduled_plugins)} plugin(s): {', '.join(scheduled_plugins[:5])}"
+                toast_type = "success"
+            else:
+                msg = "No failed or unsatisfied plugins matched to restart."
+                toast_type = "info"
             return HttpResponse(
                 "",
                 headers={
-                    "HX-Trigger": '{"showMessage": {"title": "Restart successful!", "content": "Plugin has been restarted", "type": "success"}, "closeModal": true}'
+                    "HX-Trigger": json.dumps(
+                        {
+                            "showMessage": {"title": "Restart Plugins", "content": msg, "type": toast_type},
+                            "closeModal": True,
+                        }
+                    )
                 },
             )
-    return JsonResponse({"ok": True}, safe=False)
+        return JsonResponse(
+            {
+                "ok": True,
+                "scheduled_count": len(scheduled_plugins),
+                "scheduled_plugins": scheduled_plugins,
+            }
+        )
+    return JsonResponse({"ok": True, "scheduled_count": 0, "scheduled_plugins": []}, safe=False)
 
 
 @login_required
+@role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def export(request):
     """Export extracted dump file to misp"""
@@ -914,7 +1150,7 @@ def export(request):
                         status=400,
                     )
 
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
 
         try:
@@ -1005,8 +1241,8 @@ def export(request):
 def info(request):
     """Get index info"""
     dump = get_object_or_404(Dump, index=request.GET.get("index"))
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        Http404("404")
+    if not user_can_see_dump(request.user, dump):
+        raise Http404("404")
     return TemplateResponse(request, "website/partial_index_info.html", {"dump": dump})
 
 
@@ -1027,9 +1263,7 @@ def indices(request):
         .annotate(has_auto=Exists(has_auto_plugins))
         .values_list(*INDEX_VALUES_LIST)
         .order_by(*DUMP_ORDER_BY),
-        "cases": Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user))
-        .prefetch_related("evidences", "collaborators")
-        .distinct(),
+        "cases": Case.objects.visible_to(request.user).prefetch_related("evidences", "collaborators"),
         "readonly": not is_not_readonly(request.user),
     }
     return TemplateResponse(request, "website/partial_indices.html", context)
@@ -1056,9 +1290,7 @@ def index(request):
         "selected_indexes": [],
         "selected_plugin": None,
         "selected_query": None,
-        "cases": Case.objects.filter(Q(user=request.user) | Q(collaborators=request.user))
-        .prefetch_related("evidences", "collaborators")
-        .distinct(),
+        "cases": Case.objects.visible_to(request.user).prefetch_related("evidences", "collaborators"),
         "readonly": not is_not_readonly(request.user),
     }
     return TemplateResponse(request, "website/index.html", context)
@@ -1067,11 +1299,19 @@ def index(request):
 @login_required
 def download(request):
     """Download dump data"""
+    from orochi.website.audit import record_semantic_audit
+
     real_path, _dump = resolve_dump_file(request.GET.get("path"), request.user)
     if not real_path:
         raise Http404("404")
 
     filename = real_path.name.replace('"', "")
+    record_semantic_audit(
+        request.user,
+        "dump_download",
+        filename,
+        {"dump_index": str(_dump.index) if _dump else ""},
+    )
     if request.headers.get("X-Accel-Support") == "yes" or getattr(settings, "USE_X_ACCEL_REDIRECT", False):
         rel_path = real_path.relative_to(os.path.realpath(settings.MEDIA_ROOT)).as_posix()
         response = HttpResponse()
@@ -1080,10 +1320,10 @@ def download(request):
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
 
-    with open(real_path, "rb") as fh:
-        response = HttpResponse(fh.read(), content_type="application/force-download")
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
-        return response
+    # Streamed from disk in blocks: dumps can be many GB
+    response = FileResponse(open(real_path, "rb"), content_type="application/force-download")  # noqa: SIM115
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
+    return response
 
 
 @login_required
@@ -1092,18 +1332,23 @@ def edit(request):
     """Edit index information"""
     dump = get_object_or_404(Dump, index=request.GET.get("index"))
 
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     context = {
         "form": EditDumpForm(
             instance=dump,
             initial={
-                "authorized_users": [
-                    user.pk
-                    for user in get_user_model().objects.all()
-                    if "can_see" in get_perms(user, dump) and user != request.user
-                ]
+                "authorized_users": list(
+                    get_users_with_perms(
+                        dump,
+                        only_with_perms_in=["can_see"],
+                        attach_perms=False,
+                        with_superusers=True,
+                    )
+                    .exclude(pk=request.user.pk)
+                    .values_list("pk", flat=True)
+                )
             },
             user=request.user,
         ),

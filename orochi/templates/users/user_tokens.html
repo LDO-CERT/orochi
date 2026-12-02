@@ -1,0 +1,188 @@
+{% extends "allauth/layouts/manage.html" %}
+{% load i18n %}
+
+{% block title %}API Tokens{% endblock %}
+
+{% block nav_class_tokens %}font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border-l-2 border-blue-600{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between gap-2.5 pb-4 mb-6 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm border border-blue-100 dark:border-blue-900/50 shadow-2xs">
+            <i class="fas fa-key"></i>
+        </div>
+        <div>
+            <h2 class="text-xl font-bold text-zinc-900 dark:text-white">API Tokens</h2>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">Personal Bearer tokens for authenticating against the <code class="font-mono text-[11px] px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700/70">/api/</code> endpoints.</p>
+        </div>
+    </div>
+    <a href="/api/docs" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0">
+        <i class="fas fa-book-open text-[11px]"></i> API Docs
+    </a>
+</div>
+
+{% if created_token %}
+<div class="mb-6 p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/30 space-y-2.5" role="alert">
+    <div class="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-sm">
+        <i class="fas fa-circle-check"></i>
+        <span>Token "{{ created_token_name }}" created — copy it now!</span>
+    </div>
+    <p class="text-xs text-emerald-700 dark:text-emerald-300/90">
+        For security reasons this secret will <strong>not</strong> be shown again. Use it as <code class="font-mono px-1 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60">Authorization: Bearer &lt;token&gt;</code>.
+    </p>
+    <div class="flex items-center gap-2">
+        <input id="created-api-token" type="text" readonly value="{{ created_token }}" style="margin-top:0;" class="flex-1 font-mono text-xs px-3 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-emerald-300 dark:border-emerald-700 text-zinc-900 dark:text-zinc-100 select-all" />
+        <button type="button" id="copy-created-token-btn" style="margin-top:0; background-color:#059669;" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors cursor-pointer shrink-0">
+            <i class="fas fa-copy"></i> <span>Copy</span>
+        </button>
+    </div>
+</div>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    var btn = document.getElementById("copy-created-token-btn");
+    var input = document.getElementById("created-api-token");
+    if (!btn || !input) return;
+    btn.addEventListener("click", function () {
+      var val = input.value;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(function () {
+          btn.querySelector("span").textContent = "Copied!";
+          setTimeout(function () { btn.querySelector("span").textContent = "Copy"; }, 2000);
+        });
+      } else {
+        input.select();
+        document.execCommand("copy");
+        btn.querySelector("span").textContent = "Copied!";
+      }
+    });
+  });
+</script>
+{% endif %}
+
+<!-- Create New Token Card -->
+<div class="mb-8 p-5 rounded-xl border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900/40">
+    <h3 class="text-sm font-bold text-zinc-900 dark:text-white mb-4 flex items-center gap-2">
+        <i class="fas fa-plus-circle text-blue-500"></i> Generate New API Token
+    </h3>
+    <form method="post" class="space-y-4">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create" />
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <label for="token-name" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">Token Name</label>
+                <input id="token-name" name="name" type="text" required maxlength="100" placeholder="e.g. CI Pipeline, Threat Intel Script"
+                       class="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none" />
+            </div>
+            <div>
+                <label for="token-expires" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">Expiration</label>
+                <select id="token-expires" name="expires_days" style="background-image:none; margin-top:0.25rem;"
+                        class="w-full px-3 py-2.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none">
+                    <option value="30" selected>30 days</option>
+                    <option value="7">7 days</option>
+                    <option value="90">90 days</option>
+                    <option value="365">1 year (365 days)</option>
+                    <option value="never">Never expires</option>
+                </select>
+            </div>
+        </div>
+
+        <div>
+            <span class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">Scopes</span>
+            <div class="flex flex-wrap gap-3">
+                {% for scope_val, scope_label in available_scopes %}
+                <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs text-zinc-700 dark:text-zinc-200 cursor-pointer hover:border-blue-400 transition-colors">
+                    <input type="checkbox" name="scopes" value="{{ scope_val }}" class="rounded border-zinc-300 dark:border-zinc-600 text-blue-600 focus:ring-blue-500" />
+                    <span class="font-mono font-semibold text-[11px]">{{ scope_val }}</span>
+                    <span class="text-zinc-500 dark:text-zinc-400 text-[11px] hidden sm:inline">— {{ scope_label }}</span>
+                </label>
+                {% endfor %}
+            </div>
+            <p class="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Leave all scopes unchecked for full access (backward compatible). Select <code class="font-mono">read</code> for read-only integrations.
+            </p>
+        </div>
+
+        <div class="pt-1">
+            <button type="submit" class="text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 font-semibold rounded-lg text-xs px-5 py-2.5 shadow-sm transition-all cursor-pointer inline-flex items-center gap-2">
+                <i class="fas fa-key"></i> Generate Token
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Existing Tokens Table -->
+<div>
+    <h3 class="text-sm font-bold text-zinc-900 dark:text-white mb-3 flex items-center gap-2">
+        <i class="fas fa-list-ul text-zinc-400"></i> Active &amp; Existing Tokens
+        <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">{{ tokens|length }}</span>
+    </h3>
+
+    {% if tokens %}
+    <div class="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-700">
+        <table class="w-full text-left text-xs">
+            <thead class="bg-zinc-50 dark:bg-zinc-900/60 text-zinc-500 dark:text-zinc-400 uppercase text-[10px] tracking-wider border-b border-zinc-200 dark:border-zinc-700">
+                <tr>
+                    <th class="px-4 py-3 font-semibold">Name / Prefix</th>
+                    <th class="px-4 py-3 font-semibold">Scopes</th>
+                    <th class="px-4 py-3 font-semibold">Status</th>
+                    <th class="px-4 py-3 font-semibold">Expires</th>
+                    <th class="px-4 py-3 font-semibold">Last Used</th>
+                    <th class="px-4 py-3 font-semibold text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/70 bg-white dark:bg-zinc-800/40">
+                {% for token in tokens %}
+                <tr class="hover:bg-zinc-50/70 dark:hover:bg-zinc-700/30 transition-colors">
+                    <td class="px-4 py-3">
+                        <div class="font-semibold text-zinc-900 dark:text-white">{{ token.name }}</div>
+                        <div class="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{{ token.token_prefix }}&hellip;</div>
+                    </td>
+                    <td class="px-4 py-3">
+                        {% if token.scopes %}
+                        <div class="flex flex-wrap gap-1">
+                            {% for sc in token.scopes %}
+                            <span class="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60">{{ sc }}</span>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <span class="px-1.5 py-0.5 text-[10px] font-medium rounded bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">full access</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3">
+                        {% if not token.is_active %}
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-zinc-100 dark:bg-zinc-700 text-zinc-500">Inactive</span>
+                        {% elif token.is_expired %}
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">Expired</span>
+                        {% else %}
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">Active</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
+                        {% if token.expires_at %}{{ token.expires_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
+                        {% if token.last_used_at %}{{ token.last_used_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                        <form method="post" class="inline" style="margin:0;" onsubmit="return confirm('Revoke API token \'{{ token.name|escapejs }}\'? Any client using it will immediately lose access.');">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="revoke" />
+                            <input type="hidden" name="token_id" value="{{ token.pk }}" />
+                            <button type="submit" style="margin-top:0; background-color:#e11d48; color:#ffffff; padding:0.35rem 0.65rem;" class="inline-flex items-center gap-1 text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-xs transition-colors cursor-pointer">
+                                <i class="fas fa-trash-can text-[10px]"></i> Revoke
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="p-8 text-center rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-900/30">
+        <i class="fas fa-key text-2xl text-zinc-300 dark:text-zinc-600 mb-2"></i>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">You have not created any API tokens yet.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

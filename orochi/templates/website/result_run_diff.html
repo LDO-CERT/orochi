@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Result Run Diff (#{{ run_a.number }} vs #{{ run_b.number }}) — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div>
+      <h1 class="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+        <i class="fa-solid fa-code-compare text-blue-500"></i>
+        ResultRun Diff: Run #{{ run_a.number }} vs Run #{{ run_b.number }}
+      </h1>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">
+        {{ run_a.result.dump.name }} / <span class="font-mono">{{ run_a.result.plugin.name }}</span>
+        ({{ count_a }} rows vs {{ count_b }} rows{% if truncated %}, capped at 2,000 rows{% endif %})
+      </p>
+    </div>
+    <a href="{% url 'website:index' %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-lg">
+      <i class="fa-solid fa-arrow-left"></i> Back to Workbench
+    </a>
+  </div>
+
+  <div id="run-diff-output" class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/70 overflow-x-auto text-xs font-mono">
+    Computing diff...
+  </div>
+</div>
+
+{{ rows_a|json_script:"run-a-rows" }}
+{{ rows_b|json_script:"run-b-rows" }}
+<script src="{% static 'js/diff_view/jsondiffpatch.umd.min.js' %}"></script>
+<script>
+  (function () {
+    const left = JSON.parse(document.getElementById("run-a-rows").textContent || "[]");
+    const right = JSON.parse(document.getElementById("run-b-rows").textContent || "[]");
+    const out = document.getElementById("run-diff-output");
+    try {
+      const diffpatcher = jsondiffpatch.create({});
+      const delta = diffpatcher.diff(left, right);
+      if (!delta) {
+        out.innerHTML = '<div class="text-emerald-600 dark:text-emerald-400 font-sans font-semibold"><i class="fa-solid fa-check-circle mr-1.5"></i>No differences found between Run #{{ run_a.number }} and Run #{{ run_b.number }}.</div>';
+      } else if (jsondiffpatch.formatters && jsondiffpatch.formatters.html) {
+        out.innerHTML = jsondiffpatch.formatters.html.format(delta, left);
+      } else {
+        out.textContent = JSON.stringify(delta, null, 2);
+      }
+    } catch (err) {
+      out.textContent = "Diff error: " + err;
+    }
+  })();
+</script>
+{% endblock content %}

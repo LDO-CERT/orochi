@@ -4,24 +4,32 @@ from orochi.website import views
 
 
 class MultiindexConverter:
+    """URL converter for comma separated dump indexes."""
+
     regex = "[A-Za-z0-9_.,-]+"
 
     def to_python(self, value):
+        """Split the path segment into a list of indexes."""
         return [x.strip() for x in value.split(",") if x.strip()]
 
     def to_url(self, value):
+        """Join a list of indexes with commas."""
         if isinstance(value, (list, tuple)):
             return ",".join(str(x) for x in value)
         return value
 
 
 class QueryConverter:
+    """URL converter accepting any text (search queries)."""
+
     regex = ".*"
 
     def to_python(self, value):
+        """Return the segment unchanged."""
         return value
 
     def to_url(self, value):
+        """Return the value unchanged."""
         return value
 
 
@@ -53,8 +61,15 @@ urlpatterns = [
     path("tree", views.tree, name="tree"),
     path("parameters", views.parameters, name="parameters"),
     path("export", views.export, name="export"),
+    path("export_result", views.export_plugin_result, name="export_plugin_result"),
+    path("result_history", views.result_history, name="result_history"),
+    path("result_run/<int:run_id>/snapshot", views.result_run_snapshot, name="result_run_snapshot"),
+    path(
+        "result_run/<int:run_id>/snapshot/delete", views.result_run_snapshot_delete, name="result_run_snapshot_delete"
+    ),
     # FOLDERS
     path("folder_create", views.folder_create, name="folder_create"),
+    path("recycle_bin", views.recycle_bin, name="recycle_bin"),
     # CASES / EVIDENCE
     path("case_create", views.case_create, name="case_create"),
     path("case_edit", views.case_edit, name="case_edit"),
@@ -66,50 +81,9 @@ urlpatterns = [
     path("case_delete/<int:pk>", views.case_delete, name="case_delete"),
     path("case/<int:pk>", views.case_detail, name="case_detail"),
     path("sandbox_submit", views.sandbox_submit, name="sandbox_submit"),
-    path("case/<int:pk>/ctf", views.case_ctf, name="case_ctf"),
-    path("case/<int:pk>/ctf/questions", views.case_ctf_question_create, name="case_ctf_question_create"),
-    path(
-        "case/<int:pk>/ctf/questions/<int:question_id>/delete",
-        views.case_ctf_question_delete,
-        name="case_ctf_question_delete",
-    ),
-    path(
-        "case/<int:pk>/ctf/questions/<int:question_id>/edit",
-        views.case_ctf_question_edit,
-        name="case_ctf_question_edit",
-    ),
-    path("case/<int:pk>/ctf/reset", views.case_ctf_reset, name="case_ctf_reset"),
-    path("case/<int:pk>/ctf/settings", views.case_ctf_settings, name="case_ctf_settings"),
-    path("case/<int:pk>/ctf/objectives", views.case_ctf_objective_create, name="case_ctf_objective_create"),
-    path(
-        "case/<int:pk>/ctf/objectives/<int:objective_id>/delete",
-        views.case_ctf_objective_delete,
-        name="case_ctf_objective_delete",
-    ),
-    path(
-        "case/<int:pk>/ctf/objectives/promote",
-        views.case_ctf_promote_evidences,
-        name="case_ctf_promote_evidences",
-    ),
-    path(
-        "case/<int:pk>/ctf/discoveries/submit",
-        views.case_ctf_discovery_submit,
-        name="case_ctf_discovery_submit",
-    ),
-    path(
-        "case/<int:pk>/ctf/scenario/export",
-        views.case_ctf_scenario_export,
-        name="case_ctf_scenario_export",
-    ),
-    path(
-        "case/<int:pk>/ctf/scenario/import",
-        views.case_ctf_scenario_import,
-        name="case_ctf_scenario_import",
-    ),
-    path("ctf_discovery_submit", views.ctf_discovery_modal, name="ctf_discovery_modal"),
-    path("case/<int:pk>/ctf/questions/<int:question_id>/submit", views.case_ctf_submit, name="case_ctf_submit"),
-    path("case/<int:pk>/ctf/hints/<int:hint_id>/unlock", views.case_ctf_unlock, name="case_ctf_unlock"),
     path("case_export/<int:pk>", views.case_export, name="case_export"),
+    path("case_import", views.case_import, name="case_import"),
+    path("case/<int:pk>/evidence/<int:evidence_id>/cortex", views.cortex_submit, name="cortex_submit"),
     path("case_report/<int:pk>", views.case_report, name="case_report"),
     path(
         "case_mitre_export/<int:pk>",
@@ -134,7 +108,20 @@ urlpatterns = [
     # SECRETS & TRIAGE & AI NARRATIVE & PROCESS TREE & IOC HUB
     path("dump/<str:index>/secrets", views.dump_secrets, name="dump_secrets"),
     path("dump/<str:index>/triage", views.dump_triage, name="dump_triage"),
+    path(
+        "dump/<str:index>/triage/<int:finding_id>/disposition",
+        views.triage_finding_disposition,
+        name="triage_finding_disposition",
+    ),
     path("playbooks", views.list_playbooks, name="list_playbooks"),
+    path("playbooks/workflow", views.workflow_editor, name="workflow_editor_new"),
+    path("playbooks/workflow/<str:playbook_id>", views.workflow_editor, name="workflow_editor"),
+    path("operations", views.operations_dashboard, name="operations"),
+    path("audit", views.audit_log_view, name="audit_log"),
+    path("host/<int:pk>/", views.host_detail, name="host_detail"),
+    path("host/by-name", views.host_by_name, name="host_by_name"),
+    path("watchlists", views.watchlists, name="watchlists"),
+    path("result_run/diff/<int:run_a_id>/<int:run_b_id>", views.result_run_diff, name="result_run_diff"),
     path("dump/<str:index>/playbooks", views.dump_playbooks, name="dump_playbooks"),
     path("dump/<str:index>/narrative", views.dump_narrative, name="dump_narrative"),
     path("dump/<str:index>/process-tree", views.dump_process_tree, name="dump_process_tree"),

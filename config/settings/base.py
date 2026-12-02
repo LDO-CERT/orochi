@@ -1,5 +1,6 @@
 """Base settings to build other settings files upon."""
 
+import contextlib
 from pathlib import Path
 
 import environ
@@ -77,10 +78,23 @@ THIRD_PARTY_APPS = [
     "easyaudit",
 ]
 
+ENABLE_CTF_APP = env.bool("ENABLE_CTF_APP", default=True)
+API_RATE_LIMIT_PER_MINUTE = env.int("API_RATE_LIMIT_PER_MINUTE", default=300)
+# Content-Security-Policy (D3/D6). CSP_POLICY is the header value; CSP_MODE picks how it is sent:
+#   "report-only" (default) -> Content-Security-Policy-Report-Only: violations are only reported
+#   "enforce"               -> Content-Security-Policy: violations are blocked
+#   "off"                   -> no header
+# Switch to "enforce" only after the pages you use show no violations in report-only mode.
+# CSP_REPORT_ONLY_POLICY is the pre-2.8.2 name of CSP_POLICY and is still read as a fallback.
+CSP_DEFAULT_POLICY = "script-src 'self'; object-src 'none'; base-uri 'self'"
+CSP_POLICY = env("CSP_POLICY", default=env("CSP_REPORT_ONLY_POLICY", default=CSP_DEFAULT_POLICY))
+CSP_MODE = env("CSP_MODE", default="report-only")
+
 LOCAL_APPS = [
     "orochi.users.apps.UsersConfig",
     "orochi.website.apps.WebsiteConfig",
     "orochi.ya.apps.YaConfig",
+    "orochi.ctf.apps.CtfConfig",
 ]
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -132,6 +146,8 @@ MIDDLEWARE = [
     # "django.middleware.common.BrokenLinkEmailsMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "orochi.website.middleware.UpdatesMiddleware",
+    "orochi.website.middleware.APIRateLimitMiddleware",
+    "orochi.website.middleware.ContentSecurityPolicyMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
     "easyaudit.middleware.easyaudit.EasyAuditMiddleware",
@@ -140,7 +156,9 @@ MIDDLEWARE = [
 # STATIC
 # ------------------------------------------------------------------------------
 STATIC_ROOT = ROOT_DIR / "staticfiles"
-STATIC_ROOT.mkdir(parents=True, exist_ok=True)
+# Read-only containers (sandboxed workers) do not serve static files
+with contextlib.suppress(OSError):
+    STATIC_ROOT.mkdir(parents=True, exist_ok=True)
 
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [str(APPS_DIR / "static")]
@@ -150,6 +168,8 @@ STATICFILES_FINDERS = [
 ]
 
 # TAILWIND CLI
+TAILWIND_CLI_VERSION = "4.3.5"
+TAILWIND_CLI_AUTOMATIC_DOWNLOAD = False
 TAILWIND_CLI_SRC_CSS = "css/tailwind.css"
 TAILWIND_CLI_DIST_CSS = "css/tailwind_dist.css"
 TAILWIND_CLI_PATH = str(ROOT_DIR / "tailwindcss")
@@ -176,11 +196,9 @@ TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "DIRS": [str(APPS_DIR / "templates")],
+        # No explicit loaders: Django wraps filesystem + app directories loaders in the cached loader
+        "APP_DIRS": True,
         "OPTIONS": {
-            "loaders": [
-                "django.template.loaders.filesystem.Loader",
-                "django.template.loaders.app_directories.Loader",
-            ],
             "context_processors": [
                 "django.template.context_processors.debug",
                 "django.template.context_processors.request",
@@ -192,7 +210,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "orochi.utils.context_processors.settings_context",
             ],
-            "debug": True,
+            "debug": DEBUG,
         },
     }
 ]
@@ -217,7 +235,12 @@ MAILERS = {
     "default": {
         "BACKEND": env("DJANGO_EMAIL_BACKEND", default="django.core.mail.backends.smtp.EmailBackend"),
         "OPTIONS": {
-            "timeout": 5,
+            "host": env("EMAIL_HOST", default="mailpit"),
+            "port": env.int("EMAIL_PORT", default=25),
+            "timeout": env.int("EMAIL_TIMEOUT", default=30),
+            "use_tls": env.bool("EMAIL_USE_TLS", default=True),
+            "username": env("EMAIL_HOST_USER", default=""),
+            "password": env("EMAIL_HOST_PASSWORD", default=""),
         },
     }
 }
@@ -227,7 +250,7 @@ SERVER_EMAIL = env("SERVER_EMAIL", default="noreply@localhost")
 # ADMIN
 # ------------------------------------------------------------------------------
 ADMIN_URL = "admin/"
-ADMINS = ["ldo-cert@orochi.dev"]
+ADMINS = env.list("ADMINS_EMAIL", default=["ldo-cert@orochi.dev"])
 MANAGERS = ADMINS
 
 # LOGGING
@@ -268,7 +291,8 @@ ACCOUNT_ADAPTER = "orochi.users.adapters.AccountAdapter"
 
 MFA_SUPPORTED_TYPES = ["totp", "webauthn"]
 MFA_PASSKEY_LOGIN_ENABLED = False
-MFA_WEBAUTHN_ALLOW_INSECURE_ORIGIN = True
+# Passkeys over plain HTTP only when explicitly allowed (development.py enables it)
+MFA_WEBAUTHN_ALLOW_INSECURE_ORIGIN = env.bool("MFA_WEBAUTHN_ALLOW_INSECURE_ORIGIN", default=DEBUG)
 
 # Dask
 # -------------------------------------------------------------------------------
@@ -310,6 +334,9 @@ TASKS = {
     },
 }
 
+# LLM narratives: only local/private model endpoints unless an administrator opts in (Issue #1668)
+LLM_ALLOW_REMOTE_ENDPOINT = env.bool("LLM_ALLOW_REMOTE_ENDPOINT", default=False)
+
 # OBJECT STORAGE (Optional S3 / MinIO / Azure Blob - Issue #1562)
 # -------------------------------------------------------------------------------
 STORAGES = {
@@ -317,6 +344,7 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
 }
 USE_S3_STORAGE = env.bool("USE_S3_STORAGE", default=False)
+USE_AZURE_STORAGE = env.bool("USE_AZURE_STORAGE", default=False)
 # Local copies of remote dumps (MEDIA_ROOT/_storage_cache) are evicted, least recently used
 # first, above this size. 0 disables eviction.
 STORAGE_CACHE_MAX_BYTES = env.int("STORAGE_CACHE_MAX_GB", default=0) * 1024**3
@@ -330,6 +358,20 @@ if USE_S3_STORAGE:
             "access_key": env("AWS_ACCESS_KEY_ID", default=None),
             "secret_key": env("AWS_SECRET_ACCESS_KEY", default=None),
             "region_name": env("AWS_S3_REGION_NAME", default="us-east-1"),
+        },
+    }
+elif USE_AZURE_STORAGE:
+    # Requires django-storages[azure] (Issue #1562).
+    STORAGES["default"] = {
+        "BACKEND": env(
+            "DEFAULT_FILE_STORAGE_BACKEND",
+            default="storages.backends.azure_storage.AzureStorage",
+        ),
+        "OPTIONS": {
+            "account_name": env("AZURE_ACCOUNT_NAME", default=None),
+            "account_key": env("AZURE_ACCOUNT_KEY", default=None),
+            "azure_container": env("AZURE_CONTAINER", default="orochi-dumps"),
+            "connection_string": env("AZURE_CONNECTION_STRING", default=None),
         },
     }
 
@@ -389,6 +431,123 @@ EXTRA_SETTINGS_DEFAULTS = [
         "name": "VOLATILITY_SYMBOL_DOWNLOAD_PATH",
         "type": "string",
         "value": env("VOLATILITY_SYMBOL_DOWNLOAD_PATH"),
+    },
+    {
+        "description": (
+            "Download the debug package of an unknown Linux kernel, build its ISF and run the automatic plugins "
+            "when a dump has no symbols (needs Internet access)."
+        ),
+        "name": "AUTO_RESOLVE_SYMBOLS",
+        "type": "bool",
+        "value": env.bool("AUTO_RESOLVE_SYMBOLS", default=False),
+    },
+    {
+        "description": (
+            "Remote banners index used by Volatility to download Linux/Mac ISF on demand. "
+            "Empty disables it (air-gapped installations)."
+        ),
+        "name": "VOLATILITY_REMOTE_ISF_URL",
+        "type": "string",
+        "value": env(
+            "VOLATILITY_REMOTE_ISF_URL",
+            default="https://github.com/Abyss-W4tcher/volatility3-symbols/raw/master/banners/banners.json",
+        ),
+    },
+    {
+        "description": "Comma separated regipy plugins run on the registry hives extracted from Windows dumps.",
+        "name": "REGIPY_PLUGINS",
+        "type": "string",
+        "value": env("REGIPY_PLUGINS"),
+    },
+    {
+        "description": "Local cache of remote (S3/MinIO) dumps, in GB: least recently used copies are evicted above it. 0 = never.",
+        "name": "STORAGE_CACHE_MAX_GB",
+        "type": "int",
+        "value": env.int("STORAGE_CACHE_MAX_GB", default=0),
+    },
+    {
+        "description": (
+            "Keep the uploaded archive as received next to the extracted memory image (evidence preservation). "
+            "Off: the archive is deleted once extracted (its hash is still recorded)."
+        ),
+        "name": "KEEP_ORIGINAL_UPLOAD",
+        "type": "bool",
+        "value": env.bool("KEEP_ORIGINAL_UPLOAD", default=True),
+    },
+    {
+        "description": (
+            "Days a deleted dump stays in the recycle bin (files and results kept, restorable) before it is "
+            "purged. 0 = delete immediately, without recycle bin."
+        ),
+        "name": "DUMP_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("DUMP_RETENTION_DAYS", default=7),
+    },
+    {
+        "description": "Interval (in hours) for automatic recycle bin purge via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_RECYCLE_BIN_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_RECYCLE_BIN_HOURS", default=24),
+    },
+    {
+        "description": "Interval (in hours) for automatic YARA feed sync via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_YARA_SYNC_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_YARA_SYNC_HOURS", default=24),
+    },
+    {
+        "description": "Interval (in hours) for automatic Volatility symbols sync via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_SYMBOLS_SYNC_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_SYMBOLS_SYNC_HOURS", default=168),
+    },
+    {
+        "description": "Interval (in hours) for automatic Volatility plugins sync via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_PLUGINS_SYNC_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_PLUGINS_SYNC_HOURS", default=168),
+    },
+    {
+        "description": "Hours a global Indicator threat-intel enrichment stays cached before re-querying external APIs.",
+        "name": "IOC_ENRICHMENT_TTL_HOURS",
+        "type": "int",
+        "value": env.int("IOC_ENRICHMENT_TTL_HOURS", default=24),
+    },
+    {
+        "description": "Interval (in hours) for closing workflow playbook runs stuck waiting for plugins. 0 = disabled.",
+        "name": "PERIODIC_WORKFLOW_RUNS_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_WORKFLOW_RUNS_HOURS", default=1),
+    },
+    {
+        "description": "Hours after which a workflow playbook run still waiting for plugins is marked aborted.",
+        "name": "WORKFLOW_RUN_TIMEOUT_HOURS",
+        "type": "int",
+        "value": env.int("WORKFLOW_RUN_TIMEOUT_HOURS", default=12),
+    },
+    {
+        "description": "Interval (in hours) for deleting old watchlist hits, workflow runs and host diffs. 0 = disabled.",
+        "name": "PERIODIC_RETENTION_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_RETENTION_HOURS", default=24),
+    },
+    {
+        "description": "Days watchlist hits are kept. 0 = forever.",
+        "name": "WATCHLIST_HIT_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("WATCHLIST_HIT_RETENTION_DAYS", default=180),
+    },
+    {
+        "description": "Days finished workflow playbook runs are kept. 0 = forever.",
+        "name": "PLAYBOOK_RUN_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("PLAYBOOK_RUN_RETENTION_DAYS", default=90),
+    },
+    {
+        "description": "Days host diffs are kept. 0 = forever.",
+        "name": "HOST_DIFF_RETENTION_DAYS",
+        "type": "int",
+        "value": env.int("HOST_DIFF_RETENTION_DAYS", default=0),
     },
     {
         "description": "Path for custom login logo",

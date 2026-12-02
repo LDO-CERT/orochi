@@ -1,8 +1,8 @@
 {% load custom_tags %}
 <div id="case_detail_view" data-case-id="{{ case.pk }}" class="w-full" hx-get="{% url 'website:case_detail' case.pk %}" hx-trigger="refreshCaseDetail from:body" hx-swap="outerHTML">
   <!-- Case Header -->
-  <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
-    <div>
+  <div class="flex flex-col gap-4 mb-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
+    <div class="min-w-0">
       <div class="flex items-center gap-3 mb-1.5 flex-wrap">
         <h2 class="text-2xl font-bold text-zinc-900 dark:text-white">{{ case.name }}</h2>
 
@@ -74,12 +74,12 @@
         {% endif %}
       </div>
     </div>
-    <div class="flex items-center flex-wrap gap-2">
+    <div class="flex items-center flex-wrap gap-2 pt-4 border-t border-zinc-100 dark:border-zinc-700/60" role="toolbar" aria-label="Case actions">
       <!-- Back to Workbench Action -->
       <button type="button"
               id="btn_close_case"
               onclick="deselectCase()"
-              class="text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white bg-zinc-100 dark:bg-zinc-700/60 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+              class="text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white bg-zinc-100 dark:bg-zinc-700/60 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               title="Close case view and return to workbench">
         <i class="fa-solid fa-arrow-left"></i> Workbench
       </button>
@@ -91,7 +91,7 @@
               hx-post="{% url 'website:case_change_status' case.pk %}"
               hx-vals='{"status": "Closed"}'
               hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-              class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+              class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               title="Close this case">
         <i class="fa-solid fa-lock text-zinc-400"></i> Close Case
       </button>
@@ -100,14 +100,14 @@
               hx-post="{% url 'website:case_change_status' case.pk %}"
               hx-vals='{"status": "Open"}'
               hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-              class="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+              class="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               title="Reopen this case">
         <i class="fa-solid fa-lock-open text-emerald-500"></i> Reopen Case
       </button>
       {% endif %}
 
       <!-- Primary Action -->
-      <button class="text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 font-medium rounded-lg text-xs px-3.5 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+      <button class="text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               hx-get="{% url 'website:evidence_create' %}?case={{ case.pk }}"
               hx-target="#orochi-modal-content" hx-swap="innerHTML"
               onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
@@ -115,22 +115,22 @@
       </button>
 
       <!-- Secondary Actions -->
-      <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-2.5 py-1.5 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer" onclick="window.openReportModal && window.openReportModal()">
+      <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer" onclick="window.openReportModal && window.openReportModal()">
         <i class="fa-solid fa-wand-magic-sparkles text-purple-500"></i> Report
       </button>
-      <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-2.5 py-1.5 transition-all shadow-sm flex items-center gap-1.5"
+      <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
          href="{% url 'website:case_export' case.pk %}"
          target="_blank">
         <i class="fa-solid fa-file-export text-emerald-500"></i> Export
       </a>
-      <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-2.5 py-1.5 transition-all shadow-sm flex items-center gap-1.5"
+      <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
          href="{% url 'website:case_mitre_export' case.pk %}"
          target="_blank"
          title="Download MITRE ATT&CK Navigator Layer JSON">
         <i class="fa-solid fa-shield-halved text-indigo-500"></i> Layer
       </a>
       {% if SERVICE_THEHIVE in configured_integrations %}
-      <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+      <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               data-integration-url="/api/cases/{{ case.pk }}/export/thehive"
               data-integration-label="TheHive"
               onclick="orochiCaseIntegration(this)"
@@ -139,7 +139,7 @@
       </button>
       {% endif %}
       {% if SERVICE_SIEM in configured_integrations %}
-      <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+      <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               data-integration-url="/api/cases/{{ case.pk }}/siem/forward"
               data-integration-label="SIEM"
               onclick="orochiCaseIntegration(this)"
@@ -147,7 +147,7 @@
         <i class="fa-solid fa-satellite-dish text-sky-500"></i> SIEM
       </button>
       {% endif %}
-      <button class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+      <button class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               hx-get="{% url 'website:case_edit' %}?pk={{ case.pk }}"
               hx-target="#orochi-modal-content" hx-swap="innerHTML"
               onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
@@ -156,7 +156,7 @@
 
       <!-- Destructive Action -->
       {% if case.user == request.user or request.user.is_superuser %}
-      <button class="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 font-medium rounded-lg text-xs px-3 py-2 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+      <button class="ml-auto text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               hx-post="{% url 'website:case_delete' case.pk %}"
               hx-confirm="Are you sure you want to delete this case? All associated evidences will be deleted."
               hx-target="#main_stage"
@@ -176,9 +176,9 @@
   </div>
   {% endif %}
 
-  {% if case.is_ctf %}
+  {% if case.is_ctf and settings.ENABLE_CTF_APP %}
   <!-- CTF exercise (#1542) -->
-  <div hx-get="{% url 'website:case_ctf' case.pk %}" hx-trigger="load" hx-swap="outerHTML"
+  <div hx-get="{% url 'ctf:case_ctf' case.pk %}" hx-trigger="load" hx-swap="outerHTML"
        class="mb-6 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 text-sm text-zinc-500 dark:text-zinc-400">
     <i class="fa-solid fa-spinner fa-spin mr-1"></i> Loading CTF challenge...
   </div>
@@ -226,6 +226,15 @@
                       hx-target="#orochi-modal-content" hx-swap="innerHTML"
                       onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
                 <i class="fas fa-flask-vial mr-1"></i>Sandbox
+              </button>
+              {% endif %}
+              {% if SERVICE_CORTEX in configured_integrations and evidence.dump and not request.user|has_group:"ReadOnly" %}
+              <button type="button"
+                      class="shrink-0 text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 rounded-md px-2 py-0.5 transition-colors cursor-pointer"
+                      hx-get="{% url 'website:cortex_submit' case.pk evidence.pk %}"
+                      hx-target="#orochi-modal-content" hx-swap="innerHTML"
+                      onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                <i class="fas fa-microscope mr-1"></i>Cortex
               </button>
               {% endif %}
             </div>
@@ -358,7 +367,7 @@
             <div class="w-3 h-3 rounded-full mr-3 shrink-0 shadow-sm" style="background-color: {{ dump.color }};"></div>
             <div class="flex-1 min-w-0">
               <span class="font-medium text-xs text-zinc-900 dark:text-white block truncate">{{ dump.name }}</span>
-              <span class="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">OS: {{ dump.operating_system }} | Size: {{ dump.size|filesizeformat }}</span>
+              <span class="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">OS: {{ dump.operating_system }}{% if dump.size %} | Size: {{ dump.size|filesizeformat }}{% endif %}</span>
             </div>
           </li>
           {% endfor %}
@@ -1044,33 +1053,103 @@
     {% endif %}
   </div>
 
-  <!-- Timeline Section -->
-  <div class="mt-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
-    <h3 class="text-base font-bold text-zinc-900 dark:text-white mb-4 flex items-center gap-2">
-      <i class="fas fa-timeline text-blue-500"></i> Investigation Timeline
-    </h3>
-    {% if timeline_events %}
-    <div class="relative border-l border-zinc-200 dark:border-zinc-700 ml-3">
-      {% for event in timeline_events %}
-      <div class="mb-6 ml-6">
-        <span class="absolute flex items-center justify-center w-6 h-6 bg-blue-100 rounded-full -left-3 ring-4 ring-white dark:ring-zinc-800 dark:bg-blue-900/60 text-blue-600 dark:text-blue-400">
-          {% if event.event_type == 'Finding Created' %}
-          <i class="fa-solid fa-flag text-xs"></i>
-          {% elif event.event_type == 'Evidence Added' %}
-          <i class="fa-solid fa-magnifying-glass text-xs"></i>
-          {% else %}
-          <i class="fa-solid fa-clock text-xs"></i>
-          {% endif %}
-        </span>
-        <h4 class="flex items-center mb-0.5 text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }}</h4>
-        <time class="block mb-1.5 text-[11px] font-normal leading-none text-zinc-400 dark:text-zinc-500">{{ event.timestamp|date:"M d, Y H:i:s" }}</time>
-        <p class="text-xs font-normal text-zinc-600 dark:text-zinc-300">{{ event.description }}</p>
-      </div>
-      {% endfor %}
+  <!-- Timeline Section (#1538) -->
+  <div class="mt-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+        <i class="fas fa-timeline text-blue-500"></i> Investigation Timeline
+      </h3>
+      <span class="text-[11px] text-zinc-500 dark:text-zinc-400">
+        Forensic Artefact &amp; Manual Events separated from Analyst Activity
+      </span>
     </div>
-    {% else %}
-    <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">No events in the timeline yet.</p>
+
+    <!-- Add Manual Timeline Event Form -->
+    {% if not request.user|has_group:"ReadOnly" %}
+    <form method="POST" action="{% url 'website:case_detail' case.pk %}" class="grid grid-cols-1 md:grid-cols-12 gap-2.5 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add_timeline_event">
+      <input type="datetime-local" name="timestamp" step="1" class="md:col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100" title="Event timestamp (UTC)">
+      <input type="text" name="event_type" value="Manual Entry" placeholder="Event type" class="md:col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100">
+      <input type="text" name="description" required placeholder="Describe forensic event..." class="md:col-span-4 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100">
+      <button type="submit" class="md:col-span-2 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
+        <i class="fa-solid fa-plus mr-1"></i> Add Event
+      </button>
+    </form>
     {% endif %}
+
+    <!-- Forensic Artefact & Manual Timeline -->
+    <div>
+      <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-3">
+        Forensic Artefact &amp; Manual Time
+      </h4>
+      {% if forensic_timeline %}
+      <div class="max-h-[32rem] overflow-y-auto pr-2" id="forensic-timeline">
+      <div class="relative border-l border-emerald-200 dark:border-emerald-800 ml-3">
+        {% for event in forensic_timeline %}
+        <div class="mb-4 ml-6 flex items-start justify-between gap-2" data-kind="{{ event.kind }}">
+          <div>
+            {% if event.kind == "manual" %}
+            <span class="absolute flex items-center justify-center w-6 h-6 bg-amber-100 rounded-full -left-3 ring-4 ring-white dark:ring-zinc-800 dark:bg-amber-900/60 text-amber-600 dark:text-amber-400">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </span>
+            <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }} <span class="text-[10px] font-normal text-amber-600 dark:text-amber-400">(Manual{% if event.author %}, {{ event.author }}{% endif %})</span></h5>
+            {% else %}
+            <span class="absolute flex items-center justify-center w-6 h-6 bg-emerald-100 rounded-full -left-3 ring-4 ring-white dark:ring-zinc-800 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400">
+              <i class="fa-solid fa-microchip text-xs"></i>
+            </span>
+            <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }}</h5>
+            {% endif %}
+            <time class="block mb-1 text-[11px] text-zinc-400 dark:text-zinc-500">{{ event.timestamp|date:"M d, Y H:i:s" }}</time>
+            <p class="text-xs text-zinc-600 dark:text-zinc-300">{{ event.description }}</p>
+          </div>
+          {% if event.kind == "manual" and not request.user|has_group:"ReadOnly" %}
+          <form method="POST" action="{% url 'website:case_detail' case.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete_timeline_event">
+            <input type="hidden" name="event_id" value="{{ event.pk }}">
+            <button type="submit" class="text-xs text-rose-500 hover:text-rose-700 cursor-pointer" title="Delete manual event">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      </div>
+      {% else %}
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">No forensic artefact or manual timeline events yet.</p>
+      {% endif %}
+    </div>
+
+    <!-- Analyst Activity Log -->
+    <div class="pt-3 border-t border-zinc-200/70 dark:border-zinc-700/70">
+      <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-3">
+        Analyst Activity Log
+      </h4>
+      {% if activity_timeline %}
+      <div class="relative border-l border-zinc-200 dark:border-zinc-700 ml-3">
+        {% for event in activity_timeline %}
+        <div class="mb-4 ml-6">
+          <span class="absolute flex items-center justify-center w-6 h-6 bg-blue-100 rounded-full -left-3 ring-4 ring-white dark:ring-zinc-800 dark:bg-blue-900/60 text-blue-600 dark:text-blue-400">
+            {% if event.event_type == 'Finding Created' %}
+            <i class="fa-solid fa-flag text-xs"></i>
+            {% elif event.event_type == 'Evidence Added' %}
+            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+            {% else %}
+            <i class="fa-solid fa-clock text-xs"></i>
+            {% endif %}
+          </span>
+          <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }}</h5>
+          <time class="block mb-1 text-[11px] text-zinc-400 dark:text-zinc-500">{{ event.timestamp|date:"M d, Y H:i:s" }}</time>
+          <p class="text-xs text-zinc-600 dark:text-zinc-300">{{ event.description }}</p>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">No analyst activity events recorded.</p>
+      {% endif %}
+    </div>
   </div>
 
   <!-- Generate Report Modal -->

@@ -84,6 +84,8 @@
     var wrapper = modal.firstElementChild;
     if (wrapper) {
       wrapper.classList.remove(
+        "max-w-md",
+        "max-w-xl",
         "max-w-3xl",
         "max-w-4xl",
         "max-w-5xl",
@@ -151,11 +153,34 @@
     if (document.body) {
       document.body.addEventListener("htmx:beforeRequest", function (evt) {
         if (evt.detail && evt.detail.target && evt.detail.target.id === "orochi-modal-content") {
+          // A form or button inside the modal posting back into it must stay in the DOM until the
+          // response arrives: htmx fires the HX-Trigger events (showMessage, closeModal, ...) on it.
+          if (evt.detail.elt && evt.detail.target.contains(evt.detail.elt)) return;
           evt.detail.target.innerHTML =
             '<div class="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400">' +
             '<i class="fas fa-spinner fa-spin mr-2"></i>Loading...</div>';
           window.openOrochiModal("max-w-2xl");
         }
+      });
+
+      // hx-confirm with the app's dialog instead of the browser's window.confirm()
+      document.body.addEventListener("htmx:confirm", function (evt) {
+        var question = evt.detail && evt.detail.question;
+        if (!question || typeof window.Swal === "undefined") return;
+        evt.preventDefault();
+        var destructive = /delete|remove|purge|discard|reset|cancel all|revoke/i.test(question);
+        window.Swal.fire({
+          title: destructive ? "Are you sure?" : "Please confirm",
+          text: question,
+          icon: destructive ? "warning" : "question",
+          showCancelButton: true,
+          confirmButtonText: destructive ? "Yes, continue" : "Confirm",
+          cancelButtonText: "Cancel",
+          confirmButtonColor: destructive ? "#e11d48" : "#3b82f6",
+          focusCancel: destructive
+        }).then(function (result) {
+          if (result.isConfirmed) evt.detail.issueRequest(true);
+        });
       });
 
       document.body.addEventListener("closeModal", function () {
@@ -166,6 +191,41 @@
         if (typeof window.toast === "function" && evt.detail) {
           window.toast(evt.detail);
         }
+      });
+
+      function renderModalLoadError(target, title, message) {
+        target.innerHTML =
+          '<div class="p-8 text-center">' +
+          '<i class="fas fa-exclamation-triangle fa-2x text-rose-500 mb-3"></i>' +
+          '<h4 class="text-base font-semibold text-zinc-900 dark:text-white mb-1">' + title + "</h4>" +
+          '<p class="text-xs text-zinc-500 dark:text-zinc-400">' + message + "</p>" +
+          "</div>" +
+          '<div class="px-6 py-4 border-t border-zinc-200 dark:border-zinc-700 flex justify-end">' +
+          '<button type="button" data-modal-hide="modal-update" ' +
+          'class="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors">Close</button>' +
+          "</div>";
+      }
+
+      document.body.addEventListener("htmx:responseError", function (evt) {
+        var detail = evt.detail || {};
+        var target = detail.target;
+        if (!target || target.id !== "orochi-modal-content") return;
+        var status = detail.xhr ? detail.xhr.status : 0;
+        var reqPath = detail.requestConfig && detail.requestConfig.path ? detail.requestConfig.path : "";
+        if (status === 404 && reqPath.indexOf("/info") !== -1) return;
+        var msg = status === 403
+          ? "You do not have permission to perform this action."
+          : status === 404
+            ? "The requested resource was not found."
+            : "Request failed (HTTP " + (status || "error") + "). Please try again.";
+        renderModalLoadError(target, "Unable to load content", msg);
+      });
+
+      document.body.addEventListener("htmx:sendError", function (evt) {
+        var detail = evt.detail || {};
+        var target = detail.target;
+        if (!target || target.id !== "orochi-modal-content") return;
+        renderModalLoadError(target, "Network error", "Could not reach the server. Check your connection and try again.");
       });
     }
 

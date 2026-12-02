@@ -4,12 +4,14 @@ from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_http_methods
 
+from orochi.website.views.common import is_not_readonly, role_required
 from orochi.ya.forms import EditRuleForm, RuleForm
 from orochi.ya.models import Rule
 
 
 @require_http_methods(["GET"])
 @login_required
+@role_required(is_not_readonly)
 def detail(request):
     """Form to edit rule"""
     pk = request.GET.get("pk")
@@ -39,6 +41,7 @@ def detail(request):
 
 
 @login_required
+@role_required(is_not_readonly)
 def upload(request):
     """Form to upload yara files in rule management"""
     return JsonResponse(

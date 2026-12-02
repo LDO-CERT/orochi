@@ -7,7 +7,6 @@ from typing import Any
 import geoip2.database
 from dask.distributed import Client, Future
 from django.conf import settings
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from geoip2.errors import GeoIP2Error
 from guardian.shortcuts import get_objects_for_user
@@ -40,6 +39,7 @@ _OriginalClient = Client
 
 
 def _get_dask_client(timeout="2s"):
+    """Dask client for task management (a patched ``Client`` in tests, else the shared client)."""
     if Client is not _OriginalClient:
         return Client(settings.DASK_SCHEDULER_URL, timeout=timeout)
     from orochi.backends.dask_client import get_dask_client
@@ -48,6 +48,7 @@ def _get_dask_client(timeout="2s"):
 
 
 def _safe_close_client(client):
+    """Close a test-patched Dask client, ignoring errors; the shared client stays open."""
     if Client is not _OriginalClient and client is not None:
         with contextlib.suppress(Exception):
             client.close()
@@ -451,7 +452,7 @@ def task_info(request, task_id: str):
     # Raw Dask task
     if request.user.is_superuser:
         try:
-            dask_client = Client(settings.DASK_SCHEDULER_URL, timeout="2s")
+            dask_client = _get_dask_client(timeout="2s")
 
             def inspect_task(dask_scheduler):
                 ts = dask_scheduler.tasks.get(task_id)
@@ -463,7 +464,7 @@ def task_info(request, task_id: str):
                 return None
 
             t_info = dask_client.run_on_scheduler(inspect_task)
-            dask_client.close()
+            _safe_close_client(dask_client)
             if t_info:
                 return Status(
                     200,
@@ -493,6 +494,7 @@ def kill_task(request, task_id: str):
     """Cancel a running task (Dump, Plugin, TaskLog, or Dask key)."""
 
     def cancel_in_dask(key_or_keys):
+        """Cancel one or more Dask futures by key, ignoring keys that are already gone."""
         try:
             client = _get_dask_client(timeout="2s")
             keys = [key_or_keys] if isinstance(key_or_keys, str) else list(key_or_keys)
@@ -650,13 +652,19 @@ def maxmind(request, ip: str):
         return Status(400, ErrorsOut(errors=str(excp)))
 
 
-@router.get("/vt", url_name="vt", response={200: Any, 400: ErrorsOut}, auth=dual_auth)
+@router.get("/vt", url_name="vt", response={200: Any, 400: ErrorsOut, 403: ErrorsOut}, auth=dual_auth)
 def get_extracted_dump_vt_report(request, path: str):
-    path = Path(path)
-    index = path.parts[2]
-    dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return Status(403, ErrorsOut(errors="You do not have permission to access this dump."))
-    if path.exists():
-        return Status(200, json.loads(open(path).read()))
-    return Status(400, ErrorsOut(errors="File not found."))
+    """Return the stored VirusTotal report of an extracted file of a dump the user can see.
+
+    The path is resolved (``..`` and symlinks) and must be a ``.vt.json`` file inside the folder of a dump the user
+    can see: checking only the second path component let ``/media/<index>/../..`` read any JSON file.
+    """
+    from orochi.website.views.common import resolve_dump_file
+
+    real_path, dump = resolve_dump_file(path, request.user)
+    if real_path is None or dump is None or not real_path.name.endswith(".vt.json"):
+        return Status(403, ErrorsOut(errors="You do not have permission to access this file."))
+    try:
+        return Status(200, json.loads(real_path.read_text()))
+    except ValueError:
+        return Status(400, ErrorsOut(errors="The VirusTotal report is not valid JSON."))

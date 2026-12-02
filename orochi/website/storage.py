@@ -81,6 +81,7 @@ def unique_path_in_dir(directory: Path, filename: str) -> Path:
 
 
 def _cache_root() -> Path:
+    """Local cache folder for dumps kept on remote (S3 / MinIO) storage."""
     return Path(settings.MEDIA_ROOT) / CACHE_DIRNAME
 
 
@@ -142,6 +143,7 @@ def ensure_local_dump_path(dump) -> str:
 
 
 def _is_complete(cached_file: Path, dump) -> bool:
+    """True when the cached copy exists, is not empty and matches the dump size (when known)."""
     if not cached_file.exists() or cached_file.stat().st_size == 0:
         return False
     return not dump.size or cached_file.stat().st_size == dump.size
@@ -150,7 +152,9 @@ def _is_complete(cached_file: Path, dump) -> bool:
 def evict_cache(keep: Path | None = None, max_bytes: int | None = None) -> list[Path]:
     """Remove the least recently used cached dumps until the cache fits STORAGE_CACHE_MAX_BYTES."""
     if max_bytes is None:
-        max_bytes = getattr(settings, "STORAGE_CACHE_MAX_BYTES", 0)
+        from orochi.website.runtime_settings import storage_cache_max_bytes
+
+        max_bytes = storage_cache_max_bytes()
     root = _cache_root()
     if not max_bytes or not root.exists():
         return []
@@ -180,7 +184,12 @@ def evict_cache(keep: Path | None = None, max_bytes: int | None = None) -> list[
 
 @checks.register(checks.Tags.compatibility)
 def check_remote_storage(app_configs, **kwargs):
-    if not getattr(settings, "USE_S3_STORAGE", False):
+    """System check: with ``USE_S3_STORAGE`` or ``USE_AZURE_STORAGE`` the storage backend must be importable."""
+    if getattr(settings, "USE_S3_STORAGE", False):
+        flag, extra = "USE_S3_STORAGE", "s3"
+    elif getattr(settings, "USE_AZURE_STORAGE", False):
+        flag, extra = "USE_AZURE_STORAGE", "azure"
+    else:
         return []
     backend = settings.STORAGES["default"]["BACKEND"]
     module = backend.rsplit(".", 1)[0]
@@ -189,9 +198,9 @@ def check_remote_storage(app_configs, **kwargs):
     except ImportError:
         return [
             checks.Error(
-                f"USE_S3_STORAGE is enabled but the storage backend {backend} is not installed.",
-                hint='Install it in the django and worker images, e.g. uv pip install "django-storages[s3]". '
-                "It is not in uv.lock because boto3 pins python-dateutil<3.",
+                f"{flag} is enabled but the storage backend {backend} is not installed.",
+                hint=f'Install it in the django and worker images, e.g. uv pip install "django-storages[{extra}]". '
+                "It is not in uv.lock: remote storage is optional.",
                 id="orochi.E001",
             )
         ]

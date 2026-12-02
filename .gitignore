@@ -297,3 +297,8 @@ PROJECT.md
 # Tailwind CLI binaries
 tailwindcss/
 .django_tailwind_cli/
+.claude
+# Dumps staged for "From server folder"
+/uploads/*
+!/uploads/.gitkeep
+AUDIT_AND_ROADMAP.md

@@ -1,6 +1,5 @@
 # Orochi API Guide
 
-_Version 2.8.1 — 2026_  
 _Comprehensive REST API and Developer Integration Reference_
 
 ---
@@ -13,6 +12,7 @@ _Comprehensive REST API and Developer Integration Reference_
   - [Authentication](#authentication)
     - [Session Authentication](#session-authentication)
     - [Personal API Tokens (Bearer)](#personal-api-tokens-bearer)
+    - [Error Status Codes](#error-status-codes)
   - [Interactive API Documentation (Swagger \& ReDoc)](#interactive-api-documentation-swagger--redoc)
   - [API Endpoints Reference](#api-endpoints-reference)
     - [0. Authentication \& Tokens API (`/api/auth/`)](#0-authentication--tokens-api-apiauth)
@@ -51,7 +51,9 @@ _Comprehensive REST API and Developer Integration Reference_
     - [10. Auto-Triage Playbooks API (`/api/playbooks/`)](#10-auto-triage-playbooks-api-apiplaybooks)
     - [11. Users \& Roles API (`/api/users/`)](#11-users--roles-api-apiusers)
     - [12. Global Search API (`/api/search/`)](#12-global-search-api-apisearch)
+    - [12b. Watchlists API (`/api/watchlists/`)](#12b-watchlists-api-apiwatchlists)
     - [13. Admin API (`/api/admin/`)](#13-admin-api-apiadmin)
+  - [Official Python Client \& CLI (`orochi-client`)](#official-python-client--cli-orochi-client)
   - [Python Integration Example](#python-integration-example)
     - [Option A: Personal API Token (Recommended for Automation)](#option-a-personal-api-token-recommended-for-automation)
     - [Option B: Django Session + CSRF Authentication](#option-b-django-session--csrf-authentication)
@@ -69,7 +71,7 @@ All API routes are accessible under the `/api/` prefix.
 
 ## Authentication
 
-Orochi 2.8.1 features a **Dual-Authentication API Gateway** supporting both web browser sessions and personal programmatic API bearer tokens.
+Orochi features a **Dual-Authentication API Gateway** supporting both web browser sessions and personal programmatic API bearer tokens.
 
 ### Session Authentication
 
@@ -87,7 +89,22 @@ For automated scripts, CLI tools, SOAR playbooks, and external integrations:
    ```
 Tokens start with the `oro_` prefix. In the database, only an 8-character lookup prefix and a cryptographic SHA-256 hash are retained, guaranteeing zero-trust key storage.
 
+#### Token Scopes & Expiration (`APIToken`)
+- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only staff/admin users can request the `"admin"` scope.
+- **`expires_at`**: optional UTC expiration timestamp (must be in the future). Expired tokens are automatically rejected with `401 Unauthorized`.
+- Scopes and expiration can be configured in the self-service UI (**Account Settings › API Tokens** at `/users/tokens/`), via `POST /api/auth/tokens/`, in **Admin › API Tokens**, or programmatically via `APIToken.generate_token(user, name, scopes=[...], expires_at=...)`.
+
 ---
+
+### Error Status Codes & Rate Limiting
+
+| Status | Meaning                                                                                                                                                                                                         |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | No valid session or Bearer token (or the token is expired/inactive).                                                                                                                                            |
+| `403`  | Authenticated, but the role, token `scopes`, or object permission does not allow the action (e.g. a ReadOnly upload, a Reviewer deleting a dump, a non-superuser on `/api/admin/*`, reading a dump not shared with you). |
+| `404`  | The object does not exist, or is not in the state the action needs (e.g. restoring a dump that is not in the recycle bin); delete, restore and purge also answer 404 for a dump you cannot see.                 |
+| `400`  | The request is valid but the operation failed (validation, upstream service error); `errors` holds the reason.                                                                                                  |
+| `429`  | Rate limit exceeded. All `/api/*` endpoints are protected by a fixed-window Redis rate limiter (`API_RATE_LIMIT_PER_MINUTE`, default `300` req/min; `0` disables) that sets `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` response headers (also returned by CTF answer brute-force throttling). |
 
 ## Interactive API Documentation (Swagger & ReDoc)
 
@@ -110,14 +127,14 @@ Authenticate sessions, manage passwords, and issue personal programmatic Bearer 
 | -------- | ---------------------------------- | ----------------------------------------------- | ------------ |
 | `POST`   | `/api/auth/`                       | Authenticate with username/password (session)   | Public       |
 | `DELETE` | `/api/auth/`                       | Log out current session (`204 No Content`)      | Session Auth |
-| `GET`    | `/api/auth/tokens/`                | List all active API tokens for current user     | Session Auth |
-| `POST`   | `/api/auth/tokens/`                | Create a new personal API token (`201 Created`) | Session Auth |
-| `DELETE` | `/api/auth/tokens/{token_id}/`     | Revoke and permanently delete an API token      | Token Owner  |
-| `POST`   | `/api/auth/request_password_reset` | Trigger password reset email (`204 No Content`) | Public       |
-| `POST`   | `/api/auth/reset_password`         | Complete password reset using email token       | Public       |
-| `POST`   | `/api/auth/change_password`        | Change current user's password                  | Session Auth |
+| `GET`    | `/api/auth/tokens/`                | List all active API tokens for current user     | Authenticated (Session / Bearer) |
+| `POST`   | `/api/auth/tokens/`                | Create a new personal API token (`201 Created`) | Authenticated (Session / Bearer) |
+| `DELETE` | `/api/auth/tokens/{token_id}/`     | Revoke and permanently delete an API token      | Token Owner (Session / Bearer)   |
+| `POST`   | `/api/auth/request_password_reset` | Trigger password reset email (`204 No Content`) | Public                           |
+| `POST`   | `/api/auth/reset_password`         | Complete password reset using email token       | Public                           |
+| `POST`   | `/api/auth/change_password`        | Change current user's password                  | Authenticated (Session / Bearer) |
 
-> 🔒 **Note:** Token management endpoints (`/api/auth/tokens/`) intentionally require Django session authentication (`django_auth`) rather than an existing Bearer token so a leaked token cannot mint new tokens.
+> 🔒 **Note:** Token management endpoints (`/api/auth/tokens/`) accept dual authentication (Django session with CSRF or an active `Authorization: Bearer oro_...` token with `write` or full scope). A token created with a Bearer token cannot have broader scopes than that token (`read` < `write` < `admin`/unrestricted) and cannot expire after it; when no `expires_at` is given it inherits the caller's expiry. For best security hygiene, manage tokens from **Account Settings › API Tokens** (`/users/tokens/`) or with a short-lived session.
 
 #### Create Personal API Token
 ```http
@@ -125,9 +142,12 @@ POST /api/auth/tokens/ HTTP/1.1
 Content-Type: application/json
 
 {
-  "name": "SOAR Ingestion Pipeline"
+  "name": "SOAR Ingestion Pipeline",
+  "scopes": ["read", "write"],
+  "expires_at": "2027-02-28T08:00:00Z"
 }
 ```
+> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-staff user or providing a past `expires_at` returns `400 Bad Request`.
 
 **Response (201 Created):**
 ```json
@@ -135,6 +155,8 @@ Content-Type: application/json
   "id": 1,
   "name": "SOAR Ingestion Pipeline",
   "token_prefix": "oro_9a8b",
+  "scopes": ["read", "write"],
+  "expires_at": "2027-02-28T08:00:00Z",
   "created_at": "2026-10-28T08:00:00Z",
   "last_used_at": null,
   "is_active": true,
@@ -149,11 +171,11 @@ Content-Type: application/json
 
 Organize memory dumps into logical folder hierarchies.
 
-| Method   | Endpoint              | Description                         | Permissions   |
-| -------- | --------------------- | ----------------------------------- | ------------- |
-| `GET`    | `/api/folders/`       | List all folders accessible to user | Authenticated |
-| `POST`   | `/api/folders/`       | Create a new folder                 | Non-ReadOnly  |
-| `DELETE` | `/api/folders/{name}` | Delete an existing folder by name   | Folder Owner  |
+| Method   | Endpoint              | Description                         | Permissions                 |
+| -------- | --------------------- | ----------------------------------- | --------------------------- |
+| `GET`    | `/api/folders/`       | List all folders accessible to user | Authenticated               |
+| `POST`   | `/api/folders/`       | Create a new folder                 | Non-ReadOnly                |
+| `DELETE` | `/api/folders/{name}` | Delete an existing folder by name   | Folder Owner (Non-ReadOnly) |
 
 **Example: Create a Folder**
 ```http
@@ -173,9 +195,12 @@ Manage host machines linked to memory dumps for temporal forensics and compariso
 
 | Method   | Endpoint            | Description                               | Permissions   |
 | -------- | ------------------- | ----------------------------------------- | ------------- |
-| `GET`    | `/api/hosts/`       | List all hosts in the system              | Authenticated |
+| `GET`    | `/api/hosts/`       | Hosts with at least one dump you can see, plus hosts with no dumps yet (Admins see all) | Authenticated |
 | `POST`   | `/api/hosts/`       | Create a new host or return existing host | Non-ReadOnly  |
-| `DELETE` | `/api/hosts/{name}` | Delete an existing host by name           | Non-ReadOnly  |
+| `DELETE` | `/api/hosts/{name}` | Delete a host by name; `403` unless you are Admin or the author of all its dumps, `404` if you cannot see it | Admin / Exclusive Author |
+| `GET`    | `/api/hosts/{id}/timeline` | Dumps of the host you can see (risk, High/Critical triage, malicious IOCs) and the diffs between them; 404 when you see none | Dump Viewer |
+
+Hosts also return `criticality` (`low`, `medium`, `high`) and `tags`. A diff in the timeline has `dump_before`, `dump_after`, `has_changes` and a `summary` with the counts of new/terminated processes, new injected regions and new/closed connections, plus up to 10 names of what is new.
 
 **Example: Create a Host**
 ```http
@@ -193,39 +218,48 @@ Content-Type: application/json
 
 Upload, inspect, update, and delete memory captures, as well as triage findings and row annotations.
 
-| Method   | Endpoint                                        | Description                                     | Permissions    |
-| -------- | ----------------------------------------------- | ----------------------------------------------- | -------------- |
-| `GET`    | `/api/dumps/`                                   | List all memory dumps with filter parameters    | Authenticated  |
-| `POST`   | `/api/dumps/`                                   | Register / upload a new memory dump             | Non-ReadOnly   |
-| `GET`    | `/api/dumps/{index}`                            | Get detailed dump metadata and hashes           | Dump Viewer    |
-| `PATCH`  | `/api/dumps/{index}`                            | Update dump metadata (name, color, folder)      | Dump Owner     |
-| `DELETE` | `/api/dumps/{index}`                            | Delete dump and all associated results          | Dump Owner     |
-| `GET`    | `/api/dumps/{pks}/plugins`                      | List plugins and permissions for dump(s)        | Dump Viewer    |
-| `GET`    | `/api/dumps/{pks}/plugin/{plugin_name}`         | Get plugin execution status & metadata          | Dump Viewer    |
-| `POST`   | `/api/dumps/{pks}/plugin/{plugin_name}/execute` | Execute/resubmit plugin with parameters & files | Non-ReadOnly   |
-| `GET`    | `/api/dumps/{pk}/reload_symbols`                | Reload symbols for a dump                       | Dump Viewer    |
-| `GET`    | `/api/dumps/{pk}/symbols/diagnosis`             | Diagnose missing/matched symbols for dump       | Dump Viewer    |
-| `POST`   | `/api/dumps/{pk}/symbols/auto-resolve`          | Auto-resolve missing ISF symbols for dump       | Dump Viewer    |
-| `GET`    | `/api/dumps/temporal_diff/{index_a}/{index_b}`  | Compute temporal delta (T1 vs T2 forensics)     | Dump Viewer    |
-| `GET`    | `/api/dumps/{index}/process-tree`               | Get hierarchical process tree with telemetry    | Dump Viewer    |
-| `GET`    | `/api/dumps/{index}/network`                    | Get network socket graph & GeoIP report         | Dump Viewer    |
-| `GET`    | `/api/dumps/{index}/iocs`                       | List extracted IOCs with filters                | Dump Viewer    |
-| `POST`   | `/api/dumps/{index}/iocs/scan`                  | Scan dump plugin results for IOCs               | Non-ReadOnly   |
-| `POST`   | `/api/dumps/{index}/iocs/{ioc_id}/enrich`       | Enrich single IOC via Threat Intel services     | Non-ReadOnly   |
-| `POST`   | `/api/dumps/{index}/iocs/enrich-all`            | Batch enrich all IOCs for dump                  | Non-ReadOnly   |
-| `POST`   | `/api/dumps/{index}/export-misp`                | Export selected/all IOCs to MISP                | Non-ReadOnly   |
-| `GET`    | `/api/dumps/{index}/timeline`                   | Retrieve structured timeline stream & stats     | Dump Viewer    |
-| `POST`   | `/api/dumps/{index}/sandbox/submit`             | Submit extracted file to CAPE/Cuckoo sandbox    | Non-ReadOnly   |
-| `GET`    | `/api/dumps/{index}/secrets`                    | Retrieve detected memory secrets and tokens     | Dump Viewer    |
-| `POST`   | `/api/dumps/{index}/secrets/scan`               | Run YARA-X memory secrets scanning on demand    | Non-ReadOnly   |
-| `GET`    | `/api/dumps/{index}/triage`                     | Get forensic behavioral triage report & risk    | Dump Viewer    |
-| `POST`   | `/api/dumps/{index}/triage/evaluate`            | Re-evaluate behavioral detection rules          | Non-ReadOnly   |
-| `POST`   | `/api/dumps/promote_finding`                    | Promote secret or triage finding to Case        | Non-ReadOnly   |
-| `GET`    | `/api/dumps/{index}/narrative`                  | Get latest AI triage narrative & guardrails     | Dump Viewer    |
-| `POST`   | `/api/dumps/{index}/narrative/generate`         | Generate on-demand local Ollama AI narrative    | Non-ReadOnly   |
-| `GET`    | `/api/dumps/values/{id}/annotations`            | List triage notes & annotations for a row       | Dump Viewer    |
-| `POST`   | `/api/dumps/values/{id}/annotations`            | Add triage annotation and status to row         | Non-ReadOnly   |
-| `DELETE` | `/api/dumps/annotations/{id}`                   | Delete an existing row annotation               | Author / Admin |
+| Method         | Endpoint                                                    | Description                                                                                                         | Permissions                    |
+| -------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `GET`          | `/api/dumps/`                                               | List all memory dumps with filter parameters and optional `?limit=<N>&offset=<M>` pagination                        | Authenticated                  |
+| `POST`         | `/api/dumps/`                                               | Register / upload a new memory dump                                                                                 | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{index}`                                        | Get dump metadata, hashes, `status`/`status_display` (processing state) and `symbol_status`                         | Dump Viewer                    |
+| `PATCH`        | `/api/dumps/{index}`                                        | Update dump metadata (name, comment, color, status, operating_system)                                               | Dump Owner                     |
+| `DELETE`       | `/api/dumps/{index}`                                        | Move the dump to the recycle bin (`?permanent=true`, or `DUMP_RETENTION_DAYS=0`, deletes it at once with its files) | Analyst / Admin who can see it |
+| `GET`          | `/api/dumps/recycle_bin`                                    | Dumps in the recycle bin: who deleted them, when, and `purge_at`                                                    | Authenticated                  |
+| `POST`         | `/api/dumps/{index}/restore`                                | Take a dump out of the recycle bin with its previous status                                                         | Analyst / Admin who can see it |
+| `DELETE`       | `/api/dumps/{index}/purge`                                  | Delete a recycled dump for good with its files and results                                                          | Analyst / Admin who can see it |
+| `GET`          | `/api/dumps/{pks}/plugins`                                  | List plugins, permissions, result state (`result`, `result_display`) and stored `row_count`                         | Dump Viewer                    |
+| `GET`          | `/api/dumps/{index}/plugin/{plugin_name}/runs`              | Runs of the plugin on the dump: user, times, versions, symbols, parameters, row hash, archived rows                 | Dump Viewer                    |
+| `GET`/`DELETE` | `/api/dumps/{index}/plugin/{plugin_name}/runs/{n}/snapshot` | Download / delete the archived rows of a run                                                                        | Dump Viewer / Non-ReadOnly     |
+| `GET`          | `/api/dumps/{index}/integrity`                              | Integrity checks of the dump (as received, image, verifications)                                                    | Dump Viewer                    |
+| `POST`         | `/api/dumps/{index}/verify`                                 | Re-hash the dump in the background and record the check                                                             | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{pks}/plugin/{plugin_name}`                     | Result state, description, `row_count` and `updated_at` per dump (rows are readable once the state is Success)      | Dump Viewer                    |
+| `POST`         | `/api/dumps/{pks}/plugin/{plugin_name}/execute`             | Execute/resubmit plugin with parameters & files                                                                     | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{pk}/reload_symbols`                            | Reload symbols for a dump                                                                                           | Dump Viewer                    |
+| `GET`          | `/api/dumps/{pk}/symbols/diagnosis`                         | Diagnose missing/matched symbols for dump                                                                           | Dump Viewer                    |
+| `POST`         | `/api/dumps/{pk}/symbols/auto-resolve`                      | Auto-resolve missing ISF symbols for dump                                                                           | Dump Viewer                    |
+| `POST`         | `/api/dumps/{pk}/symbols/retry`                             | Re-run the plugins that ended Unsatisfied/Disabled for missing symbols                                              | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/temporal_diff/{index_a}/{index_b}`              | Compute temporal delta (T1 vs T2 forensics)                                                                         | Dump Viewer                    |
+| `GET`          | `/api/dumps/{index}/process-tree`                           | Get hierarchical process tree with telemetry                                                                        | Dump Viewer                    |
+| `GET`          | `/api/dumps/{index}/network`                                | Get network socket graph & GeoIP report                                                                             | Dump Viewer                    |
+| `GET`          | `/api/dumps/{index}/iocs`                                   | List extracted IOCs with filters                                                                                    | Dump Viewer                    |
+| `POST`         | `/api/dumps/{index}/iocs/scan`                              | Scan dump plugin results for IOCs                                                                                   | Non-ReadOnly                   |
+| `POST`         | `/api/dumps/{index}/iocs/{ioc_id}/enrich`                   | Enrich single IOC via Threat Intel services                                                                         | Non-ReadOnly                   |
+| `POST`         | `/api/dumps/{index}/iocs/enrich-all`                        | Batch enrich all IOCs for dump                                                                                      | Non-ReadOnly                   |
+| `POST`         | `/api/dumps/{index}/export-misp`                            | Export selected/all IOCs to MISP                                                                                    | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{index}/timeline`                               | Retrieve structured timeline stream & stats                                                                         | Dump Viewer                    |
+| `POST`         | `/api/dumps/{index}/sandbox/submit`                         | Submit extracted file to CAPE/Cuckoo sandbox                                                                        | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{index}/secrets`                                | Retrieve detected memory secrets and tokens                                                                         | Dump Viewer                    |
+| `POST`         | `/api/dumps/{index}/secrets/scan`                           | Run YARA-X memory secrets scanning on demand                                                                        | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{index}/triage`                                 | Get forensic behavioral triage report & risk                                                                        | Dump Viewer                    |
+| `POST`         | `/api/dumps/{index}/triage/evaluate`                        | Re-evaluate behavioral detection rules                                                                              | Non-ReadOnly                   |
+| `PATCH`        | `/api/dumps/{index}/triage/{finding_id}/disposition`        | Update finding disposition (`open`/`false_positive`/`accepted`/`escalated`) & optional suppression rule             | Non-ReadOnly                   |
+| `POST`         | `/api/dumps/promote_finding`                                | Promote secret or triage finding to Case                                                                            | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/{index}/narrative`                              | Get latest AI triage narrative & guardrails                                                                         | Dump Viewer                    |
+| `POST`         | `/api/dumps/{index}/narrative/generate`                     | Generate on-demand local Ollama AI narrative                                                                        | Non-ReadOnly                   |
+| `GET`          | `/api/dumps/values/{id}/annotations`                        | List triage notes & annotations for a row                                                                           | Dump Viewer                    |
+| `POST`         | `/api/dumps/values/{id}/annotations`                        | Add triage annotation and status to row; pass `parent_id` to reply (the list nests `replies`)                       | Non-ReadOnly                   |
+| `DELETE`       | `/api/dumps/annotations/{id}`                               | Delete an existing row annotation                                                                                   | Author / Admin                 |
 
 #### Flexible Folder & Host Association
 When creating or editing dumps via `POST /api/dumps/` or `PATCH /api/dumps/{index}`, the `folder` and `host` parameters are normalized automatically and accept any of the following formats:
@@ -266,6 +300,11 @@ Evaluate behavioral heuristic rules across structured plugin results (`pslist`, 
 **Query Triage Report:**
 ```http
 GET /api/dumps/win10_compromised_host/triage HTTP/1.1
+```
+
+**Update Finding Disposition & Create Suppression Rule:**
+```http
+PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positive&create_suppression=true&suppression_scope=host HTTP/1.1
 ```
 
 **Response:**
@@ -605,20 +644,25 @@ POST /api/dumps/{index}/sandbox/submit?filepath={index}/windows.pslist/pid.4242.
 
 Manage investigation workspaces, cross-dump evidence grouping, collaborator notes, multi-host forensic graphs, unified timelines, and multi-format reporting.
 
-| Method   | Endpoint                           | Description                                            | Permissions   |
-| -------- | ---------------------------------- | ------------------------------------------------------ | ------------- |
-| `GET`    | `/api/cases/`                      | List all cases accessible to user (owned/collaborated) | Authenticated |
-| `POST`   | `/api/cases/`                      | Create a new case or return existing case by name      | Non-ReadOnly  |
-| `PATCH`  | `/api/cases/{case_id}`             | Update status (Open/In Progress/Closed), tags, desc    | Non-ReadOnly  |
-| `DELETE` | `/api/cases/{case_id}`             | Delete case and associated findings                    | Non-ReadOnly  |
-| `GET`    | `/api/cases/{case_id}/graph/`      | Retrieve cross-dump forensic nodes and edges           | Authenticated |
-| `POST`   | `/api/cases/{case_id}/graph/build` | Trigger background task to reconstruct forensic graph  | Non-ReadOnly  |
-| `GET`    | `/api/cases/{case_id}/timeline/`   | Retrieve unified temporal timeline across all dumps    | Authenticated |
-| `GET`    | `/api/cases/{case_id}/notes/`      | List collaborative case notes                          | Authenticated |
-| `POST`   | `/api/cases/{case_id}/notes/`      | Add a new collaborative markdown note                  | Non-ReadOnly  |
-| `PATCH`  | `/api/cases/{case_id}/notes/{id}`  | Update existing note content                           | Note Author   |
-| `DELETE` | `/api/cases/{case_id}/notes/{id}`  | Remove note                                            | Note Author   |
-| `GET`    | `/api/cases/{case_id}/export`      | Export case dossier (Markdown, HTML, PDF, STIX 2.1)    | Authenticated |
+| Method   | Endpoint                                    | Description                                                                                                  | Permissions   |
+| -------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------- |
+| `GET`    | `/api/cases/`                               | List all cases accessible to user (owned/collaborated); supports optional `?limit=<N>&offset=<M>` pagination | Authenticated |
+| `POST`   | `/api/cases/`                               | Create a new case or return existing case by name                                                            | Non-ReadOnly  |
+| `PATCH`  | `/api/cases/{case_id}`                      | Update status (`Open`/`In Progress`/`Closed`), tags, desc, collaborators, and optional `share_dumps: true`   | Non-ReadOnly  |
+| `DELETE` | `/api/cases/{case_id}`                      | Delete case and associated findings                                                                          | Non-ReadOnly  |
+| `GET`    | `/api/cases/{case_id}/graph/`               | Retrieve cross-dump forensic nodes and edges                                                                 | Authenticated |
+| `POST`   | `/api/cases/{case_id}/graph/build`          | Trigger background task to reconstruct forensic graph                                                        | Non-ReadOnly  |
+| `GET`    | `/api/cases/{case_id}/timeline/`            | Retrieve unified temporal timeline across all dumps (`metadata.timeline_kind`: artefact / manual / activity) | Authenticated |
+| `POST`   | `/api/cases/{case_id}/timeline/`            | Add a manual timeline event (`timestamp`, `event_type`, `description`)                                       | Non-ReadOnly  |
+| `DELETE` | `/api/cases/{case_id}/timeline/{event_id}/` | Delete a manual timeline event (activity events are kept)                                                    | Non-ReadOnly  |
+| `GET`    | `/api/cases/{case_id}/bundle`               | Download the `.orochi.zip` Case Bundle (SHA-256 manifest)                                                    | Authenticated |
+| `POST`   | `/api/cases/import-bundle`                  | Verify and import a Case Bundle (multipart `bundle`, optional `name`)                                        | Non-ReadOnly  |
+| `POST`   | `/api/cases/{case_id}/cortex/analyze`       | Run a Cortex analyzer on an evidence's extracted file (`evidence_id`, `analyzer_id`)                         | Non-ReadOnly  |
+| `GET`    | `/api/cases/{case_id}/notes/`               | List collaborative case notes                                                                                | Authenticated |
+| `POST`   | `/api/cases/{case_id}/notes/`               | Add a new collaborative markdown note                                                                        | Non-ReadOnly  |
+| `PATCH`  | `/api/cases/{case_id}/notes/{id}`           | Update existing note content                                                                                 | Note Author   |
+| `DELETE` | `/api/cases/{case_id}/notes/{id}`           | Remove note                                                                                                  | Note Author   |
+| `GET`    | `/api/cases/{case_id}/export`               | Export case dossier (Markdown, HTML, PDF, STIX 2.1)                                                          | Authenticated |
 
 #### Cross-Dump Multi-Host Forensic Graph
 Extracts and links processes, listening sockets, injected memory regions, and parent-child execution lineages across multiple dumps within the case:
@@ -723,23 +767,27 @@ The same actions are available from the case page (**TheHive** / **SIEM** button
 #### Graded Exercise / CTF Mode
 Turn a case into a training exercise: the owner defines questions with an expected answer, collaborators submit answers and get points, hints cost points.
 
-| Method   | Endpoint                                             | Who                                                                             |
-| -------- | ---------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GET`    | `/api/cases/{id}/ctf/questions`                      | Case members. Hint text is `null` until unlocked (always visible to the owner). |
-| `POST`   | `/api/cases/{id}/ctf/questions`                      | Case owner or superuser. Also sets the case `is_ctf` flag.                      |
-| `DELETE` | `/api/cases/{id}/ctf/questions/{question_id}`        | Case owner or superuser.                                                        |
-| `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit` | Case members.                                                                   |
-| `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`         | Case members.                                                                   |
-| `GET`    | `/api/cases/{id}/ctf/objectives`                     | Case members (`criteria` hidden from non-managers).                             |
-| `POST`   | `/api/cases/{id}/ctf/objectives`                     | Case owner or superuser. Create a ground-truth forensic discovery objective.    |
-| `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`      | Case owner or superuser.                                                        |
-| `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`      | Case owner or superuser. Promote Golden Case Evidences into objectives.         |
-| `POST`   | `/api/cases/{id}/ctf/discoveries/submit`             | Case members. Evaluate a Volatility row or `evidence_id` against ground truth.  |
-| `GET`    | `/api/cases/{id}/ctf/metrics`                        | Case members. Returns `tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`.      |
-| `PATCH`  | `/api/cases/{id}/ctf/settings`                       | Case owner or superuser (`ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring`). |
-| `GET`    | `/api/cases/{id}/ctf/scenario/export`                | Case owner or superuser (`?format=yaml\|json`).                                 |
-| `POST`   | `/api/cases/{id}/ctf/scenario/import`                | Case owner or superuser. Import YAML/JSON scenario payload.                     |
-| `GET`    | `/api/cases/{id}/ctf/leaderboard`                    | Case members (empty in Competition blind mode for non-managers).                |
+| Method   | Endpoint                                               | Who                                                                                                                      |
+| -------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET`    | `/api/cases/{id}/ctf/questions`                        | Case members. Hint text is `null` until unlocked (always visible to the owner).                                          |
+| `POST`   | `/api/cases/{id}/ctf/questions`                        | Case owner or superuser. Also sets the case `is_ctf` flag.                                                               |
+| `DELETE` | `/api/cases/{id}/ctf/questions/{question_id}`          | Case owner or superuser.                                                                                                 |
+| `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit`   | Case members.                                                                                                            |
+| `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`           | Case members.                                                                                                            |
+| `GET`    | `/api/cases/{id}/ctf/objectives`                       | Case members (`criteria` hidden from non-managers).                                                                      |
+| `POST`   | `/api/cases/{id}/ctf/objectives`                       | Case owner or superuser. Create a ground-truth forensic discovery objective.                                             |
+| `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`        | Case owner or superuser.                                                                                                 |
+| `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`        | Case owner or superuser. Promote Golden Case Evidences into objectives.                                                  |
+| `POST`   | `/api/cases/{id}/ctf/discoveries/submit`               | Case members. Evaluate a Volatility row or `evidence_id` against ground truth.                                           |
+| `GET`    | `/api/cases/{id}/ctf/metrics`                          | Case members. Returns `tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`.                                               |
+| `PATCH`  | `/api/cases/{id}/ctf/settings`                         | Case owner or superuser (`ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring`, `ctf_published`). |
+| `GET`    | `/api/cases/{id}/ctf/scenario/export`                  | Case owner or superuser (`?format=yaml\|json`).                                                                          |
+| `POST`   | `/api/cases/{id}/ctf/scenario/import`                  | Case owner or superuser. Import YAML/JSON scenario payload.                                                              |
+| `GET`    | `/api/cases/{id}/ctf/leaderboard`                      | Case members (empty in Competition blind mode for non-managers).                                                         |
+| `POST`   | `/api/cases/{id}/ctf/objective-hints/{hint_id}/unlock` | Case members and participants. The cost is deducted when the objective is discovered.                                    |
+| `GET`    | `/api/cases/{id}/ctf/attack-progress`                  | Case members and participants (`{"blind": true}` in Competition mode for non-managers).                                  |
+| `GET`    | `/api/cases/ctf/challenges`                            | Authenticated users. Published challenges with `private_case_id` when already started.                                   |
+| `POST`   | `/api/cases/ctf/challenges/{id}/start`                 | Authenticated users. Creates (or returns) the private participant case and shares the challenge dumps.                   |
 
 ```http
 POST /api/cases/7/ctf/questions HTTP/1.1
@@ -801,19 +849,20 @@ Content-Type: application/json
 
 Inspect, manage, upload, and configure Volatility 3 analysis plugins with role-based authorization and full custom plugin file parity. (To execute a plugin on one or more dumps, use `POST /api/dumps/{pks}/plugin/{plugin_name}/execute`.)
 
-| Method   | Endpoint                              | Description                                  | Permissions    |
-| -------- | ------------------------------------- | -------------------------------------------- | -------------- |
-| `GET`    | `/api/plugins/`                       | List available Volatility plugins            | Authenticated  |
-| `GET`    | `/api/plugins/{name}`                 | Get single plugin details                    | Authenticated  |
-| `GET`    | `/api/plugins/{name}/parameters`      | List configurable parameters for a plugin    | Authenticated  |
-| `POST`   | `/api/plugins/{name}/enable/{enable}` | Toggle auto-run preference for current user  | Authenticated  |
-| `POST`   | `/api/plugins/install`                | Install new Volatility plugin from git repo  | **Admin Only** |
-| `POST`   | `/api/plugins/upload`                 | Upload custom Volatility plugin ZIP archive  | **Admin Only** |
-| `POST`   | `/api/plugins/sync`                   | Force plugin synchronization across workers  | **Admin Only** |
-| `PUT`    | `/api/plugins/{name}`                 | Update plugin settings / `min_role`          | **Admin Only** |
-| `GET`    | `/api/plugins/{name}/source`          | Inspect plugin Python source code            | Authenticated  |
-| `GET`    | `/api/plugins/{name}/export`          | Export custom plugin package as ZIP archive  | Authenticated  |
-| `DELETE` | `/api/plugins/{name}`                 | Uninstall plugin & delete files from workers | **Admin Only** |
+| Method   | Endpoint                              | Description                                                            | Permissions    |
+| -------- | ------------------------------------- | ---------------------------------------------------------------------- | -------------- |
+| `GET`    | `/api/plugins/`                       | List available Volatility plugins                                      | Authenticated  |
+| `GET`    | `/api/plugins/{name}`                 | Get single plugin details                                              | Authenticated  |
+| `GET`    | `/api/plugins/{name}/parameters`      | List configurable parameters for a plugin                              | Authenticated  |
+| `POST`   | `/api/plugins/{name}/enable/{enable}` | Toggle auto-run preference for current user                            | Authenticated  |
+| `POST`   | `/api/plugins/install`                | Install new Volatility plugin from git repo                            | **Admin Only** |
+| `POST`   | `/api/plugins/upload`                 | Upload custom Volatility plugin ZIP archive                            | **Admin Only** |
+| `POST`   | `/api/plugins/sync`                   | Force plugin synchronization across workers                            | **Admin Only** |
+| `PUT`    | `/api/plugins/{name}`                 | Update plugin settings / `min_role`                                    | **Admin Only** |
+| `GET`    | `/api/plugins/{name}/source`          | Inspect plugin Python source code                                      | Authenticated  |
+| `GET`    | `/api/plugins/{name}/export`          | Export custom plugin package as ZIP archive                            | Authenticated  |
+| `GET`    | `/api/plugins/catalog`                | Community plugins catalog (`orochi_plugins`) with local install status | Authenticated  |
+| `DELETE` | `/api/plugins/{name}`                 | Uninstall plugin & delete files from workers                           | **Admin Only** |
 
 > 🔒 **Plugin Permissions**: When querying `/api/dumps/{pks}/plugins`, each returned plugin schema includes `can_execute` (boolean indicating if the current user is authorized to run it) and `min_role` (`Admin`, `Analyst`, or `Reviewer`). Attempting to execute a restricted plugin returns `403 Forbidden`. Core Volatility plugins are protected and cannot be uninstalled via `DELETE /api/plugins/{name}`.
 
@@ -913,24 +962,27 @@ Manage saved queries and starred investigations.
 
 Manage and compile YARA rulesets for memory artifact scanning. Automated Feed Updater & Worker Synchronization (Issue #1552 / #272).
 
-| Method   | Endpoint                                   | Description                                                        | Permissions    |
-| -------- | ------------------------------------------ | ------------------------------------------------------------------ | -------------- |
-| `GET`    | `/api/rules/`                              | List system & user YARA rules (DataTables paginated)               | Authenticated  |
-| `POST`   | `/api/rules/`                              | Upload `.yar`/`.yara` rule files (`multipart/form-data`)           | Non-ReadOnly   |
-| `PATCH`  | `/api/rules/{id}`                          | Update rule metadata / enabled state                               | Owner / Admin  |
-| `GET`    | `/api/rules/{id}/download`                 | Download raw YARA rule file                                        | Authenticated  |
-| `DELETE` | `/api/rules/`                              | Delete selected YARA rules                                         | Owner / Admin  |
-| `POST`   | `/api/rules/build`                         | Compile selected rules into a user custom ruleset                  | Non-ReadOnly   |
-| `GET`    | `/api/rules/feeds/`                        | List public YARA rule feeds with sync status, count, auto_update   | Authenticated  |
-| `POST`   | `/api/rules/feeds/sync`                    | Enqueue background update of feeds and compile default rule        | **Admin Only** |
-| `POST`   | `/api/rules/feeds/{id}/toggle_auto_update` | Enable or disable periodic auto-updating for a specific feed       | **Admin Only** |
-| `POST`   | `/api/rules/compile_default`               | Recompile all enabled rules into default and distribute to workers | **Admin Only** |
-| `POST`   | `/api/rules/sync_workers`                  | Verify and synchronize compiled YARA rules on all Dask workers     | **Admin Only** |
-| `GET`    | `/api/customrules/`                        | List user-created compiled custom rulesets                         | Authenticated  |
-| `POST`   | `/api/customrules/{id}/default`            | Set compiled custom ruleset as default for Volatility YARA scans   | Owner / Admin  |
-| `POST`   | `/api/customrules/publish`                 | Toggle public/private visibility on custom rulesets                | Owner / Admin  |
-| `GET`    | `/api/customrules/{id}/download`           | Download compiled custom ruleset                                   | Authenticated  |
-| `DELETE` | `/api/customrules/`                        | Delete selected custom rulesets                                    | Owner / Admin  |
+| Method   | Endpoint                                   | Description                                                                                                   | Permissions                  |
+| -------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `GET`    | `/api/rules/`                              | List system & user YARA rules (DataTables paginated)                                                          | Authenticated                |
+| `POST`   | `/api/rules/`                              | Upload `.yar`/`.yara` rule files (`multipart/form-data`)                                                      | Non-ReadOnly                 |
+| `PATCH`  | `/api/rules/{id}`                          | Update rule metadata / enabled state                                                                          | Owner / Admin (Non-ReadOnly) |
+| `GET`    | `/api/rules/{id}/download`                 | Download raw YARA rule file                                                                                   | Authenticated                |
+| `DELETE` | `/api/rules/`                              | Delete selected YARA rules                                                                                    | Owner / Admin (Non-ReadOnly) |
+| `POST`   | `/api/rules/build`                         | Compile selected rules into a user custom ruleset                                                             | Non-ReadOnly                 |
+| `GET`    | `/api/rules/feeds/`                        | List public YARA rule feeds with sync status, count, auto_update                                              | Authenticated                |
+| `POST`   | `/api/rules/feeds/sync`                    | Enqueue background update of feeds and compile default rule                                                   | **Admin Only**               |
+| `POST`   | `/api/rules/feeds/{id}/toggle_auto_update` | Enable or disable periodic auto-updating for a specific feed                                                  | **Admin Only**               |
+| `POST`   | `/api/rules/compile_default`               | Recompile all enabled rules into default and distribute to workers                                            | **Admin Only**               |
+| `POST`   | `/api/rules/sync_workers`                  | Verify and synchronize compiled YARA rules on all Dask workers                                                | **Admin Only**               |
+| `POST`   | `/api/rules/test`                          | Live YARA-X tester: run a rule against text, a dump's extracted files or indexed rows (`target_mode`)         | Authenticated                |
+| `POST`   | `/api/rules/scan_file`                     | Scan an uploaded `sample` with `rule_source`, `custom_rule_id` or the default ruleset (`multipart/form-data`) | Authenticated                |
+| `POST`   | `/api/rules/generate`                      | Generate a YARA rule from a `malfind` hexdump or artifact strings, optionally saved to your ruleset           | Non-ReadOnly                 |
+| `GET`    | `/api/customrules/`                        | List user-created compiled custom rulesets                                                                    | Authenticated                |
+| `POST`   | `/api/customrules/{id}/default`            | Set compiled custom ruleset as default for Volatility YARA scans                                              | Owner / Admin (Non-ReadOnly) |
+| `POST`   | `/api/customrules/publish`                 | Toggle public/private visibility on custom rulesets                                                           | Owner / Admin (Non-ReadOnly) |
+| `GET`    | `/api/customrules/{id}/download`           | Download compiled custom ruleset                                                                              | Authenticated                |
+| `DELETE` | `/api/customrules/`                        | Delete selected custom rulesets                                                                               | Owner / Admin (Non-ReadOnly) |
 
 ---
 
@@ -945,7 +997,7 @@ Inspect and trigger Volatility symbol table updates. Modifying symbols requires 
 | `POST`   | `/api/symbols/upload`          | Upload custom ISF `.json`/`.json.xz` symbol files                  | **Admin Only** |
 | `POST`   | `/api/symbols/upload_packages` | Upload symbol archive packages (`.zip`)                            | **Admin Only** |
 | `DELETE` | `/api/symbols/delete`          | Delete a symbol file by `path` query parameter                     | **Admin Only** |
-| `POST`   | `/api/symbols/isf_download`    | Download ISF symbol tables from a remote URL                       | Authenticated  |
+| `POST`   | `/api/symbols/isf_download`    | Download ISF symbol tables from a remote URL                       | **Admin Only** |
 | `POST`   | `/api/symbols/dwarf_generate`  | Generate Volatility 3 Linux ISF symbol from ELF & System.map       | **Admin Only** |
 | `POST`   | `/api/symbols/btf_generate`    | Generate Volatility 3 Linux ISF symbol from BTF (`btf2json`)       | **Admin Only** |
 | `GET`    | `/api/symbols/diagnostics`     | Check health and banner resolution of Volatility symbols           | Authenticated  |
@@ -959,16 +1011,39 @@ Inspect and trigger Volatility symbol table updates. Modifying symbols requires 
 
 Chained execution recipes for rapid incident response triage based on target OS and threat profile (Issue #1544). Supports both built-in and user-defined custom playbooks.
 
-| Method   | Endpoint                                      | Description                                                   | Permissions   |
-| -------- | --------------------------------------------- | ------------------------------------------------------------- | ------------- |
-| `GET`    | `/api/playbooks/`                             | List available playbooks (optionally filter by `?os=Windows`) | Authenticated |
-| `POST`   | `/api/playbooks/`                             | Create a new custom playbook                                  | Non-ReadOnly  |
-| `GET`    | `/api/playbooks/{playbook_id}`                | Retrieve playbook details, description, and chained plugins   | Authenticated |
-| `PUT`    | `/api/playbooks/{playbook_id}`                | Update an existing custom playbook                            | Owner / Admin |
-| `DELETE` | `/api/playbooks/{playbook_id}`                | Delete a custom playbook                                      | Owner / Admin |
-| `POST`   | `/api/playbooks/{playbook_id}/launch/{index}` | Queue chained plugin execution and trigger triage on a dump   | Non-ReadOnly  |
+| Method   | Endpoint                                              | Description                                                          | Permissions   |
+| -------- | ----------------------------------------------------- | -------------------------------------------------------------------- | ------------- |
+| `GET`    | `/api/playbooks/`                                     | List available playbooks (optionally filter by `?os=Windows`)        | Authenticated |
+| `POST`   | `/api/playbooks/`                                     | Create a new custom playbook                                         | Non-ReadOnly  |
+| `GET`    | `/api/playbooks/{playbook_id}`                        | Retrieve playbook details, description, and chained plugins          | Authenticated |
+| `PUT`    | `/api/playbooks/{playbook_id}`                        | Update an existing custom playbook                                   | Owner / Admin |
+| `DELETE` | `/api/playbooks/{playbook_id}`                        | Delete a custom playbook                                             | Owner / Admin |
+| `POST`   | `/api/playbooks/{playbook_id}/launch/{index}`         | Queue chained plugin execution and trigger triage on a dump          | Non-ReadOnly  |
+| `POST`   | `/api/playbooks/{playbook_id}/auto_run?auto_run=true` | Run this playbook automatically on your uploads of its OS (per user) | Non-ReadOnly  |
+| `GET`    | `/api/playbooks/{playbook_id}/status/{index}`         | Per-plugin state and row count of the playbook's plugins on a dump   | Dump Viewer   |
+| `GET`    | `/api/playbooks/workflow/blocks`                      | Workflow blocks with their outputs, filter operators and `If` metrics | Authenticated |
+| `POST`   | `/api/playbooks/workflow/validate`                    | Errors of a workflow for an OS (`{"operating_system", "workflow"}`)  | Authenticated |
+
+Custom playbooks carry a `version` that increases at every edit.
+
+**Workflow playbooks.** `POST`/`PUT /api/playbooks/` accept a `workflow`; on create, `plugin_names` may be omitted and defaults to the plugins its blocks use. `PUT` with `"workflow": {}` turns it back into a plain plugin list. The status endpoint adds `workflow_run` (status, `node_log` with what each block decided, blocks still waiting).
+
+```json
+{"version": 1,
+ "nodes": [{"id": "start", "type": "start"},
+           {"id": "scan", "type": "run_plugins", "config": {"plugins": ["windows.malfind.Malfind"]}},
+           {"id": "found", "type": "has_result", "config": {"plugin": "windows.malfind.Malfind", "min_rows": 1}},
+           {"id": "pids", "type": "filter", "config": {"plugin": "windows.malfind.Malfind", "field": "PID", "operator": "gt", "value": "0"}},
+           {"id": "files", "type": "run_plugins", "config": {"plugins": ["windows.dumpfiles.DumpFiles"], "param_from": "pid"}}],
+ "edges": [{"from": "start", "port": "out", "to": "scan"},
+           {"from": "scan", "port": "out", "to": "found"},
+           {"from": "found", "port": "yes", "to": "pids"},
+           {"from": "pids", "port": "yes", "to": "files"}]}
+```
+Condition blocks (`has_result`, `filter`, `if`) have the ports `yes` and `no`, the others `out`; other block types are `triage`, `enrich_iocs` and `notify` (`{"message": "..."}`). A workflow has one `start`, at most 40 blocks and no loops.
 
 Available Playbooks:
+- `win_injection_followup`: Windows Injected Code Follow-up (workflow: `PsList`, `Malfind`, then `DumpFiles` on the injected PIDs)
 - `win_malware_quick`: Windows Quick Malware Triage (`PsList`, `NetScan`, `Malfind`)
 - `win_ransomware_hunt`: Windows Ransomware Hunt (`PsList`, `Handles`, `FileScan`, `MutantScan`)
 - `win_stealth_rootkit`: Windows Stealth Rootkit Hunt (`PsScan`, `LdrModules`, `SSDT`, `DriverScan`)
@@ -1024,6 +1099,24 @@ Execute PostgreSQL full-text and vector search across Cases, Dumps, and Plugin R
 
 ---
 
+### 12b. Watchlists API (`/api/watchlists/`)
+
+Saved text queries and YARA rules run on every plugin result that completes on a dump the owner can see. Every endpoint works on the caller's own watchlists.
+
+| Method   | Endpoint                               | Description                                                     | Permissions   |
+| -------- | -------------------------------------- | --------------------------------------------------------------- | ------------- |
+| `GET`    | `/api/watchlists/`                     | Your watchlists (paginated: `limit`, `offset`)                  | Authenticated |
+| `POST`   | `/api/watchlists/`                     | Create: `name`, `kind` (`text` or `yara`), `query` or `yara_source` / `custom_rule_id`, optional `operating_system` and `plugins` (names), `enabled`, `notify` | Non-ReadOnly |
+| `GET`    | `/api/watchlists/{id}`                 | One watchlist, with `hit_count`                                 | Owner         |
+| `PUT`    | `/api/watchlists/{id}`                 | Replace its settings                                            | Owner, Non-ReadOnly |
+| `DELETE` | `/api/watchlists/{id}`                 | Delete it and its hits                                          | Owner, Non-ReadOnly |
+| `POST`   | `/api/watchlists/{id}/retro-run`       | Run it on the existing results of your dumps, in the background | Owner, Non-ReadOnly |
+| `GET`    | `/api/watchlists/{id}/hits`            | Matched rows, newest first (paginated): dump, plugin, `value_id`, `preview`, `matches` | Owner |
+
+A YARA watchlist whose rules do not compile, or a text watchlist without a query, is refused with `400`.
+
+---
+
 ### 13. Admin API (`/api/admin/`)
 
 Trigger administrative synchronization and default YARA rule compilation jobs.
@@ -1037,6 +1130,27 @@ Trigger administrative synchronization and default YARA rule compilation jobs.
 | `GET`  | `/api/admin/settings`       | Runtime settings and configured services. Service keys are masked (`abcd...yz`), never returned in clear | **Superuser Only** |
 
 ---
+
+## Official Python Client & CLI (`orochi-client`)
+
+`clients/python/` contains the official client and the `orochi-cli` command. Install it from the repository:
+
+```bash
+uv pip install ./clients/python
+```
+
+```python
+from orochi_client import OrochiClient
+
+c = OrochiClient("https://localhost", token="oro_...", verify_ssl=False)
+dump = c.upload_dump("memory.raw", name="host-01", operating_system="Windows")
+c.launch_playbook("win_malware_quick", dump["index"])
+c.wait_for_plugin(dump["index"], "windows.pslist.PsList")       # polls the result state
+print(c.get_playbook_status("win_malware_quick", dump["index"]))
+open("case.md", "wb").write(c.export_case_report(1, "markdown"))
+```
+
+The CLI exposes the same operations (`orochi-cli --help`); see [clients/python/README.md](../clients/python/README.md).
 
 ## Python Integration Example
 

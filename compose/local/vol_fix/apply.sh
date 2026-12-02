@@ -11,7 +11,7 @@ SRC=$(dirname "$0")
 SP=${SITE_PACKAGES:-$(find /app/.venv/lib -maxdepth 2 -name "site-packages")}
 VOL="$SP/volatility3/framework"
 
-# sha256 of automagic/linux.py at volatility3 77ff0b1932d77527f850c8ced01d85805ea7bf97
+# sha256 of automagic/linux.py at volatility3 46d73b64286e6e828903647cc3d284e80724421a
 UPSTREAM_LINUX_SHA256=24587ac72671256c3b224207f140143e401879d728fa92949eac784a1e1ae256
 
 if [ -f "$VOL/layers/arm.py" ]; then

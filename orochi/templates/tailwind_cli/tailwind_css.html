@@ -1,0 +1,9 @@
+{% load static %}{# Overrides django_tailwind_cli: ?v= busts browser caches after a rebuild (static files are not hashed). Bump on every tailwind_dist.css rebuild. #}
+{% for css_file in tailwind_css_files %}
+{% if debug %}
+<link rel="stylesheet" href="{% static css_file %}?v=20261202_6">
+{% else %}
+<link rel="preload" href="{% static css_file %}?v=20261202_6" as="style">
+<link rel="stylesheet" href="{% static css_file %}?v=20261202_6">
+{% endif %}
+{% endfor %}

@@ -280,8 +280,6 @@ def hunt_db_artifacts_with_yara(
     Fast retro-hunt: scan indexed forensic text rows (cmdline, bash, consoles, envars, malfind, svcscan)
     in PostgreSQL `Value` rows using yara-x without touching raw multi-GB memory images.
     """
-    import json
-
     compiled = _compile_scanner(
         rule_source=rule_source,
         custom_rule_id=custom_rule_id,
@@ -300,30 +298,47 @@ def hunt_db_artifacts_with_yara(
             .select_related("result__plugin")
             .only("id", "value", "result__plugin__name")[:limit_per_dump]
         )
-        for val_obj in qs.iterator(chunk_size=1000):
-            scanned_rows += 1
-            raw_text = json.dumps(val_obj.value, ensure_ascii=False).encode("utf-8", errors="ignore")
-            scan_res = scanner.scan(raw_text)
-            matched = _serialize_yara_matches(scan_res)
-            if matched:
-                hits.append(
-                    {
-                        "dump_index": str(dump.index),
-                        "dump_name": dump.name,
-                        "plugin": val_obj.result.plugin.name,
-                        "value_id": val_obj.pk,
-                        "preview": raw_text.decode("utf-8", errors="ignore")[:240],
-                        "matches": matched,
-                    }
-                )
-                if len(hits) >= 200:
-                    break
+        scanned, dump_hits = scan_values_with_yara(qs, scanner, limit=200 - len(hits))
+        scanned_rows += scanned
+        hits.extend({"dump_index": str(dump.index), "dump_name": dump.name, **hit} for hit in dump_hits)
+        if len(hits) >= 200:
+            break
 
     return {
         "scanned_rows": scanned_rows,
         "matched_rows": len(hits),
         "hits": hits,
     }
+
+
+def scan_values_with_yara(values, scanner, *, limit: int = 200) -> tuple[int, list[dict[str, Any]]]:
+    """Scan plugin rows (``Value`` objects with ``result__plugin`` loaded) as JSON text with a yara-x scanner.
+
+    Returns ``(scanned_rows, hits)``; each hit has ``plugin``, ``value_id``, ``preview`` and ``matches``.
+    Stops after ``limit`` hits.
+    """
+    import json
+
+    scanned = 0
+    hits: list[dict[str, Any]] = []
+    if limit <= 0:
+        return scanned, hits
+    for val_obj in values.iterator(chunk_size=1000) if hasattr(values, "iterator") else values:
+        scanned += 1
+        raw_text = json.dumps(val_obj.value, ensure_ascii=False).encode("utf-8", errors="ignore")
+        matched = _serialize_yara_matches(scanner.scan(raw_text))
+        if matched:
+            hits.append(
+                {
+                    "plugin": val_obj.result.plugin.name,
+                    "value_id": val_obj.pk,
+                    "preview": raw_text.decode("utf-8", errors="ignore")[:240],
+                    "matches": matched,
+                }
+            )
+            if len(hits) >= limit:
+                break
+    return scanned, hits
 
 
 def generate_yara_rule_from_artifact(

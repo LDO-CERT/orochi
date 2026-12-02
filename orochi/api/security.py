@@ -5,7 +5,9 @@ import socket
 from urllib.parse import urlparse
 
 from django.utils import timezone
-from ninja.security import HttpBearer, django_auth, django_auth_superuser
+from ninja.errors import HttpError
+from ninja.security import HttpBearer, django_auth
+from ninja.security.session import SessionAuthSuperUser
 
 from orochi.users.models import APIToken
 
@@ -41,7 +43,10 @@ def validate_public_https_url(url: str) -> str:
 
 
 class APIKeyBearer(HttpBearer):
+    """Bearer authentication with Orochi API tokens (``Authorization: Bearer oro_...``)."""
+
     def authenticate(self, request, token):
+        """Look up the SHA-256 of the token among active tokens of active users and return the user, or None."""
         if not token:
             return None
         token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
@@ -51,8 +56,14 @@ class APIKeyBearer(HttpBearer):
                 .filter(is_active=True, user__is_active=True)
                 .get(hashed_token=token_hash)
             )
+            if api_token.is_expired:
+                logger.debug("API token authentication failed: token expired")
+                return None
+            if not api_token.allows_method(getattr(request, "method", "GET")):
+                raise HttpError(403, "API token scope does not permit this operation.")
             api_token.last_used_at = timezone.now()
             api_token.save(update_fields=["last_used_at"])
+            request.api_token = api_token
             request.user = api_token.user
             return api_token.user
         except APIToken.DoesNotExist:
@@ -60,15 +71,37 @@ class APIKeyBearer(HttpBearer):
             return None
 
 
+SUPERUSER_REQUIRED = "Permission Denied: superuser required"
+
+
 class APIKeyBearerSuperuser(APIKeyBearer):
+    """Bearer authentication accepting only tokens that belong to superusers.
+
+    A valid token of another user is a 403 (authenticated, not allowed), an unknown token stays a 401.
+    """
+
     def authenticate(self, request, token):
+        """Authenticate the token and return the user only when it is a superuser."""
         user = super().authenticate(request, token)
         if user and user.is_superuser:
             return user
+        if user:
+            raise HttpError(403, SUPERUSER_REQUIRED)
         return None
+
+
+class SessionAuthSuperuser403(SessionAuthSuperUser):
+    """Session authentication for superusers: a signed-in non-superuser gets 403 instead of 401."""
+
+    def authenticate(self, request, key):
+        """Return the superuser, raise 403 for other signed-in users, None (401) for anonymous requests."""
+        user = super().authenticate(request, key)
+        if user is None and request.user.is_authenticated:
+            raise HttpError(403, SUPERUSER_REQUIRED)
+        return user
 
 
 # Dual authentication schemas: evaluate Bearer token BEFORE SessionAuth(csrf=True)
 # so API clients using Authorization: Bearer are not blocked by Django CSRF checks.
 dual_auth = [APIKeyBearer(), django_auth]
-dual_auth_superuser = [APIKeyBearerSuperuser(), django_auth_superuser]
+dual_auth_superuser = [APIKeyBearerSuperuser(), SessionAuthSuperuser403()]

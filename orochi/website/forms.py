@@ -6,7 +6,6 @@ from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.postgres.forms import SimpleArrayField
-from django.db.models import Q
 from django.forms.widgets import CheckboxInput
 from django.utils.translation import gettext_lazy as _
 from django_file_form.forms import (
@@ -34,10 +33,13 @@ from orochi.website.models import (
     Plugin,
     Result,
     UserPlugin,
+    Watchlist,
 )
 
 
 class SelectDumpExportForm(ExportForm):
+    """Pick the dumps to export."""
+
     dump = forms.ModelMultipleChoiceField(
         widget=forms.CheckboxSelectMultiple,
         queryset=Dump.objects.all(),
@@ -45,6 +47,8 @@ class SelectDumpExportForm(ExportForm):
 
 
 class FolderForm(forms.ModelForm):
+    """Create a folder (name only)."""
+
     class Meta:
         model = Folder
         fields = ("name",)
@@ -54,6 +58,8 @@ class FolderForm(forms.ModelForm):
 # CASES / EVIDENCE
 ######################################
 class CaseForm(forms.ModelForm):
+    """Create or edit a case; the folder is typed by name and created for the user when new."""
+
     status = forms.ChoiceField(
         choices=Case.STATUS_CHOICES,
         required=False,
@@ -64,6 +70,14 @@ class CaseForm(forms.ModelForm):
         widget=forms.CheckboxSelectMultiple,
         required=False,
         help_text=_("Select team members to collaborate on this case."),
+    )
+    share_dumps = forms.BooleanField(
+        required=False,
+        initial=False,
+        label=_("Share case dumps with collaborators"),
+        help_text=_(
+            "Grant selected collaborators read access (can_see) to all dumps in this case's folder and evidences."
+        ),
     )
 
     class Meta:
@@ -95,17 +109,22 @@ class CaseForm(forms.ModelForm):
             self.initial["collaborators"] = self.instance.collaborators.all()
 
     def clean_folder(self):
+        """Return the user's folder with that name, creating it when missing."""
         if folder_name := self.cleaned_data.get("folder"):
             folder, _ = Folder.objects.get_or_create(name=folder_name, user=self.current_user)
             return folder
         return None
 
     def get_folders(self):
+        """Folders of the current user, offered as suggestions."""
         return Folder.objects.filter(user=self.current_user)
 
 
 class DumpChoiceField(forms.ModelChoiceField):
+    """Dump selector accepting a primary key or a dump index."""
+
     def to_python(self, value):
+        """Resolve the posted value as Dump instance, primary key or index; unknown values are invalid."""
         if value in self.empty_values:
             return None
         if isinstance(value, self.queryset.model):
@@ -125,10 +144,13 @@ class DumpChoiceField(forms.ModelChoiceField):
             ) from e
 
     def prepare_value(self, value):
+        """Render a Dump as its primary key."""
         return value.pk if hasattr(value, "_meta") else value
 
 
 class EvidenceForm(forms.ModelForm):
+    """Save a plugin row or extracted file as Evidence of a case the user can access."""
+
     dump = DumpChoiceField(
         queryset=Dump.objects.all(),
         required=False,
@@ -180,13 +202,11 @@ class EvidenceForm(forms.ModelForm):
             if isinstance(c_val, Case):
                 self.initial["case"] = c_val.name
             elif str(c_val).isdigit():
-                if c_obj := Case.objects.filter(
-                    Q(user=current_user) | Q(collaborators=current_user),
-                    pk=int(c_val),
-                ).first():
+                if c_obj := Case.objects.visible_to(current_user).filter(pk=int(c_val)).first():
                     self.initial["case"] = c_obj.name
 
     def clean_case(self):
+        """Resolve the case by primary key or name among the user's cases; an unknown name creates a new case."""
         case_val = self.cleaned_data.get("case")
         if not case_val:
             raise forms.ValidationError("Case is required.")
@@ -198,18 +218,12 @@ class EvidenceForm(forms.ModelForm):
 
         # 1. Try finding case by pk if numeric
         if val_str.isdigit():
-            case_obj = Case.objects.filter(
-                Q(user=self.current_user) | Q(collaborators=self.current_user),
-                pk=int(val_str),
-            ).first()
+            case_obj = Case.objects.visible_to(self.current_user).filter(pk=int(val_str)).first()
             if case_obj:
                 return case_obj
 
         # 2. Try finding case by name
-        case_obj = Case.objects.filter(
-            Q(user=self.current_user) | Q(collaborators=self.current_user),
-            name=val_str,
-        ).first()
+        case_obj = Case.objects.visible_to(self.current_user).filter(name=val_str).first()
         if case_obj:
             return case_obj
 
@@ -218,13 +232,11 @@ class EvidenceForm(forms.ModelForm):
         return case_obj
 
     def get_cases(self):
-        return (
-            Case.objects.filter(Q(user=self.current_user) | Q(collaborators=self.current_user))
-            .distinct()
-            .order_by("name")
-        )
+        """Cases the user owns or collaborates on, by name."""
+        return Case.objects.visible_to(self.current_user).order_by("name")
 
     def clean_result_row(self):
+        """Accept the row as JSON text or as already parsed data."""
         data = self.cleaned_data.get("result_row")
         if isinstance(data, str):
             with contextlib.suppress(Exception):
@@ -232,6 +244,7 @@ class EvidenceForm(forms.ModelForm):
         return data
 
     def clean(self):
+        """Default the Evidence name to ``<plugin>: <identifier>`` (process, PID, path...) when left blank."""
         cleaned_data = super().clean()
         if not cleaned_data.get("name") or not str(cleaned_data.get("name")).strip():
             plugin = cleaned_data.get("plugin") or "Artifact"
@@ -257,6 +270,8 @@ class EvidenceForm(forms.ModelForm):
 
 
 class FindingForm(forms.ModelForm):
+    """Create or edit a Finding: severity, tags, note and MITRE ATT&CK technique."""
+
     class Meta:
         model = Finding
         fields = (
@@ -289,6 +304,8 @@ class FindingForm(forms.ModelForm):
 # BOOKMARKS
 ######################################
 class BookmarkForm(FileFormMixin, forms.ModelForm):
+    """Save the current plugin view (dumps, plugin, search query) as a bookmark."""
+
     selected_indexes = forms.CharField(widget=forms.HiddenInput(), required=False)
     selected_plugin = forms.CharField(widget=forms.HiddenInput(), required=False)
     query = forms.CharField(widget=forms.HiddenInput(), required=False)
@@ -307,6 +324,8 @@ class BookmarkForm(FileFormMixin, forms.ModelForm):
 
 
 class EditBookmarkForm(forms.ModelForm):
+    """Rename a bookmark or change its icon and query."""
+
     class Meta:
         model = Bookmark
         fields = ("icon", "name", "query")
@@ -316,9 +335,13 @@ class EditBookmarkForm(forms.ModelForm):
 # DUMPS
 ######################################
 class DumpForm(FileFormMixin, forms.ModelForm):
+    """Upload a memory dump (file, archive with password, or file from the local upload folder)."""
+
     upload = UploadedFileField(required=False)
     password = forms.CharField(required=False)
-    local_folder = forms.FilePathField(path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True)
+    local_folder = forms.FilePathField(
+        path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True, label="Server file"
+    )
 
     class Meta:
         model = Dump
@@ -347,7 +370,7 @@ class DumpForm(FileFormMixin, forms.ModelForm):
             widget=forms.TextInput(attrs={"list": "hosts_list", "autocomplete": "off"}),
         )
         self.fields["local_folder"] = forms.FilePathField(
-            path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True
+            path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True, label="Server file"
         )
 
         if self.instance and self.instance.pk:
@@ -357,25 +380,31 @@ class DumpForm(FileFormMixin, forms.ModelForm):
                 self.initial["host"] = self.instance.host.name
 
     def clean_folder(self):
+        """Return the user's folder with that name, creating it when missing."""
         if folder_name := self.cleaned_data.get("folder"):
             folder, _ = Folder.objects.get_or_create(name=folder_name, user=self.current_user)
             return folder
         return None
 
     def clean_host(self):
+        """Return the host with that name, creating it when missing."""
         if host_name := self.cleaned_data.get("host"):
             host, _ = Host.objects.get_or_create(name=host_name)
             return host
         return None
 
     def get_folders(self):
+        """Folders of the current user, offered as suggestions."""
         return Folder.objects.filter(user=self.current_user)
 
     def get_hosts(self):
+        """Known hosts, offered as suggestions."""
         return Host.objects.all()
 
 
 class EditDumpForm(forms.ModelForm):
+    """Edit dump metadata and the users allowed to see it."""
+
     authorized_users = forms.TypedMultipleChoiceField(
         required=False,
     )
@@ -403,21 +432,25 @@ class EditDumpForm(forms.ModelForm):
                 self.initial["host"] = self.instance.host.name
 
     def clean_folder(self):
+        """Return the user's folder with that name, creating it when missing."""
         if folder_name := self.cleaned_data.get("folder"):
             folder, _ = Folder.objects.get_or_create(name=folder_name, user=self.user)
             return folder
         return None
 
     def clean_host(self):
+        """Return the host with that name, creating it when missing."""
         if host_name := self.cleaned_data.get("host"):
             host, _ = Host.objects.get_or_create(name=host_name)
             return host
         return None
 
     def get_folders(self):
+        """Folders of the current user, offered as suggestions."""
         return Folder.objects.filter(user=self.user)
 
     def get_hosts(self):
+        """Known hosts, offered as suggestions."""
         return Host.objects.all()
 
     class Meta:
@@ -442,6 +475,8 @@ class EditDumpForm(forms.ModelForm):
 # PLUGIN PARAMETERS
 ######################################
 class ParametersForm(forms.Form):
+    """Plugin parameter form built at runtime from the plugin requirements (``dynamic_fields``)."""
+
     def __init__(self, *args, **kwargs):
         dynamic_fields = kwargs.pop("dynamic_fields")
         super().__init__(*args, **kwargs)
@@ -478,18 +513,26 @@ class ParametersForm(forms.Form):
 # SYMBOLS MANAGEMENT
 ######################################
 class SymbolISFForm(forms.Form):
+    """Download an ISF symbol file from a URL or path."""
+
     path = forms.CharField(required=True)
 
 
 class SymbolPackageForm(FileFormMixin, forms.Form):
+    """Upload Linux kernel packages to build symbols from."""
+
     packages = MultipleUploadedFileField(required=True)
 
 
 class SymbolUploadForm(FileFormMixin, forms.Form):
+    """Upload ready-made ISF symbol files."""
+
     symbols = MultipleUploadedFileField(required=True)
 
 
 class SymbolBannerForm(FileFormMixin, forms.ModelForm):
+    """Pick the symbol files matching a dump banner."""
+
     path = SimpleArrayField(forms.CharField(required=False))
 
     def __init__(self, *args, **kwargs):
@@ -514,6 +557,8 @@ class SymbolBannerForm(FileFormMixin, forms.ModelForm):
 # ADMIN USERLIST
 ######################################
 class UserListForm(forms.Form):
+    """Admin action form choosing the users allowed to see the selected dumps."""
+
     _selected_action = forms.CharField(widget=forms.MultipleHiddenInput)
     authorized_users = forms.TypedMultipleChoiceField(
         required=False,
@@ -528,6 +573,8 @@ class UserListForm(forms.Form):
 # CREATE PLUGIN FROM ADMIN
 ######################################
 class PluginCreateAdminForm(FileFormMixin, forms.ModelForm):
+    """Admin form installing custom Volatility plugins from a ``.zip`` archive."""
+
     plugin = UploadedFileField(
         required=True,
         help_text="Upload a .zip archive containing one or more Volatility 3 Python plugin (.py) files.",
@@ -548,6 +595,7 @@ class PluginCreateAdminForm(FileFormMixin, forms.ModelForm):
         ]
 
     def clean_plugin(self):
+        """Validate and install the uploaded archive, remembering the installed plugin names."""
         plugin_zip = self.cleaned_data.get("plugin")
         if not plugin_zip:
             raise forms.ValidationError("A .zip plugin archive is required.")
@@ -567,6 +615,7 @@ class PluginCreateAdminForm(FileFormMixin, forms.ModelForm):
         return plugin_zip
 
     def save(self, commit=True):
+        """Return the first installed Plugin, linking every plugin to all users and compatible dumps."""
         plugin_names = getattr(self, "_installed_plugins", None)
         if not plugin_names:
             plugin_zip = self.cleaned_data["plugin"]
@@ -576,6 +625,7 @@ class PluginCreateAdminForm(FileFormMixin, forms.ModelForm):
             raise forms.ValidationError("Failed to install plugin from archive.")
 
         def _sync_plugin_relations(plg_obj):
+            """Create UserPlugin rows for every user and Result rows for dumps with a compatible OS."""
             for user in get_user_model().objects.all():
                 UserPlugin.objects.get_or_create(user=user, plugin=plg_obj)
             for dump in Dump.objects.all():
@@ -634,6 +684,8 @@ class PluginCreateAdminForm(FileFormMixin, forms.ModelForm):
 
 
 class PluginEditAdminForm(FileFormMixin, forms.ModelForm):
+    """Admin form for plugin options: minimum role, enable state, comment and post-processing checks."""
+
     class Meta:
         model = Plugin
         fields = [
@@ -649,49 +701,6 @@ class PluginEditAdminForm(FileFormMixin, forms.ModelForm):
         ]
 
 
-class CTFQuestionForm(forms.Form):
-    """Question form of the case CTF panel (#1542)."""
-
-    DEFAULT_HINT_COST = 10
-
-    question_text = forms.CharField(widget=forms.Textarea(attrs={"rows": 2}), max_length=2000)
-    answer = forms.CharField(max_length=500, help_text="Compared case-insensitively. Only its hash is stored.")
-    points = forms.IntegerField(min_value=0, initial=100)
-    order = forms.IntegerField(min_value=0, initial=1)
-    hints = forms.CharField(
-        widget=forms.Textarea(attrs={"rows": 2}),
-        required=False,
-        help_text='One hint per line, optional cost before a "|": "25 | Look at netscan".',
-    )
-
-    def clean_question_text(self):
-        if not (value := self.cleaned_data["question_text"].strip()):
-            raise forms.ValidationError("The question cannot be blank.")
-        return value
-
-    def clean_answer(self):
-        if not (value := self.cleaned_data["answer"].strip()):
-            raise forms.ValidationError("The answer cannot be blank.")
-        return value
-
-    def clean_hints(self):
-        hints = []
-        for line in self.cleaned_data.get("hints", "").splitlines():
-            if not line.strip():
-                continue
-            cost, sep, text = line.partition("|")
-            if not sep:
-                cost, text = str(self.DEFAULT_HINT_COST), line
-            try:
-                cost = int(cost.strip())
-            except ValueError as exc:
-                raise forms.ValidationError(f'Invalid hint cost in "{line.strip()}".') from exc
-            if cost < 0 or not text.strip():
-                raise forms.ValidationError(f'Invalid hint "{line.strip()}".')
-            hints.append((text.strip(), cost))
-        return hints
-
-
 class SandboxSubmitForm(forms.Form):
     """Submission of an extracted file to CAPE / Cuckoo (#1551)."""
 
@@ -703,49 +712,55 @@ class SandboxSubmitForm(forms.Form):
     tags = forms.CharField(required=False, max_length=200, help_text="Comma separated, e.g. win10,x64.")
 
 
-class CTFObjectiveForm(forms.Form):
-    """Ground-truth forensic discovery objective form for CTF mode."""
+class WatchlistForm(forms.ModelForm):
+    """Create or edit a watchlist: a text query or YARA rules, optional OS and plugin filters (audit B3)."""
 
-    ENTITY_CHOICES = (
-        ("process", "Process (PID / Name)"),
-        ("network", "Network (Foreign IP / Port / Proto)"),
-        ("injection", "Memory Injection (PID / Base Address)"),
-        ("registry", "Registry / Persistence (Key Path / Value)"),
-        ("file", "File / Artifact (Name / Path / Hash)"),
-        ("yara", "YARA Match (Rule / PID)"),
-        ("generic", "Generic / Regex / JSON Predicate"),
-    )
+    class Meta:
+        model = Watchlist
+        fields = [
+            "name",
+            "kind",
+            "query",
+            "yara_source",
+            "custom_rule",
+            "operating_system",
+            "plugins",
+            "enabled",
+            "notify",
+        ]
+        widgets = {
+            "yara_source": forms.Textarea(attrs={"rows": 6, "spellcheck": "false"}),
+            "plugins": forms.SelectMultiple(attrs={"size": 6}),
+        }
+        help_texts = {
+            "query": 'Web-search syntax: words, "quoted phrases", OR, -excluded. A single word also matches inside longer values (powershell finds powershell.exe).',
+            "yara_source": "Inline YARA rules. Empty: the selected custom rule, else your default ruleset.",
+            "plugins": "Empty: every plugin.",
+        }
 
-    title = forms.CharField(max_length=250)
-    description = forms.CharField(widget=forms.Textarea(attrs={"rows": 2}), required=False)
-    entity_type = forms.ChoiceField(choices=ENTITY_CHOICES, initial="process")
-    criteria = forms.CharField(
-        widget=forms.Textarea(attrs={"rows": 3}),
-        help_text='JSON criteria, e.g. {"pid": 4820, "name": "svchost.exe"} or {"foreign_ip": "198.51.100.23", "foreign_port": 4444}',
-    )
-    points = forms.IntegerField(min_value=0, initial=100)
-    required_mitre = forms.CharField(
-        max_length=50, required=False, help_text="Optional MITRE ATT&CK ID for bonus points (e.g. T1055)."
-    )
-    mitre_bonus = forms.IntegerField(min_value=0, initial=25, required=False)
-    order = forms.IntegerField(min_value=1, initial=1)
+    def __init__(self, *args, user=None, **kwargs):
+        from django.db.models import Q
 
-    def clean_title(self):
-        value = self.cleaned_data["title"].strip()
-        if not value:
-            raise forms.ValidationError("Title cannot be blank.")
-        return value
+        from orochi.website.models import CustomRule
 
-    def clean_criteria(self):
-        raw = (self.cleaned_data.get("criteria") or "").strip()
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise forms.ValidationError(f"Criteria must be valid JSON: {exc}") from exc
-        if not isinstance(parsed, dict) or not parsed:
-            raise forms.ValidationError("Criteria must be a non-empty JSON object.")
-        return parsed
+        super().__init__(*args, **kwargs)
+        self.fields["custom_rule"].queryset = (
+            CustomRule.objects.filter(Q(user=user) | Q(public=True)) if user else CustomRule.objects.none()
+        )
+        self.fields["custom_rule"].required = False
+        self.fields["plugins"].queryset = Plugin.objects.order_by("operating_system", "name")
+        self.fields["plugins"].required = False
+        self.fields["operating_system"].required = False
 
-    def clean_mitre_bonus(self):
-        val = self.cleaned_data.get("mitre_bonus")
-        return 25 if val is None else val
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("kind") == Watchlist.KIND_TEXT and not (cleaned.get("query") or "").strip():
+            self.add_error("query", "A text watchlist needs a query.")
+        if cleaned.get("kind") == Watchlist.KIND_YARA and cleaned.get("yara_source"):
+            try:
+                import yara_x
+
+                yara_x.compile(cleaned["yara_source"])
+            except Exception as exc:
+                self.add_error("yara_source", f"YARA does not compile: {exc}")
+        return cleaned

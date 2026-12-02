@@ -3,13 +3,11 @@ import mmap
 import os
 from functools import wraps
 
-from dask.distributed import fire_and_forget
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db.models import F
 from django.http.response import HttpResponse
 
-from orochi.backends.dask_client import get_dask_client
 from orochi.utils.volatility_dask_elk import manage_upload
 from orochi.website.roles import (
     ROLE_ADMIN,
@@ -81,7 +79,6 @@ def resolve_dump_file(filepath, user):
     from pathlib import Path
 
     from django.conf import settings
-    from guardian.shortcuts import get_objects_for_user
 
     from orochi.website.models import Dump
 
@@ -91,6 +88,10 @@ def resolve_dump_file(filepath, user):
     media_prefix = media_root.rstrip(os.sep) + os.sep
     raw = str(filepath)
     candidates = [raw if raw.startswith("/") else f"/{raw}", os.path.join(media_root, raw.lstrip("/"))]
+    # Row actions pass URL-style paths ("/media/<index>/..."): map them onto MEDIA_ROOT wherever it is
+    media_url = (settings.MEDIA_URL or "/media/").rstrip("/") + "/"
+    if raw.startswith(media_url):
+        candidates.append(os.path.join(media_root, raw[len(media_url) :]))
     for cand in candidates:
         # Normalize (resolving symlinks and "..") before the containment check
         real_str = os.path.realpath(cand)
@@ -107,10 +108,19 @@ def resolve_dump_file(filepath, user):
                 break
         if not dump:
             continue
-        if not get_objects_for_user(user, "website.can_see", klass=Dump).filter(pk=dump.pk).exists():
+        if not user_can_see_dump(user, dump):
             return None, None
         return real, dump
     return None, None
+
+
+def user_can_see_dump(user, dump) -> bool:
+    """Return True if ``user`` holds ``website.can_see`` on ``dump`` without evaluating the full queryset."""
+    from guardian.shortcuts import get_objects_for_user
+
+    from orochi.website.models import Dump
+
+    return get_objects_for_user(user, "website.can_see", klass=Dump).filter(pk=dump.pk).exists()
 
 
 ##############################
@@ -154,6 +164,7 @@ def role_required(test_func):
     def decorator(view_func):
         @wraps(view_func)
         def _wrapped_view(request, *args, **kwargs):
+            """Redirect anonymous users to login and raise 403 when ``test_func`` fails."""
             if not request.user.is_authenticated:
                 return redirect_to_login(request.get_full_path())
             if not test_func(request.user):
@@ -228,5 +239,7 @@ def get_hex_rec(path, length, start):
 
 def index_f_and_f(dump_pk, user_pk, password=None, restart=None, move=True):
     """Run all plugin for a new index on dask"""
-    dask_client = get_dask_client()
-    fire_and_forget(dask_client.submit(manage_upload, dump_pk, user_pk, password, restart, move))
+    from orochi.backends.dask_client import submit_and_confirm
+
+    # Confirmed submission: a plain fire-and-forget future is lost if this process exits first
+    submit_and_confirm(manage_upload, dump_pk, user_pk, password, restart, move, timeout=15)

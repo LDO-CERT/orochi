@@ -1,5 +1,6 @@
 import contextlib
 import logging
+import uuid
 from datetime import timedelta
 
 from distributed import Client, fire_and_forget
@@ -39,6 +40,7 @@ _OriginalClient = Client
 
 
 def _get_dask_client(timeout="2s"):
+    """Dask client for task management (a patched ``Client`` in tests, else the shared client)."""
     if Client is not _OriginalClient:
         return Client(settings.DASK_SCHEDULER_URL, timeout=timeout)
     from orochi.backends.dask_client import get_dask_client
@@ -47,6 +49,7 @@ def _get_dask_client(timeout="2s"):
 
 
 def _safe_close_client(client):
+    """Close a test-patched Dask client, ignoring errors; the shared client stays open."""
     if Client is not _OriginalClient and client is not None:
         with contextlib.suppress(Exception):
             client.close()
@@ -124,6 +127,47 @@ def cancel_dask_keys(key_or_keys):
         logger.error(f"Failed to cancel tasks in Dask: {e}")
 
 
+def reconcile_stale_tasks(
+    active_dask_keys: set[str] | None,
+    max_age_seconds: int = 6 * 3600,
+) -> int:
+    """Close dumps and TaskLogs left in a transient state by work the cluster no longer runs (#1663/#1564).
+
+    Call it only with the keys of a scheduler that answered (``None`` = unknown, nothing is touched). It is
+    conservative, so a long analysis is never cut short:
+    - an Unzipping dump older than ``max_age_seconds`` is stale when no upload/unzip task is active at all;
+    - a Processing dump older than that is stale only when the cluster runs nothing;
+    - a Submitted/Queued/Running TaskLog not updated for that long is stale when its key is not on the scheduler.
+    """
+    if active_dask_keys is None:
+        return 0
+    cutoff = timezone.now() - timedelta(seconds=max_age_seconds)
+    keys = {str(k) for k in active_dask_keys}
+    upload_active = any("manage_upload" in k or "unzip" in k for k in keys)
+    reconciled = 0
+
+    stale_statuses = [] if upload_active else [DUMP_STATUS_UNZIPPING]
+    if not keys:
+        stale_statuses.append(DUMP_STATUS_CREATED)
+    for dump in Dump.objects.filter(status__in=stale_statuses, created_at__lt=cutoff):
+        dump.status = DUMP_STATUS_ERROR
+        dump.description = (
+            f"Processing stopped without completing (state reconciled at {timezone.now():%Y-%m-%d %H:%M}): "
+            "no worker task was still running for it. Use Retry Processing."
+        )
+        dump.save(update_fields=["status", "description"])
+        reconciled += 1
+
+    for tl in TaskLog.objects.filter(status__in=["Submitted", "Queued", "Running"], updated_at__lt=cutoff):
+        if tl.task_id not in keys:
+            tl.status = "Failed"
+            tl.error = "Reconciled: the task is no longer known to the Dask scheduler"
+            tl.save(update_fields=["status", "error", "updated_at"])
+            reconciled += 1
+
+    return reconciled
+
+
 @router.get(
     "/",
     auth=dual_auth,
@@ -142,6 +186,10 @@ def list_tasks(request, filters: Query[TaskFilterQuery] = None):
     """
     filters = filters or TaskFilterQuery()
     workers_data, task_to_worker, scheduler_tasks, _ = get_dask_cluster_state()
+    if workers_data:
+        # The scheduler answered: states it cannot still be in are closed before listing
+        with contextlib.suppress(Exception):
+            reconcile_stale_tasks(set(scheduler_tasks) | set(task_to_worker))
     now = timezone.now()
     is_superuser = request.user.is_superuser
     is_admin = is_superuser or request.user.is_staff or request.user.groups.filter(name="Admin").exists()
@@ -492,15 +540,36 @@ def prune_tasks(request, days: int = 7, status: str | None = None, all: bool = F
 def restart_workers(request):
     """
     Summary:
-    Restart Dask worker processes to clear memory and hung tasks.
+    Restart Dask worker processes to clear memory and hung tasks (Issue #1663).
     """
+    client = None
     try:
         client = Client(settings.DASK_SCHEDULER_URL, timeout="5s")
-        client.restart()
-        client.close()
-        return Status(200, {"message": "Dask worker processes restarted successfully"})
+        before = len(client.scheduler_info().get("workers", {}))
+        try:
+            client.restart(timeout=30, wait_for_workers=False)
+        except TimeoutError:
+            # Workers often finish restarting shortly after the client RPC times out;
+            # check actual scheduler worker state instead of reporting a false failure.
+            workers = client.scheduler_info().get("workers", {})
+            if workers:
+                return Status(
+                    200,
+                    {"message": f"Dask worker restart initiated ({len(workers)} worker(s) active)"},
+                )
+            raise
+        # Workers reconnect a few seconds after the restart: report what was restarted, not the
+        # (still empty) list of the moment
+        return Status(
+            200,
+            {"message": f"Restart of {before} Dask worker process(es) requested; they reconnect in a few seconds."},
+        )
     except Exception as excp:
         return Status(400, {"errors": f"Failed to restart Dask workers: {excp}"})
+    finally:
+        if client is not None:
+            with contextlib.suppress(Exception):
+                client.close()
 
 
 @router.get(
@@ -555,10 +624,10 @@ def retry_task(request, task_id: str, priority: int = 0):
 
     # Case 1: Dump task
     if task_id.startswith("dump_"):
-        try:
-            dump_pk = int(task_id.replace("dump_", ""))
-            dump = Dump.objects.get(pk=dump_pk)
-        except (ValueError, Dump.DoesNotExist):
+        ref = task_id.replace("dump_", "", 1)
+        # dump_<pk> from the task drawer, dump_<index> from the dump card
+        dump = (Dump.objects.filter(pk=int(ref)) if ref.isdigit() else Dump.objects.filter(index=ref)).first()
+        if dump is None:
             return Status(404, {"errors": "Dump not found"})
 
         if not is_superuser:
@@ -597,19 +666,26 @@ def retry_task(request, task_id: str, priority: int = 0):
             res.description = "Retried by user"
             res.save()
 
+            from orochi.backends.dask_client import wait_for_scheduler
+
             client = Client(settings.DASK_SCHEDULER_URL, timeout="2s")
-            submit_kwargs = {"key": f"run_plugin_{res.pk}"}
+            # run_plugin takes the Dump and Plugin objects; a fresh key avoids reusing a finished future (#1564)
+            submit_kwargs = {"key": f"run_plugin_{res.pk}-{uuid.uuid4().hex[:8]}"}
             if priority:
                 submit_kwargs["priority"] = int(priority)
             future = client.submit(
                 run_plugin,
-                res.dump.pk,
-                res.plugin.name,
+                res.dump,
+                res.plugin,
                 res.parameter or {},
+                request.user.pk,
                 **submit_kwargs,
             )
             fire_and_forget(future)
+            received = wait_for_scheduler(future.key, timeout=15, client=client)
             client.close()
+            if not received:
+                return Status(400, {"errors": "The Dask scheduler did not receive the retried plugin."})
             return Status(200, {"message": f"Plugin '{res.plugin.name}' re-submitted on dump '{res.dump.name}'"})
         except Exception as e:
             return Status(400, {"errors": f"Failed to retry plugin execution: {e}"})
@@ -669,7 +745,19 @@ def prioritize_task(request, task_id: str, priority: int = 10):
     with the specified `priority` weight. For raw Dask task keys, updates `ts.priority` on the scheduler.
     """
     if task_id.startswith("result_"):
-        cancel_dask_keys(f"run_plugin_{task_id.replace('result_', '')}")
+        prefix = f"run_plugin_{task_id.replace('result_', '')}"
+        with contextlib.suppress(Exception):
+            client = _get_dask_client(timeout="2s")
+            queued = client.run_on_scheduler(
+                lambda dask_scheduler, p=prefix: [
+                    k
+                    for k, t in dask_scheduler.tasks.items()
+                    if str(k).startswith(p) and t.state in ("queued", "waiting", "no-worker")
+                ]
+            )
+            _safe_close_client(client)
+            if queued:
+                cancel_dask_keys(queued)
         return retry_task(request, task_id=task_id, priority=priority)
 
     is_admin = request.user.is_superuser or request.user.is_staff or request.user.groups.filter(name="Admin").exists()

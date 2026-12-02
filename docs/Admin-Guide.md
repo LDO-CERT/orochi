@@ -1,6 +1,5 @@
 # Orochi Admin Guide
 
-_Version 2.8.1 — 2026_  
 _Administrative Management and Maintenance Manual_
 
 ---
@@ -11,6 +10,8 @@ _Administrative Management and Maintenance Manual_
   - [Table of Contents](#table-of-contents)
   - [Quick Start](#quick-start)
     - [Default Access](#default-access)
+    - [Settings Modules \& Environment](#settings-modules--environment)
+    - [Runtime Settings (Extra Settings)](#runtime-settings-extra-settings)
   - [Concepts](#concepts)
   - [Login](#login)
   - [Account Management](#account-management)
@@ -39,6 +40,7 @@ _Administrative Management and Maintenance Manual_
       - [4. UI \& Enforcement Matrix (`role_required` 403 Behavior)](#4-ui--enforcement-matrix-role_required-403-behavior)
   - [Updating and Maintenance](#updating-and-maintenance)
     - [Update Plugins](#update-plugins)
+    - [Verified Downloads](#verified-downloads)
     - [Update Symbols](#update-symbols)
       - [Web Symbols Management Hub (`/list_symbols`)](#web-symbols-management-hub-list_symbols)
       - [Remote ISF Banners \& Linux AArch64](#remote-isf-banners--linux-aarch64)
@@ -56,8 +58,10 @@ _Administrative Management and Maintenance Manual_
       - [Verification](#verification)
     - [PostgreSQL Database Upgrades \& Backups](#postgresql-database-upgrades--backups)
     - [Fast Docker Startup Flags](#fast-docker-startup-flags)
+    - [Release Gates](#release-gates)
     - [CTF Mode Administration](#ctf-mode-administration)
     - [Remote Object Storage (Experimental)](#remote-object-storage-experimental)
+    - [Sandboxed Workers](#sandboxed-workers)
   - [YARA Rules Management](#yara-rules-management)
     - [Update Rules](#update-rules)
     - [Generate Default Rule](#generate-default-rule)
@@ -69,6 +73,7 @@ _Administrative Management and Maintenance Manual_
     - [Core Forensic Detection Rules](#core-forensic-detection-rules)
     - [Cumulative Risk Scoring \& Severity Thresholds](#cumulative-risk-scoring--severity-thresholds)
     - [Tuning and Extending Rules](#tuning-and-extending-rules)
+    - [Hunting Rules (Sigma-style, no code)](#hunting-rules-sigma-style-no-code)
   - [Dask Monitoring \& Task Management](#dask-monitoring--task-management)
     - [1. Dask Dashboard](#1-dask-dashboard)
     - [2. Integrated Activity Drawer \& Task Queue Management](#2-integrated-activity-drawer--task-queue-management)
@@ -110,6 +115,84 @@ Then access the admin dashboard:
 
 ![sign-in](images/023_admin_sign_in.png)
 ![admin-home](images/024_admin_home.png)
+
+### Settings Modules & Environment
+
+`DJANGO_SETTINGS_MODULE` (in `.envs/.local/.django`) selects one of:
+
+| Module                        | Use                                                      | Notes                                                                                                                                                         |
+| ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.settings.production`  | Docker images, WSGI/ASGI servers, Dask workers (default) | `DEBUG=False`, cached template loader, Redis cache; with `HTTPS=True` session/CSRF cookies are `Secure` and `SECURE_HSTS_SECONDS` (default `0`) enables HSTS. |
+| `config.settings.development` | Local development                                        | `DEBUG=True`, template debug, Django Debug Toolbar and django-extensions when installed, passkeys over plain HTTP. Never expose it.                           |
+| `config.settings.test`        | `uv run pytest`                                          | In-memory channels/cache, fast hashing; works without env files.                                                                                              |
+| `config.settings.local`       | Deprecated alias of `production`                         | Existing `.envs` files keep working; switch to `production`.                                                                                                  |
+
+Variables most often changed (all listed, with defaults, in `.envs/.local/.django.example`):
+
+| Variable                                                                                                                                                                                                       | Default                        | Meaning                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `DJANGO_SECRET_KEY`                                                                                                                                                                                            | required                       | Signing and Service-key encryption secret (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)). |
+| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`                                                                                                                                                                        | required / localhost set       | Host names and origins served by Orochi.                                                                                   |
+| `HTTPS`, `SECURE_HSTS_SECONDS`                                                                                                                                                                                 | `False`, `0`                   | HTTPS redirect, secure cookies and HSTS.                                                                                   |
+| `ADMINS_EMAIL`                                                                                                                                                                                                 | `ldo-cert@orochi.dev`          | Comma separated recipients of error reports.                                                                               |
+| `DEFAULT_FROM_EMAIL`, `EMAIL_*`                                                                                                                                                                                | `webmaster@localhost`, Mailpit | Outgoing mail.                                                                                                             |
+| `DEBUG_LEVEL`, `OROCHI_LOG_LEVEL`                                                                                                                                                                              | `WARNING`                      | Log levels (root / Orochi loggers).                                                                                        |
+| `USE_S3_STORAGE`, `AWS_*`, `STORAGE_CACHE_MAX_GB`                                                                                                                                                              | `False`                        | Remote dump storage (experimental).                                                                                        |
+| `ENABLE_CTF_APP`                                                                                                                                                                                               | `True`                         | Enables or disables the dedicated `orochi.ctf` Django app (CTF UI, admin, and `/api/cases/*/ctf/*` routes).                |
+| `API_RATE_LIMIT_PER_MINUTE`                                                                                                                                                                                    | `300`                          | Fixed-window Redis rate limit per minute for `/api/*` requests (`0` = disabled); sets `X-RateLimit-*` headers and HTTP `429`. |
+| `CSP_POLICY`                                                                                                                                                                                                    | `script-src 'self'; object-src 'none'; base-uri 'self'` | Content-Security-Policy value attached to every HTTP response. Falls back to the older `CSP_REPORT_ONLY_POLICY` name when set. |
+| `CSP_MODE`                                                                                                                                                                                                      | `report-only`                   | How `CSP_POLICY` is sent: `report-only` (`Content-Security-Policy-Report-Only`, violations only logged in the browser console), `enforce` (`Content-Security-Policy`, violations blocked) or `off`. Switch to `enforce` only after checking the pages you use show no violations. |
+| `LLM_ALLOW_REMOTE_ENDPOINT`                                                                                                                                                                                    | `False`                        | Allow non-local/non-private Ollama LLM URLs; disabled by default so memory evidence never leaves your network unintentionally. |
+| `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `KEEP_ORIGINAL_UPLOAD`, `DUMP_RETENTION_DAYS`, `IOC_ENRICHMENT_TTL_HOURS`, `PERIODIC_*_HOURS`, `WORKFLOW_RUN_TIMEOUT_HOURS`, `*_RETENTION_DAYS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below                      | **Initial values** of the runtime settings below.                                                                          |
+
+### Runtime Settings (Extra Settings)
+
+**Admin › Extra settings** holds the settings you can change while Orochi runs: they are read when used, so a change applies to the next operation without restarting containers.
+
+> [!IMPORTANT]
+> The environment variable with the same name is only the **initial value**: the row is created on the first `migrate` and from then on the database value wins. Changing the variable in `.envs/.local/.django` later has no effect on an existing installation: edit the setting in the admin instead.
+
+| Setting                           | Type   | Takes effect                     | Meaning                                                                                                                                                                          |
+| --------------------------------- | ------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VOLATILITY_REMOTE_ISF_URL`       | string | next plugin run / symbol check   | Remote banners index used by Volatility to download Linux/Mac ISF on demand. Empty disables it (air-gapped).                                                                     |
+| `AUTO_RESOLVE_SYMBOLS`            | bool   | next upload with missing symbols | Download the debug package of an unknown Linux kernel, build its ISF and run the automatic plugins (see the Users Guide). Off by default.                                        |
+| `REGIPY_PLUGINS`                  | string | next HiveList run                | Comma separated regipy plugins run on the registry hives of Windows dumps (e.g. `computer_name,host_domain_name,network_drives_plugin`).                                         |
+| `STORAGE_CACHE_MAX_GB`            | int    | next cache eviction              | Local cache of remote (S3/MinIO) dumps; least recently used copies are evicted above it. `0` = never.                                                                            |
+| `KEEP_ORIGINAL_UPLOAD`            | bool   | next upload                      | Keep an uploaded archive as received next to the extracted image (evidence preservation). Off: the archive is deleted once extracted; its SHA-256 is still recorded. Default on. |
+| `DUMP_RETENTION_DAYS`             | int    | next purge                       | Days a deleted dump stays in the recycle bin (restorable, files kept) before it is purged. `0` = delete immediately, no recycle bin. Default `7`.                                |
+| `IOC_ENRICHMENT_TTL_HOURS`        | int    | next IOC enrichment              | Hours cached Threat Intelligence enrichment results in the global `Indicator` archive remain fresh before re-querying external providers. Default `24`.                          |
+| `PERIODIC_RECYCLE_BIN_HOURS`      | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Recycle Bin purge via `run_scheduled_jobs`. `0` = disabled. Default `24`.                                                                      |
+| `PERIODIC_YARA_SYNC_HOURS`        | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic YARA feed sync via `run_scheduled_jobs`. `0` = disabled. Default `24`.                                                                         |
+| `PERIODIC_SYMBOLS_SYNC_HOURS`     | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Volatility symbols sync via `run_scheduled_jobs`. `0` = disabled. Default `168` (7 days).                                                      |
+| `PERIODIC_PLUGINS_SYNC_HOURS`     | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Volatility plugins sync via `run_scheduled_jobs`. `0` = disabled. Default `168` (7 days).                                                      |
+| `PERIODIC_WORKFLOW_RUNS_HOURS`    | int    | next `run_scheduled_jobs`        | Interval (in hours) for closing workflow playbook runs stuck waiting for plugins. `0` = disabled. Default `1`. |
+| `WORKFLOW_RUN_TIMEOUT_HOURS`      | int    | next `workflow_runs` job         | A workflow run still waiting for plugins after this many hours (e.g. a worker died) is marked *aborted*, with the plugins it waited for in its log. Default `12`. |
+| `PERIODIC_RETENTION_HOURS`        | int    | next `run_scheduled_jobs`        | Interval (in hours) for the retention job below. `0` = disabled. Default `24`. |
+| `WATCHLIST_HIT_RETENTION_DAYS`    | int    | next `retention` job             | Days watchlist hits are kept. `0` = forever. Default `180`. |
+| `PLAYBOOK_RUN_RETENTION_DAYS`     | int    | next `retention` job             | Days finished (completed or aborted) workflow runs are kept; running ones are never deleted. `0` = forever. Default `90`. |
+| `HOST_DIFF_RETENTION_DAYS`        | int    | next `retention` job             | Days host diffs are kept. `0` = forever (default). |
+| `THREAD_NO`                       | int    | next YARA sync                   | Threads used to download and index YARA rulesets.                                                                                                                                |
+| `AWESOME_PATH`                    | string | next YARA sync                   | URL of the awesome-yara README listing the public rulesets.                                                                                                                      |
+| `DEFAULT_YARA_RULE_PATH`          | string | next scan                        | Path of the compiled default YARA rule; after changing it, rebuild the rule (`python manage.py generate_default_rule`).                                                          |
+| `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | string | next symbol sync                 | Online folder of the Volatility symbol packs.                                                                                                                                    |
+| `CUSTOM_LOGO`                     | image  | next page                        | Logo shown on the login page.                                                                                                                                                    |
+
+Expired dumps are purged in the background after every deletion and whenever someone opens the Recycle Bin. To purge them also when nobody uses the UI (and free disk space on time), run the command from cron:
+
+```bash
+docker compose exec django_wsgi python manage.py purge_recycle_bin          # dumps past DUMP_RETENTION_DAYS
+docker compose exec django_wsgi python manage.py purge_recycle_bin --days 1 # deleted more than 1 day ago
+docker compose exec django_wsgi python manage.py purge_recycle_bin --all    # empty the recycle bin
+```
+
+YARA feeds marked **Auto update** (Admin › Rulesets) are synchronized by a command meant for cron; it only syncs a feed once per `--interval` hours and reports invalid or duplicate rules it skipped while rebuilding the default rule set:
+
+```bash
+# crontab: every hour, sync the auto-update feeds not synced in the last 24 hours
+0 * * * * cd /opt/orochi && docker compose exec -T django_wsgi python manage.py yara_feeds_update --interval 24
+```
+
+Everything else (secrets, database/Redis/Dask, hosts and HTTPS, LDAP, SMTP, paths of folders and binaries, log levels, storage backend) is read at startup from the environment and needs a container restart.
 
 ---
 
@@ -173,7 +256,7 @@ View, edit, or delete all memory dumps uploaded by users.
 In earlier versions of Orochi, files dumped by Volatility plugins (such as `windows.dumpfiles`) were tracked in a standalone `ExtractedDump` table.
 
 > [!NOTE]
-> In Orochi v2.5+, dumped executables and extracted artifacts are linked directly to Dump records, Plugin Results, and Case Evidence, allowing seamless file downloads, VirusTotal inspection, and ClamAV scanning without requiring separate database management.
+> Dumped executables and extracted artifacts are linked directly to Dump records, Plugin Results, and Case Evidence, allowing seamless file downloads, VirusTotal inspection, and ClamAV scanning without requiring separate database management.
 
 ### Plugins
 
@@ -263,12 +346,14 @@ Enables private, on-premise generative AI executive summaries for digital forens
     ```bash
     docker exec -it orochi_ollama ollama rm mistral
     ```
+- 🔒 **Local endpoints only:** the URL must point to a local or private host (`localhost`, `ollama`, `*.local`, `*.internal`, a loopback/private/link-local IP); any other host is refused, so dump evidence never leaves your network by mistake. To use a remote endpoint on purpose set `LLM_ALLOW_REMOTE_ENDPOINT=True` in `.envs/.local/.django` and restart.
+- 🔒 **No raw identifiers in the narrative:** the displayed narrative never states PIDs, memory offsets or hashes outside a citation pill: the cited record carries them. The model's raw answer is still stored with the narrative, and its claims are verified (unverified values are counted in the integrity check).
 - 💡 **Key Mapping Tip:** Orochi uses the **`Key`** field in the admin form as the model name passed to `/api/generate`. If you pull a model other than `llama3.2:1b`, update the `Key` field to match that model's exact tag.
 - 📋 **Automated Forensic Reports:** When analysts request a case report (`/case/<pk>`) with AI enabled, Orochi prompts Ollama to produce an executive triage narrative that is rendered directly in custom HTML/Jinja report templates (providing `{{ ai_summary }}` and `{{ ai_summary_html }}`). See [Services and MaxMind Guide](Services-and-MaxMind-Guide.md#forensic-case-executive-summaries) for template syntax and context schema.
 - 🧠 **AI First-Pass Triage Narrative Engine:**
   - Orochi utilizes Ollama to provide executive first-pass triage narratives over structured plugin results (`TriageFinding`, `DumpSecret`, `PsList`, `NetScan`, `Malfind`, `CmdLine`, `Bash`).
-  - **Chain-of-Custody Safeguards**: All inference is strictly on-premise. The evidence payload is hashed using SHA-256 before inference, and results are recorded in the `DumpNarrative` model with model name and evidence hash.
-  - **Algorithmic Guardrails (Anti-Hallucination)**: Orochi deterministically verifies all asserted PIDs and memory offsets in the model response against genuine plugin records. Any fabricated PID or offset is immediately flagged with warning badges (`⚠️ Unverified PID: XXX`).
+  - **Chain-of-Custody Safeguards**: Inference runs on the Ollama service configured in Admin › Services (the bundled container keeps data on premises; a remote host receives the evidence context). The evidence payload is hashed using SHA-256 before inference, and results are recorded in the `DumpNarrative` model with model name and evidence hash.
+  - **Algorithmic Guardrails (Anti-Hallucination)**: Orochi checks every PID, memory offset, IPv4 address and hash quoted in the response against the evidence sent to the model; values not found are flagged with warning badges (`⚠️ Unverified PID: XXX`), and offsets quoted next to a PID they do not belong to are reported as misattributed. Other claims and conclusions are not checked.
   - **Citations**: Findings cite exact plugin records (`[TriageFinding:ID]`, `[DumpSecret:ID]`, `[Value:ID]`), which are rendered as interactive inspection badges.
   - **REST API Endpoints**:
     - `GET /api/dumps/{index}/narrative`: Retrieve the latest triage narrative and verification status.
@@ -306,7 +391,8 @@ Dispatches notification emails when memory dump analysis or tasks complete.
 In addition to the core services above, Orochi supports six additional integrations under **WEBSITE -> Services**:
 - **AbuseIPDB**, **AlienVault OTX**, and **GreyNoise**: Multi-source IOC enrichment inside the per-dump IOC Extraction Hub (`/dump/<index>/iocs`).
 - **SIEM (Splunk HEC / Elastic / Sentinel)**: Forwards dump/task notifications and on-demand case summaries (`POST /api/cases/{id}/siem/forward`).
-- **TheHive / Cortex**: Exports cases with findings as tasks, MITRE techniques as tags, and IOCs as observables (`POST /api/cases/{id}/export/thehive`).
+- **TheHive**: Exports cases with findings as tasks, MITRE techniques as tags, and IOCs as observables (`POST /api/cases/{id}/export/thehive`).
+- **Cortex**: Lists enabled file analyzers and submits extracted evidence files (`POST /api/cases/{id}/cortex/analyze`).
 - **CAPE / Cuckoo Sandbox**: Allows non-ReadOnly analysts to submit extracted dump files directly from plugin result rows, case evidence, or `POST /api/dumps/{index}/sandbox/submit`.
 
 Use **Verify ssl** (`Service.verify_ssl`) to control TLS validation per service, and test live credentials via `POST /service/test-connection` or inspect masked runtime settings via `GET /api/admin/settings` (Superuser only). See the [Services and MaxMind Guide](Services-and-MaxMind-Guide.md) for full configuration tables.
@@ -347,12 +433,12 @@ Orochi introduces a standardized **Role-Based Access Control (RBAC)** architectu
 #### 1. Standard User Roles & Hierarchy
 Orochi defines four distinct operational roles with cascading capability levels (`orochi/website/roles.py`):
 
-| Role         | Hierarchy Weight | Capabilities & Boundaries                                                                                                                                                                                                                                        |
-| :----------- | :--------------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Admin**    |       `40`       | Full administrative authority (`is_superuser` / `is_staff` or `Admin` group). Unrestricted plugin execution (including disk-heavy memory dumpers and VAD scanners), symbol management, plugin installation, dump deletion, and user role administration.         |
-| **Analyst**  |       `30`       | Standard forensic investigator (default for users without an explicit role group). Can upload dumps, execute default and analyst-tier plugins (`PsList`, `NetScan`, `Malfind`, etc.), manage cases/playbooks, add row annotations, and evaluate triage findings. |
-| **Reviewer** |       `20`       | Auditor / Junior investigator. Read-only dump inspection with authorization to run safe, non-invasive informational plugins (e.g., `windows.info.Info`). Blocked from running heavy or dumping plugins.                                                          |
-| **ReadOnly** |       `10`       | Pure audit access. Can view plugin results, cases, and timelines, and participate as a **CTF Solver** in CTF-enabled cases, but strictly forbidden from triggering any plugin execution, uploading dumps, or editing data.                                       |
+| Role         | Hierarchy Weight | Capabilities & Boundaries                                                                                                                                                                                                                                                                                         |
+| :----------- | :--------------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Admin**    |       `40`       | Full administrative authority (`is_superuser` / `is_staff` or `Admin` group). Unrestricted plugin execution (including disk-heavy memory dumpers and VAD scanners), symbol management, plugin installation, dump deletion, and user role administration.                                                          |
+| **Analyst**  |       `30`       | Standard forensic investigator (default for users without an explicit role group). Can upload dumps, execute default and analyst-tier plugins (`PsList`, `NetScan`, `Malfind`, etc.), manage cases/playbooks, add row annotations, and evaluate triage findings.                                                  |
+| **Reviewer** |       `20`       | Auditor / Junior investigator. Read-only dump inspection with authorization to run safe, non-invasive informational plugins (e.g., `windows.info.Info`). Blocked from running heavy or dumping plugins.                                                                                                           |
+| **ReadOnly** |       `10`       | Pure audit access. Can view plugin results, cases, and timelines, view `/playbooks` and `/watchlists` in Read-Only Mode, and participate as a **CTF Solver** in CTF-enabled cases, but strictly forbidden from triggering any plugin execution, uploading dumps, managing YARA rules (`/users/<username>/rules/`), or editing data. |
 
 #### 2. Per-Plugin Minimum Role (`min_role`)
 Each Volatility plugin in Orochi defines a `min_role` attribute:
@@ -369,7 +455,7 @@ Organizations frequently have senior analysts who require temporary or selective
 - **`False` (Explicitly Denied)**: Revokes execution authorization from this specific user even if their role would otherwise permit it.
 
 #### 4. UI & Enforcement Matrix (`role_required` 403 Behavior)
-- **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop.
+- **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view, YARA Rules management at `/users/<username>/rules/`, `/ya/detail`, `/ya/upload`, or rules/customrules mutation APIs) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop. `/playbooks` and `/watchlists` render in Read-Only Mode for `ReadOnly` users (with top-bar navigation links hidden and Create/Edit/Delete controls disabled).
 - **Sidebar Plugin Component (`<orochi-plugin>`)**: Restricted plugins display a lock badge (`fa-lock`) with tooltip indicating minimum role required. Clicking a restricted plugin shows an informative alert.
 - **Action Buttons (`partial_note.html`)**: The "Rerun" button is replaced with a locked badge if the user lacks execution permission.
 - **Parameter Modal (`/parameters`)**: Returns HTTP 403 Forbidden if accessed without proper role or override.
@@ -404,6 +490,12 @@ django_1 | Plugin windows.pslist.PsList added to admin!
 💡 **Tip:** Use this after upgrading Volatility or adding new custom plugins.
 
 ---
+
+### Verified Downloads
+
+Symbol packages and community plugins are checked against the hash their source publishes before they are used:
+- packages from `snapshot.debian.org` (the automatic Debian resolution) are content-addressed, so their SHA-1 is verified; any URL may also state the expected SHA-256 in its fragment, `...#name.deb&sha256=<hex>`; a mismatch refuses the package before it is unpacked; other sources (Ubuntu ddebs, Debian pools) publish no per-file hash in the URL, and their SHA-256 is reported in the progress notifications;
+- community plugins: an optional 8th column of the catalogue (`data.json`) holds the archive SHA-256, sent with the install request and verified (`POST /api/plugins/install` also accepts `sha256`); the installed archive's SHA-256 is always reported.
 
 ### Update Symbols
 
@@ -606,15 +698,21 @@ Orochi provides automated host-level scripts under `scripts/postgres/`:
 
 ### Fast Docker Startup Flags
 
-The `django_wsgi` entrypoint (`compose/local/django/start`) exposes three environment flags to optimize container boot time:
+The `django_wsgi` entrypoint (`compose/local/django/start`) exposes five environment flags to optimize container boot time:
 
-| Variable                 | Default | Behavior                                                                                                                                                          |
-| :----------------------- | :-----: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TAILWIND_REBUILD`       |   `1`   | Rebuilds `orochi/static/css/tailwind_dist.css` on start. Set to `0` in production/Swarm when CSS is already baked into the image.                                 |
-| `COLLECTSTATIC_ON_START` |   `0`   | Only runs `collectstatic` when set to `1`, on first boot (missing `/app/staticfiles/.collectstatic.stamp`), or when static source files are newer than the stamp. |
-| `TAILWIND_WATCH`         |   `0`   | Set to `1` during local UI development to spawn `python manage.py tailwind watch` in the background.                                                              |
+| Variable                 | Default | Behavior                                                                                                                                                                                                                       |
+| :----------------------- | :-----: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GUNICORN_WORKERS`       |   `2`   | Gunicorn worker processes of `django_wsgi`.                                                                                                                                                                                    |
+| `GUNICORN_THREADS`       |   `4`   | Threads per worker (`gthread`): requests waiting on uploads, Dask or external services no longer block the whole site. Each thread may hold a PostgreSQL connection, so keep `workers × threads` well below `max_connections`. |
+| `TAILWIND_REBUILD`       |   `0`   | Set to `1` to rebuild `orochi/static/css/tailwind_dist.css` on start. Defaults to `0` so production/air-gapped containers start offline using the baked CSS.                                                                   |
+| `COLLECTSTATIC_ON_START` |   `0`   | Only runs `collectstatic` when set to `1`, on first boot (missing `/app/staticfiles/.collectstatic.stamp`), or when static source files are newer than the stamp.                                                              |
+| `TAILWIND_WATCH`         |   `0`   | Set to `1` during local UI development to spawn `python manage.py tailwind watch` in the background.                                                                                                                           |
 
 > 💡 `docker-compose-swarm.yml` pre-configures `TAILWIND_WATCH=0` and `COLLECTSTATIC_ON_START=0` on `django_wsgi`.
+
+### Release Gates
+
+No image is published from `master` or a `v*` tag unless the `tests` job and the release gates in `.github/workflows/release-gates.yml` pass (#1670, #1672). The gates build the candidate django image once (linux/amd64) and run three checks: **offline-start** starts it with PostgreSQL and Redis on a `docker network create --internal` network (no Internet, `TAILWIND_REBUILD=1`) and requires `/accounts/login/` to answer 200 within 180 seconds; **fresh-install** brings up a fresh `docker compose` stack, creates an Analyst, a ReadOnly user and a second Analyst with `manage.py`, and uses the Python client (`clients/python`) to upload a small dummy file, read it back and read the plugin status as the Analyst, checking that the ReadOnly user cannot upload and the other Analyst cannot see the dump (no memory analysis runs); **upgrade-smoke** migrates and seeds a user, folder, dump, permission and plugin result with the previous release image (`ghcr.io/ldo-cert/orochi_django:<highest earlier v* tag>`, or the `previous_tag` input), migrates with the candidate image (both run with the previous release's example env file, as an upgraded install keeps its own) and checks that the seeded objects are still readable and the login page is served. Tag images are also signed keyless with cosign, besides the SBOM, provenance attestation and Trivy scan; verify a signature with `cosign verify ghcr.io/ldo-cert/orochi_django@<digest> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/LDO-CERT/orochi/.github/workflows/push.yml@refs/tags/v'`. To make the gates mandatory for pull requests, add `tests / test` and `release-gates / offline-start`, `release-gates / fresh-install`, `release-gates / upgrade-smoke` to the required status checks of the `master` branch protection.
 
 ### CTF Mode Administration
 
@@ -643,6 +741,18 @@ STORAGE_CACHE_MAX_GB=200                       # 0 = never evict
 - `django-storages[s3]` is **not** installed in the images (boto3 would force `python-dateutil<3` for everybody): add `uv pip install "django-storages[s3]"` to your Django and worker images. `manage.py check` fails with `orochi.E001` when the backend is missing.
 - Volatility and the hex viewer need a local file: the first access copies the object into `MEDIA_ROOT/_storage_cache/<dump index>/` (one download per dump, even with several workers), later accesses reuse it. Above `STORAGE_CACHE_MAX_GB` the least recently used dumps are removed from the cache.
 - **Limitation**: the ingestion pipeline still unzips and moves dumps inside `MEDIA_ROOT`, so `/media` must stay a shared volume and only the original upload goes through the bucket.
+
+**Azure Blob Storage** works the same way with `USE_AZURE_STORAGE=True` and `AZURE_ACCOUNT_NAME`, `AZURE_ACCOUNT_KEY` (or `AZURE_CONNECTION_STRING`) and `AZURE_CONTAINER` (default `orochi-dumps`). Install `django-storages[azure]` in the Django and worker images; `manage.py check` reports `orochi.E001` when it is missing.
+
+### Sandboxed Workers
+
+Workers parse attacker-controlled memory. `docker-compose.sandbox.yml` hardens them further:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
+```
+
+It adds a read-only root filesystem (the named volumes and bounded `tmpfs` mounts stay writable), PID/memory/CPU limits and an **internal-only network**: workers reach the scheduler, PostgreSQL and Redis, nothing else. Docker's default seccomp profile and the base file's `cap_drop: ALL` still apply; uncomment `runtime: runsc` to run them under gVisor. Because workers have no Internet access, automatic symbol downloads (`AUTO_RESOLVE_SYMBOLS`, the 1-click build, `VOLATILITY_REMOTE_ISF_URL`) and ClamAV signature updates stop working: upload symbol files instead, or drop the worker's `networks` override to keep only the filesystem hardening.
 
 ---
 
@@ -705,23 +815,35 @@ Unlike raw string scanning, the detection engine processes normalized relational
 
 ### Core Forensic Detection Rules
 
-| Rule ID                           | Rule Name                        | Category             | Severity | Score | MITRE ATT&CK | Description                                                                                               |
-| --------------------------------- | -------------------------------- | -------------------- | -------- | ----- | ------------ | --------------------------------------------------------------------------------------------------------- |
-| `PROC_INCOHERENT_PARENT_SVCHOST`  | Incoherent svchost.exe Parent    | Process Tree         | Critical | +40   | T1036.005    | `svchost.exe` was spawned by a process other than `services.exe` (e.g. `cmd.exe`, `explorer.exe`).        |
-| `PROC_INCOHERENT_PARENT_SMSS`     | Incoherent smss.exe Parent       | Process Tree         | Critical | +40   | T1036.005    | `smss.exe` was spawned by an unexpected parent process instead of `System` (PID 4).                       |
-| `PROC_INCOHERENT_PARENT_SERVICES` | Incoherent services.exe Parent   | Process Tree         | Critical | +40   | T1036.005    | `services.exe` parent process is not `wininit.exe`.                                                       |
-| `PROC_INCOHERENT_PARENT_LSASS`    | Incoherent lsass.exe Parent      | Process Tree         | Critical | +40   | T1003.001    | `lsass.exe` parent is not `wininit.exe` (indicates credential dumping / spoofing).                        |
-| `PROC_DKOM_UNLINKED`              | DKOM Process Unlinking (Rootkit) | Stealth / DKOM       | Critical | +50   | T1014        | Process was discovered in physical memory (`psscan`) but is unlinked from active process list (`pslist`). |
-| `MEM_MALFIND_PE_INJECTED`         | Injected Executable PE Header    | Memory Injection     | Critical | +40   | T1055.002    | Unbacked `PAGE_EXECUTE_READWRITE` memory region containing embedded `MZ` DOS/PE headers.                  |
-| `MEM_MALFIND_RWX_INJECTION`       | Unbacked RWX Injected Memory     | Memory Injection     | High     | +25   | T1055        | Memory region with execute-read-write protection lacking backing file on disk.                            |
-| `CMD_POWERSHELL_OBFUSCATED`       | Obfuscated PowerShell Command    | LOLBins              | High     | +30   | T1059.001    | PowerShell executed with execution bypass or encoded switches (`-enc`, `-w hidden`, Base64).              |
-| `PRIV_SE_DEBUG_ENABLED`           | Suspicious SeDebugPrivilege      | Privilege Escalation | Medium   | +15   | T1078        | `SeDebugPrivilege` enabled on non-system / interactive user process.                                      |
+| Rule ID                           | Rule Name                                              | Category                    | Severity | Score | MITRE ATT&CK | Triggers when                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------- | ------------------------------------------------------ | --------------------------- | -------- | ----- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PROC_INCOHERENT_PARENT_SVCHOST`  | Abnormal Parent Process for svchost.exe                | Process Tree                | Critical | +40   | T1036.005    | `svchost.exe` was not started by `services.exe`.                                                                                                                                                                                                                                                                                                             |
+| `PROC_INCOHERENT_PARENT_LSASS`    | Abnormal Parent Process for lsass.exe                  | Process Tree                | Critical | +45   | T1003.001    | `lsass.exe` was not started by `wininit.exe` (or by `winlogon.exe` on systems without `wininit.exe`, i.e. Windows XP / 2003).                                                                                                                                                                                                                                |
+| `PROC_INCOHERENT_PARENT_SERVICES` | Abnormal Parent Process for services.exe               | Process Tree                | High     | +30   | T1036.005    | Same parent check as lsass.exe, for `services.exe`.                                                                                                                                                                                                                                                                                                          |
+| `PROC_INCOHERENT_PARENT_SMSS`     | Abnormal Parent Process for smss.exe                   | Process Tree                | High     | +30   | T1036.005    | `smss.exe` parent is neither System (PID 4) nor `smss.exe`.                                                                                                                                                                                                                                                                                                  |
+| `PROC_TYPOSQUAT_MASQUERADE`       | Typosquatted / Masqueraded Process Name                | Masquerading & Path Anomaly | Critical | +45   | T1036.005    | Image name imitates a system binary (e.g. `scvhost.exe`).                                                                                                                                                                                                                                                                                                    |
+| `PROC_SUSPICIOUS_PATH`            | System Critical Binary Executing from User/Temp Path   | Masquerading & Path Anomaly | Critical | +40   | T1036.005    | A system binary name runs from a user or temporary folder.                                                                                                                                                                                                                                                                                                   |
+| `STEALTH_DKOM_UNLINKED`           | Hidden Process Unlinked via DKOM                       | Stealth / DKOM              | Critical | +50   | T1014        | A live process found by `psscan` is missing from `pslist`. Exited processes and processes created before the current boot (stale structures of a previous session) are ignored.                                                                                                                                                                              |
+| `CMD_POWERSHELL_OBFUSCATED`       | Suspicious Obfuscated PowerShell Execution             | Command Line & LOLBins      | High     | +30   | T1059.001    | PowerShell with encoded / hidden / bypass switches.                                                                                                                                                                                                                                                                                                          |
+| `CMD_LOLBIN_EXECUTION`            | LOLBin Abuse: *binary*                                 | Command Line & LOLBins      | High     | +30   | per binary   | Known living-off-the-land binary used with abusive arguments.                                                                                                                                                                                                                                                                                                |
+| `NET_INCONGRUOUS_PROCESS`         | Incongruous Network Connection from Non-Network Binary | Network & C2                | Critical | +40   | T1071        | A process that should not talk to the network owns an external connection.                                                                                                                                                                                                                                                                                   |
+| `NET_SUSPICIOUS_C2_PORT`          | Network Connection on Suspicious C2 Port               | Network & C2                | High     | +35   | T1071        | Connection to a port commonly used by C2 frameworks.                                                                                                                                                                                                                                                                                                         |
+| `INJ_MALFIND_EXEC_REGION`         | Injected Executable Image (PE / ELF header)            | Code Injection              | Critical | +40   | T1055        | `malfind` region starting with an `MZ` or ELF header.                                                                                                                                                                                                                                                                                                        |
+| `INJ_MALFIND_EXEC_REGION`         | Executable Private Memory (RWX)                        | Code Injection              | High     | +25   | T1055        | `malfind` region that is writable and executable, without executable header.                                                                                                                                                                                                                                                                                 |
+| `INJ_MALFIND_EXEC_REGION`         | Executable Private Memory                              | Code Injection              | Medium   | +10   | T1055        | Other `malfind` executable regions (heaps and shared sections often look like this).                                                                                                                                                                                                                                                                         |
+| `MEM_UNBACKED_EXEC_IMAGE`         | Unbacked Executable Image in Writable Memory           | Code Injection              | Critical | +40   | T1055.001    | `malfind` region starting with an `MZ` header, executable and writable (`PAGE_EXECUTE_READWRITE` / `WRITECOPY`), with no mapped file in `windows.vadinfo.VadInfo` for the same PID and start address (malfind alone when VadInfo was not run). Replaces the `INJ_MALFIND_EXEC_REGION` finding of that region.                                                |
+| `LINUX_HOOKED_SYSCALL`            | Kernel Rootkit Syscall Table Hook                      | Linux Threats               | Critical | +45   | T1014        | `linux.check_syscall` reports a hooked entry.                                                                                                                                                                                                                                                                                                                |
+| `LINUX_BASH_ANOMALY`              | Suspicious Linux Shell Command                         | Linux Threats               | High     | +30   | T1059.004    | Bash history with reverse shells, downloads piped to a shell, etc.                                                                                                                                                                                                                                                                                           |
+| `DRIVER_UNEXPECTED_PATH`          | Kernel Driver from Unexpected Location                 | Rootkit / Kernel            | High     | +30   | T1543.003    | A `windows.modules.Modules` entry has no path, or a path outside the Windows directory (`\SystemRoot\...`, `\??\C:\Windows\...`, `\WINDOWS\system32\...`) or in a writable folder of it (`\Windows\Temp\`). Bare file names (the boot loader's spelling for boot-start drivers such as `ACPI.sys`) and Microsoft Defender's ProgramData driver are accepted. |
+| `DRIVER_UNLINKED`                 | Kernel Driver Hidden from Module List                  | Rootkit / Kernel            | High     | +35   | T1014        | A `windows.driverscan.DriverScan` driver object starts outside every module of `windows.modules.Modules` and its name matches none of them. Needs both plugins; driver objects without a start address (built-in pseudo drivers) or without a readable `\Driver\` / `\FileSystem\` name (stale pool-scan hits) are ignored.                                  |
 
 ### Cumulative Risk Scoring & Severity Thresholds
 When detection rules trigger on a dump, Orochi calculates a cumulative risk score:
-$$\text{Risk Score} = \min(100, \sum \text{Finding Weights})$$
+$$\text{Risk Score} = \min(100, \sum \text{Finding Weights}, \text{cap of the worst severity})$$
 
-The overall dump health is categorized into five risk tiers:
+The cap keeps the overall level consistent with the strongest evidence: many Medium findings can reach at most 49 (Medium), many High findings at most 74 (High); only a Critical finding allows 75-100.
+
+The overall dump risk is categorized into five tiers:
 - **Critical Risk (75 - 100)**: Active intrusion, DKOM rootkit, or code injection identified.
 - **High Risk (50 - 74)**: Highly anomalous process relationships or obfuscated script executions.
 - **Medium Risk (25 - 49)**: Suspicious privilege adjustments or unverified connections.
@@ -746,6 +868,38 @@ To implement new detection rules:
 2. Implement the evaluator function accepting `dump` or plugin result rows.
 3. Tests can be added in `orochi/website/tests/test_detection_engine.py`.
 
+### Hunting Rules (Sigma-style, no code)
+
+Analysts' own detection logic is added in **Admin › Hunting rules**, without code; a new rule starts from a working example. A rule is YAML evaluated against every row of a dump's successful plugin results, together with the built-in rules, each time triage runs:
+
+```yaml
+title: Encoded PowerShell command line
+level: high                  # low | medium | high | critical: sets severity and score
+logsource:
+  plugin: cmdline.CmdLine    # plugin name suffix; omit (or "*") for every plugin
+detection:
+  encoded:
+    Args|contains: [" -enc ", " -encodedcommand "]
+  launcher:
+    Process|endswith: powershell.exe
+  condition: encoded and launcher
+```
+
+- Field modifiers: `|contains`, `|startswith`, `|endswith`, `|re` (regular expression), `|all` (every listed value must match; otherwise any). Field names are case-insensitive.
+- `condition` combines the named blocks with `and`, `or`, `not` and parentheses; without it every block must match.
+- The admin form refuses YAML the engine cannot evaluate. The rule's *Plugin filter* field, when not `*`, overrides `logsource.plugin`; the *Severity*/*Score* fields apply when the YAML has no `level`.
+- Each matching row becomes a triage finding named after the rule, so prefer specific conditions.
+
+![Add hunting rule in the admin](images/114_hunting_rule_admin.png)
+
+### Triage Dispositions & Suppression Rules
+
+Analysts can mark individual triage findings as **Open**, **False Positive**, **Accepted**, or **Escalated** directly from the Triage Risk Dashboard or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`. When a finding is marked as a false positive, a **Suppression Rule** (`TriageSuppressionRule`) can be created automatically and managed under **Admin › Triage Suppression Rules**:
+
+- **Scopes**: `Global` (all dumps), `Host` (specific host entity), or `Case` (dumps linked to a specific investigation case).
+- **Matching**: matches `rule_id` and an optional substring/pattern on `entity_pattern`, with an optional `expires_at` timestamp and `is_active` toggle.
+- **Risk Score Recalculation**: active, non-expired suppression rules automatically mark matching findings as `false_positive` and exclude them from the dump's cumulative `risk_score`.
+
 ---
 
 ## Dask Monitoring & Task Management
@@ -758,7 +912,7 @@ The official **Dask Bokeh Dashboard** is integrated into Orochi for cluster-leve
 2. Select **Dask Status** (or navigate to `https://localhost/dask/` via Nginx auth proxy, or `http://localhost:8787` if mapped in `docker-compose.override.yml`).
 3. View real-time cluster metrics, worker CPU/memory graphs, and task stream waterfalls.
 
-![dask-monitoring](images/0068_dask_monitoring.png)
+![Dask dashboard](images/009_dask_status.png)
 
 ### 2. Integrated Activity Drawer & Task Queue Management
 
@@ -839,12 +993,49 @@ Administrators can also run specialized management commands via `docker compose 
   ```bash
   python manage.py run_dwarf --elf /path/to/vmlinux --system-map /path/to/System.map --async
   ```
+- **`run_btf`**: Generate Volatility 3 Linux ISF symbols from BTF metadata (`/sys/kernel/btf/vmlinux` or stripped `vmlinux`) + `System.map` + kernel banner using `btf2json`:
+  ```bash
+  python manage.py run_btf --btf /path/to/vmlinux.btf --system-map /path/to/System.map --banner "Linux version ..." --async
+  ```
+- **`backfill_host_diffs`**: Compute missing automatic diffs between consecutive completed dumps of each host (or a specific `--host NAME`):
+  ```bash
+  python manage.py backfill_host_diffs [--host WORKSTATION-01]
+  ```
+- **`purge_recycle_bin`**: Synchronously purge soft-deleted dumps older than `DUMP_RETENTION_DAYS` (or `--days N` / `--all`).
+- **`yara_feeds_update`**: Synchronize due auto-update YARA feeds (`--interval 24`, optional `--no-compile`).
 - **`seed_report_templates`**: Seed default DOCX and HTML investigation report templates for Cases:
   ```bash
   python manage.py seed_report_templates
   ```
 
 - **`reencrypt_service_keys`**: re-encrypt the service API keys with the current `DJANGO_SECRET_KEY` after a key rotation (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)).
+- **`run_scheduled_jobs`**: Run due periodic maintenance jobs (recycle bin purge, YARA feed sync, Volatility symbols & plugins sync, closing stuck workflow runs, retention of watchlist hits / workflow runs / host diffs) using Redis locks to prevent duplicate runs across multiple replicas:
+  ```bash
+  python manage.py run_scheduled_jobs
+  python manage.py run_scheduled_jobs --force recycle_bin
+  python manage.py run_scheduled_jobs --loop --interval 300
+  ```
+
+### Operations & Periodic Maintenance Dashboard (`/operations`)
+
+Superusers and staff can monitor system health and trigger periodic maintenance from **User Menu › Operations** (`/operations`):
+
+- **Media Storage (`MEDIA_ROOT`)**: total, used, and free disk space with visual utilization bar.
+- **Dask Workers**: live scheduler connectivity and active worker count.
+- **Recycle Bin & Snapshots**: count of soft-deleted dumps awaiting retention purge and stored `ResultRun` history snapshots.
+- **Periodic Maintenance Jobs**: status of `recycle_bin`, `yara_sync`, `symbols_sync`, `plugins_sync`, `workflow_runs` and `retention` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers.
+- **PostgreSQL Table Footprint**: `pg_total_relation_size` for `website_value`, `website_resultrun`, `website_dump`, `website_tasklog`, and `easyaudit_crudevent` (cached in Redis for 60 seconds).
+
+![Operations and Periodic Maintenance Dashboard](images/122_admin_operations.png)
+
+### Audit Trail Explorer (`/audit`)
+
+Superusers and staff can inspect recent EasyAudit **CRUD** and **Login** events alongside semantic download/export audit entries from **User Menu › Audit Trail** (`/audit`):
+
+- Filter by source (`All`, `CRUD`, `Login`, `Semantic`), time window (`7` / `30` / `90` days), username, or keyword search.
+- Server-side paginated (50 rows/page) with 1-click formula-safe **Export CSV** (`?export=csv`).
+
+![Admin Audit Trail Explorer](images/123_admin_audit_trail.png)
 
 ### Continuous Verification
 The `tests` GitHub Actions workflow runs `ruff`, `manage.py check`, the missing migrations check and the whole pytest suite against PostgreSQL on every pull request. Docker images (`push.yml`, `push-dev.yml`) are built and published only if that workflow passes. CodeQL runs separately.
@@ -853,7 +1044,7 @@ The `tests` GitHub Actions workflow runs `ruff`, `manage.py check`, the missing 
 
 ## Version Information
 
-- **Application:** Orochi v2.8.1
+- **Application:** Orochi (see the [CHANGELOG](../CHANGELOG.md) for the current release)
 - **Frameworks:** Django, Dask, Volatility 3
 - **License:** MIT
 - **Repository:** [https://github.com/LDO-CERT/orochi](https://github.com/LDO-CERT/orochi)

@@ -3,15 +3,19 @@ import os
 
 from django.core.management.base import BaseCommand, CommandError
 
+from orochi.backends.dask_client import wait_for_scheduler
 from orochi.website.tasks import generate_dwarf_isf_task
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
+    """Generate a Volatility ISF from a kernel ELF with DWARF info (and optional System.map) using dwarf2json."""
+
     help = "Run dwarf2json on a Linux/ARM kernel ELF and optional System.map to generate Volatility 3 ISF symbols (Issue #272 / #1554)"
 
     def add_arguments(self, parser):
+        """Declare ELF path, System.map, output name, dump and async options."""
         parser.add_argument(
             "--elf",
             type=str,
@@ -44,6 +48,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        """Run dwarf2json directly or as a background task and report the generated ISF."""
         elf_path = options["elf"]
         system_map = options.get("system_map")
         output_name = options.get("output_name")
@@ -67,6 +72,8 @@ class Command(BaseCommand):
                 output_name=output_name,
                 dump_pk=dump_pk,
             )
+            if not wait_for_scheduler(task_res.id):
+                raise CommandError("The Dask scheduler did not receive the task.")
             self.stdout.write(self.style.SUCCESS(f"Task successfully enqueued to Dask worker (ID: {task_res.id})"))
             return
 

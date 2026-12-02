@@ -3,15 +3,19 @@ import os
 
 from django.core.management.base import BaseCommand, CommandError
 
+from orochi.backends.dask_client import wait_for_scheduler
 from orochi.website.tasks import generate_btf_isf_task
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
+    """Generate a Volatility ISF from a Linux BTF file (or stripped vmlinux) with btf2json."""
+
     help = "Run btf2json on a Linux BTF file (or stripped vmlinux), System.map, and optional banner to generate Volatility 3 ISF symbols"
 
     def add_arguments(self, parser):
+        """Declare BTF path, System.map, banner, output name, dump and async options."""
         parser.add_argument(
             "--btf",
             type=str,
@@ -50,6 +54,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        """Run btf2json directly or as a background task and report the generated ISF."""
         btf_path = options["btf"]
         system_map = options.get("system_map")
         banner = options.get("banner")
@@ -77,6 +82,8 @@ class Command(BaseCommand):
                 output_name=output_name,
                 dump_pk=dump_pk,
             )
+            if not wait_for_scheduler(task_res.id):
+                raise CommandError("The Dask scheduler did not receive the task.")
             self.stdout.write(self.style.SUCCESS(f"Task successfully enqueued to Dask worker (ID: {task_res.id})"))
             return
 

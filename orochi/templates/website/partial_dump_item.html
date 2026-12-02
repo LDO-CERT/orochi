@@ -42,7 +42,7 @@
                 </span>
                 {% endif %}
                 {% if dump.status == 6 %}
-                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/50 cursor-pointer" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}" hx-target="#orochi-modal-content" hx-swap="innerHTML" title="Missing symbols: Click to launch Smart Symbol Assistant">
+                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/50 cursor-pointer" data-action="openModal" hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}" hx-target="#orochi-modal-content" hx-swap="innerHTML" title="Missing symbols: Click to launch Smart Symbol Assistant">
                     <i class="fa fa-wand-magic-sparkles mr-1 text-[8px] text-amber-500"></i> Symbols
                 </span>
                 {% endif %}
@@ -55,6 +55,8 @@
                 </button>
                 <div class="absolute right-0 mt-1 w-48 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl opacity-0 invisible group-hover/dropdown:opacity-100 group-hover/dropdown:visible transition-all z-50">
                     <ul class="py-1 text-xs text-zinc-700 dark:text-zinc-200">
+                        {# Analysis hubs need extracted data: only while processing or completed #}
+                        {% if dump.status == 1 or dump.status == 3 %}
                         <li>
                             <a href="{% url 'website:dump_narrative' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
                                 <i class="fa-solid fa-wand-magic-sparkles w-4 text-purple-500 mr-2 text-xs"></i> AI Narrative
@@ -74,7 +76,7 @@
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                hx-get="{% url 'website:dump_playbooks' dump.index %}"
                                hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                               onclick="document.getElementById('modal-update')?.classList.remove('hidden'); document.getElementById('modal-update')?.classList.add('flex')">
+                               data-action="openModal">
                                 <i class="fa-solid fa-play w-4 text-indigo-500 mr-2 text-xs"></i> Auto-Triage Playbooks
                             </a>
                         </li>
@@ -93,59 +95,71 @@
                                 <i class="fa-solid fa-network-wired w-4 text-cyan-500 mr-2 text-xs"></i> Network Graph & Map
                             </a>
                         </li>
+                        {% endif %}
 
+                        {% if dump.status == 1 or dump.status == 3 or dump.status == 6 %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors hex-index"
                                 hx-get="{% url 'website:hex_view' dump.index %}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> Hex View
                             </a>
                         </li>
+                        {% endif %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:index_info' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> Info
                             </a>
                         </li>
                         {% if not request.user|has_group:"ReadOnly" %}
+                        {% if request.user|has_role:"Analyst" %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:index_edit' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> Edit
                             </a>
                         </li>
+                        {% endif %}
+                        {% if dump.status == 3 or dump.status == 6 %}
+                        <li>
+                            <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                                hx-post="{% url 'api:dump_verify_integrity' pk=dump.index %}" hx-swap="none"
+                                hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                                data-htmx-feedback="verify-integrity">
+                                <i class="fas fa-fingerprint w-4 text-emerald-500 mr-2 text-xs"></i> Verify Integrity
+                            </a>
+                        </li>
+                        {% endif %}
+                        {% if request.user|has_role:"Analyst" %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors remove-index" data-index="{{dump.index}}">
                                 <i class="fas fa-trash w-4 text-rose-500 mr-2 text-xs"></i> Delete
                             </a>
                         </li>
-                        {% if dump.status == 6 %}
+                        {% endif %}
+                        {% if dump.status == 6 or dump.status == 3 %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fa fa-wand-magic-sparkles w-4 text-amber-500 mr-2 text-xs"></i> Smart Symbol Assistant
                             </a>
                         </li>
+                        {% endif %}
+                        {% if dump.status == 6 %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'api:reload_symbols' pk=dump.index %}"
                                 hx-confirm="Are you sure you want to reload symbols?"
                                 hx-swap="none"
-                                hx-on:htmx:after-request="
-                                  if(event.detail.successful) {
-                                      toast({title: 'Operation successful!', content: JSON.parse(event.detail.xhr.response).message, type: 'success'});
-                                      selectedPlugin = null;
-                                      if (typeof updateSidebar === 'function') updateSidebar();
-                                  } else {
-                                      toast({title: 'Operation error!', content: JSON.parse(event.detail.xhr.response).errors || 'Error reloading symbols.', type: 'error'});
-                                  }">
+                                data-htmx-feedback="reload-symbols">
                                 <i class="fas fa-arrows-rotate w-4 text-blue-500 mr-2 text-xs"></i> Reload Symbols
                             </a>
                         </li>
@@ -161,24 +175,36 @@
                                 <i class="fas fa-triangle-exclamation w-4 text-rose-500 mr-2 text-xs"></i> View Error
                             </a>
                         </li>
-                        {% else %}
+                        <li>
+                            <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                                hx-post="/api/tasks/dump_{{ dump.index }}/retry"
+                                hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                                hx-confirm="Process this dump again from the start?"
+                                hx-swap="none"
+                                data-htmx-feedback="retry-dump">
+                                <i class="fas fa-rotate-right w-4 text-blue-500 mr-2 text-xs"></i> Retry Processing
+                            </a>
+                        </li>
+                        {% elif dump.status == 3 %}
                         {% if dump.has_auto %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'website:index_restart' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
+                                data-action="openModal">
                                 <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> Restart Auto Plugin
                             </a>
                         </li>
                         {% endif %}
                         {% endif %}
                         {% endif %}
+                        {% if dump.status != 2 %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors download_obj download-index" data-path="{{dump.filename}}">
                                 <i class="fas fa-file-arrow-down w-4 text-zinc-400 mr-2 text-xs"></i> Download Dump
                             </a>
                         </li>
+                        {% endif %}
                     </ul>
                 </div>
             </div>

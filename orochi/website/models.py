@@ -1,6 +1,4 @@
 import contextlib
-import hashlib
-import hmac
 import logging
 import random
 import shutil
@@ -18,6 +16,8 @@ from django.utils import timezone
 
 from orochi.website.defaults import (
     COLOR_PALETTE,
+    DUMP_STATUS_COMPLETED,
+    DUMP_STATUS_DELETED,
     RESULT,
     SERVICES,
     STATUS,
@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 
 
 class Service(models.Model):
+    """External service configuration (VirusTotal, MISP, Ollama, SIEM, TheHive, CAPE, notifications...).
+
+    The ``key`` is stored encrypted with the Django secret key (``enc:`` prefix).
+    """
+
     name = models.PositiveIntegerField(choices=SERVICES, unique=True)
     url = models.CharField(max_length=250)
     key = models.CharField(max_length=500)
@@ -74,12 +79,15 @@ class Service(models.Model):
             self.key = f"enc:{encrypt_secret(raw_key)}"
 
     def save(self, *args, **kwargs):
+        """Encrypt a plaintext ``key`` before saving."""
         if self.key and not self.key.startswith("enc:"):
             self.set_encrypted_key(self.key)
         super().save(*args, **kwargs)
 
 
 class Plugin(models.Model):
+    """Volatility plugin known to Orochi, with OS, enable state and execution options."""
+
     name = models.CharField(max_length=250, unique=True)
     operating_system = models.CharField(choices=OSEnum.choices, default=OSEnum.LINUX, max_length=10)
     disabled = models.BooleanField(default=False)
@@ -98,6 +106,8 @@ class Plugin(models.Model):
 
 
 class UserPlugin(models.Model):
+    """Per-user plugin preference: whether the plugin runs automatically on new dumps."""
+
     plugin = models.ForeignKey(Plugin, on_delete=models.CASCADE)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="plugins")
     automatic = models.BooleanField(default=False)
@@ -116,6 +126,8 @@ class UserPlugin(models.Model):
 
 
 class Folder(models.Model):
+    """User folder grouping dumps and cases."""
+
     name = models.CharField(max_length=250)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="folders")
 
@@ -126,7 +138,28 @@ class Folder(models.Model):
         return self.name
 
 
+class CaseQuerySet(models.QuerySet):
+    """Querysets shared by the views and the API."""
+
+    def visible_to(self, user, all_for_superuser=False):
+        """Cases the user owns or collaborates on, each once.
+
+        The collaborators join returns the owner's case once per collaborator, so ``distinct()`` is
+        what keeps ``get()`` / ``get_object_or_404()`` from raising ``MultipleObjectsReturned``.
+        With ``all_for_superuser`` a superuser sees every case.
+        """
+        if all_for_superuser and user.is_superuser:
+            return self.all()
+        return self.filter(models.Q(user=user) | models.Q(collaborators=user)).distinct()
+
+
 class Case(models.Model):
+    """Investigation case: evidence, findings, timeline and collaborators.
+
+    With ``is_ctf`` the case is also a CTF challenge (questions, discovery objectives, scoring settings);
+    ``ctf_template`` marks a participant's private copy of a published challenge.
+    """
+
     STATUS_OPEN = "Open"
     STATUS_IN_PROGRESS = "In Progress"
     STATUS_CLOSED = "Closed"
@@ -154,11 +187,23 @@ class Case(models.Model):
     ctf_fp_penalty = models.PositiveIntegerField(default=15)
     ctf_first_blood_bonus = models.PositiveIntegerField(default=0)
     ctf_dynamic_scoring = models.BooleanField(default=False)
+    # Published challenge: any user can start a private copy (ctf_template points back here)
+    ctf_published = models.BooleanField(default=False)
+    ctf_template = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ctf_participant_cases",
+    )
+    ctf_dumps = models.ManyToManyField("Dump", blank=True, related_name="ctf_challenges")
     search_vector = models.GeneratedField(
         expression=SearchVector("name", config="english") + SearchVector("description", config="english"),
         output_field=SearchVectorField(),
         db_persist=True,
     )
+
+    objects = CaseQuerySet.as_manager()
 
     class Meta:
         unique_together = ["name", "user"]
@@ -169,6 +214,8 @@ class Case(models.Model):
 
 
 class Evidence(models.Model):
+    """Artifact saved to a case: a plugin row (``result_row``) and/or an extracted file of a dump."""
+
     case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="evidences")
     dump = models.ForeignKey(
         "Dump",
@@ -190,6 +237,8 @@ class Evidence(models.Model):
 
 
 class Finding(models.Model):
+    """Analyst conclusion on an Evidence, with severity and optional MITRE ATT&CK technique."""
+
     SEVERITY_CHOICES = (
         ("Low", "Low"),
         ("Medium", "Medium"),
@@ -219,12 +268,18 @@ class Finding(models.Model):
 
 
 class TimelineEvent(models.Model):
+    """Case timeline entry, created automatically for new evidence and findings or added by analysts."""
+
     case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="timeline_events")
     timestamp = models.DateTimeField()
     event_type = models.CharField(max_length=50)
     description = models.TextField()
     source_evidence = models.ForeignKey(Evidence, on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Who recorded the event (manual entries, imports); activity events are attributed in the custody log
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         ordering = ["-timestamp"]
@@ -234,6 +289,8 @@ class TimelineEvent(models.Model):
 
 
 class ReportTemplate(models.Model):
+    """Report template (DOCX for docxtpl or HTML Django template) used by the case report."""
+
     name = models.CharField(max_length=250, unique=True)
     description = models.TextField(blank=True, null=True)
     template = models.FileField(upload_to="report_templates/")
@@ -245,6 +302,7 @@ class ReportTemplate(models.Model):
 
 @receiver(post_save, sender=Finding)
 def create_finding_timeline_event(sender, instance, created, **kwargs):
+    """Add a ``Finding Created`` timeline event to the case of a new Finding."""
     if created:
         TimelineEvent.objects.create(
             case=instance.case,
@@ -257,6 +315,7 @@ def create_finding_timeline_event(sender, instance, created, **kwargs):
 
 @receiver(post_save, sender=Evidence)
 def create_evidence_timeline_event(sender, instance, created, **kwargs):
+    """Add an ``Evidence Added`` timeline event to the case of a new Evidence."""
     if created and instance.case:
         TimelineEvent.objects.create(
             case=instance.case,
@@ -269,16 +328,25 @@ def create_evidence_timeline_event(sender, instance, created, **kwargs):
 
 @receiver(pre_delete, sender=Evidence)
 def delete_evidence_timeline_event(sender, instance, **kwargs):
+    """Remove the ``Evidence Added`` timeline events of an Evidence being deleted."""
     TimelineEvent.objects.filter(source_evidence=instance, event_type="Evidence Added").delete()
 
 
 def random_color():
+    """Random color from the palette, used as default dump color."""
     return random.choice(COLOR_PALETTE)[0]
 
 
 class Host(models.Model):
-    name = models.CharField(max_length=250)
+    """Host a memory dump was taken from (several dumps of the same host enable temporal diffs)."""
+
+    CRITICALITY_CHOICES = (("low", "Low"), ("medium", "Medium"), ("high", "High"))
+
+    # unique: concurrent uploads naming the same host share one row (get_or_create retries on IntegrityError)
+    name = models.CharField(max_length=250, unique=True)
     description = models.TextField(blank=True, null=True)
+    criticality = models.CharField(max_length=10, choices=CRITICALITY_CHOICES, default="medium")
+    tags = models.JSONField(default=list, blank=True)
 
     def __str__(self):
         return self.name
@@ -287,7 +355,20 @@ class Host(models.Model):
         verbose_name_plural = "Hosts"
 
 
+class DumpManager(models.Manager):
+    """Default manager: dumps in the recycle bin are hidden from every list, lookup and relation."""
+
+    def get_queryset(self):
+        return super().get_queryset().exclude(status=DUMP_STATUS_DELETED)
+
+
 class Dump(models.Model):
+    """Uploaded memory image with its processing status, symbols diagnosis, hashes and risk score.
+
+    Deleting a dump moves it to the recycle bin (status Deleted, see :mod:`orochi.website.recycle_bin`): ``objects``
+    hides it, ``all_objects`` still sees it until it is restored or purged.
+    """
+
     host = models.ForeignKey(Host, on_delete=models.SET_NULL, null=True, blank=True, related_name="dumps")
     operating_system = models.CharField(choices=OSEnum.choices, default=OSEnum.LINUX, max_length=10)
     banner = models.CharField(max_length=500, blank=True, null=True)
@@ -325,25 +406,119 @@ class Dump(models.Model):
         output_field=SearchVectorField(),
         db_persist=True,
     )
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    status_before_delete = models.PositiveSmallIntegerField(choices=STATUS, null=True, blank=True)
+    # Evidence as received, before any processing (#1674 FR-1)
+    received_name = models.CharField(max_length=255, blank=True, default="")
+    received_size = models.BigIntegerField(null=True, blank=True)
+    received_sha256 = models.CharField(max_length=64, blank=True, default="")
+    original_path = models.CharField(max_length=500, blank=True, default="")
+
+    objects = DumpManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return self.name
 
+    @property
+    def is_deleted(self) -> bool:
+        """True while the dump is in the recycle bin."""
+        return self.status == DUMP_STATUS_DELETED
+
+    def soft_delete(self, user=None) -> None:
+        """Move the dump to the recycle bin, remembering the status to restore."""
+        if self.status != DUMP_STATUS_DELETED:
+            self.status_before_delete = self.status
+        self.status = DUMP_STATUS_DELETED
+        self.deleted_at = timezone.now()
+        self.deleted_by = user
+        self._lifecycle_change = True
+        self.save(update_fields=["status", "status_before_delete", "deleted_at", "deleted_by"])
+
+    def restore(self) -> None:
+        """Take the dump out of the recycle bin with the status it had (or reached) when deleted."""
+        self.status = self.status_before_delete or DUMP_STATUS_COMPLETED
+        self.status_before_delete = None
+        self.deleted_at = None
+        self.deleted_by = None
+        self._lifecycle_change = True
+        self.save(update_fields=["status", "status_before_delete", "deleted_at", "deleted_by"])
+
+    def save(self, *args, **kwargs):
+        """Keep a dump in the recycle bin when a stale instance (e.g. a running upload task) saves it.
+
+        The status the task wanted to set becomes the status restored later.
+        """
+        lifecycle_change = getattr(self, "_lifecycle_change", False)
+        self._lifecycle_change = False
+        if self.pk and not lifecycle_change and self.status != DUMP_STATUS_DELETED:
+            row = (
+                Dump.all_objects.filter(pk=self.pk, status=DUMP_STATUS_DELETED)
+                .values("deleted_at", "deleted_by_id")
+                .first()
+            )
+            if row:
+                self.status_before_delete = self.status
+                self.status = DUMP_STATUS_DELETED
+                self.deleted_at = row["deleted_at"]
+                self.deleted_by_id = row["deleted_by_id"]
+                if kwargs.get("update_fields") is not None:
+                    kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                        "status",
+                        "status_before_delete",
+                        "deleted_at",
+                        "deleted_by",
+                    }
+        super().save(*args, **kwargs)
+
     class Meta:
+        base_manager_name = "all_objects"
+        default_manager_name = "objects"
         permissions = (("can_see", "Can See"),)
         verbose_name_plural = "Dumps"
         unique_together = ["name", "author"]
         indexes = [GinIndex(fields=["search_vector"], name="dump_gin_idx")]
 
 
+class IntegrityCheck(models.Model):
+    """Hash of a dump's evidence taken at a point in time (#1674 FR-1, FR-2): on receipt, after extraction, on demand."""
+
+    KIND_CHOICES = (("received", "As received"), ("image", "Memory image"), ("verify", "Verification"))
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="integrity_checks")
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    checked_at = models.DateTimeField(auto_now_add=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    target = models.CharField(max_length=500, blank=True, default="")
+    expected_sha256 = models.CharField(max_length=64, blank=True, default="")
+    actual_sha256 = models.CharField(max_length=64, blank=True, default="")
+    ok = models.BooleanField(null=True)
+    detail = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ("-checked_at",)
+
+    def __str__(self):
+        return f"{self.dump} {self.kind} {'ok' if self.ok else 'MISMATCH' if self.ok is False else ''}"
+
+
 class ResultManager(models.Manager):
+    """Manager resolving Results by natural key ``(dump name, plugin name)`` for fixtures."""
+
     def get_by_natural_key(self, dump_name, plugin_name):
+        """Result of the named plugin on the named dump."""
         dump = Dump.objects.get(name=dump_name)
         plugin = Plugin.objects.get(name=plugin_name)
         return self.get(dump=dump, plugin=plugin)
 
 
 class Result(models.Model):
+    """Run of one plugin on one dump: status, description and parameters."""
+
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE)
     plugin = models.ForeignKey(Plugin, on_delete=models.CASCADE)
     result = models.PositiveSmallIntegerField(choices=RESULT, default=0)
@@ -371,11 +546,58 @@ class Result(models.Model):
         return f"{dump_name} [{plugin_name}]"
 
     def natural_key(self):
+        """``(dump name, plugin name)``."""
         return (self.dump.name, self.plugin.name)
 
 
+class ResultRun(models.Model):
+    """One execution of a plugin on a dump: who, when, with which tools, symbols and parameters (#1674).
+
+    Re-running a plugin replaces the rows of its Result; the previous rows are first archived as a gzipped
+    JSON snapshot referenced here, so every run stays retrievable (FR-4) and attributable (FR-5, FR-8).
+    """
+
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, related_name="runs")
+    number = models.PositiveIntegerField()
+    status = models.PositiveSmallIntegerField(choices=RESULT, default=1)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    reason = models.CharField(max_length=100, blank=True, default="")
+    parameters = models.JSONField(default=dict, blank=True)
+    volatility_version = models.CharField(max_length=40, blank=True, default="")
+    plugin_version = models.CharField(max_length=40, blank=True, default="")
+    symbols = models.JSONField(default=list, blank=True)
+    row_count = models.PositiveIntegerField(default=0)
+    rows_sha256 = models.CharField(max_length=64, blank=True, default="")
+    snapshot_path = models.CharField(max_length=500, blank=True, default="")
+    snapshot_sha256 = models.CharField(max_length=64, blank=True, default="")
+    snapshot_size = models.BigIntegerField(default=0)
+    snapshot_deleted_at = models.DateTimeField(null=True, blank=True)
+    snapshot_deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        ordering = ("-number",)
+        unique_together = ("result", "number")
+
+    def __str__(self):
+        return f"{self.result} run {self.number}"
+
+    @property
+    def has_snapshot(self) -> bool:
+        """True while the archived rows of this run can be downloaded."""
+        return bool(self.snapshot_path) and self.snapshot_deleted_at is None
+
+
 class Value(models.Model):
-    result = models.ForeignKey(Result, on_delete=models.CASCADE)
+    """One output row of a plugin Result (JSON), full-text indexed for the global search."""
+
+    # ``value_result_idx`` below already indexes the column: no second automatic FK index (audit N2)
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, db_index=False)
     value = models.JSONField(blank=True, null=True)
     search_vector = models.GeneratedField(
         expression=SearchVector("value", config="english"),
@@ -392,6 +614,8 @@ class Value(models.Model):
 
 
 class ValueAnnotation(models.Model):
+    """Analyst note on a plugin row: comment, false positive, suspicious or verified threat."""
+
     STATUS_CHOICES = (
         ("comment", "Comment"),
         ("false_positive", "False Positive"),
@@ -400,6 +624,13 @@ class ValueAnnotation(models.Model):
         ("resolved", "Resolved"),
     )
     value = models.ForeignKey(Value, on_delete=models.CASCADE, related_name="annotations")
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="replies",
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -421,6 +652,8 @@ class ValueAnnotation(models.Model):
 
 
 class DumpSecret(models.Model):
+    """Secret or credential found by the secrets scanner: matched value, masked copy for display, PID and offset."""
+
     CATEGORY_CHOICES = (
         ("aws", "AWS Credentials"),
         ("private_key", "Private Key (PEM/SSH)"),
@@ -449,13 +682,89 @@ class DumpSecret(models.Model):
         return f"Secret [{self.category}] in {self.dump.name} ({self.rule_name})"
 
 
+class TriageSuppressionRule(models.Model):
+    """Suppression rule to automatically mark matching TriageFindings as false positives (B1)."""
+
+    SCOPE_GLOBAL = "global"
+    SCOPE_HOST = "host"
+    SCOPE_CASE = "case"
+    SCOPE_CHOICES = (
+        (SCOPE_GLOBAL, "Global"),
+        (SCOPE_HOST, "Host"),
+        (SCOPE_CASE, "Case"),
+    )
+
+    name = models.CharField(max_length=255)
+    rule_id = models.CharField(max_length=100, help_text="Detection rule_id to suppress, or '*' for any rule.")
+    entity_pattern = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Optional case-insensitive substring or glob pattern matched against finding entity (blank = any).",
+    )
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default=SCOPE_GLOBAL)
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, null=True, blank=True, related_name="triage_suppressions")
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, null=True, blank=True, related_name="triage_suppressions")
+    reason = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triage_suppression_rules",
+    )
+    expires_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["rule_id", "is_active"]),
+            models.Index(fields=["scope", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.get_scope_display()}] {self.name} ({self.rule_id})"
+
+    def matches(self, rule_id: str, entity: str | None = None) -> bool:
+        """Return True if this active, non-expired rule suppresses ``(rule_id, entity)``."""
+        import fnmatch
+
+        from django.utils import timezone
+
+        if not self.is_active:
+            return False
+        if self.expires_at and self.expires_at <= timezone.now():
+            return False
+        if self.rule_id != "*" and self.rule_id != rule_id:
+            return False
+        pattern = (self.entity_pattern or "").strip().lower()
+        if not pattern:
+            return True
+        ent = (entity or "").lower()
+        return pattern in ent or fnmatch.fnmatch(ent, pattern)
+
+
 class TriageFinding(models.Model):
+    """Detection rule hit on a dump, with severity, MITRE technique, disposition and the matching row."""
+
     SEVERITY_CHOICES = (
         ("Critical", "Critical"),
         ("High", "High"),
         ("Medium", "Medium"),
         ("Low", "Low"),
         ("Info", "Info"),
+    )
+    STATUS_OPEN = "open"
+    STATUS_FALSE_POSITIVE = "false_positive"
+    STATUS_ACCEPTED = "accepted"
+    STATUS_ESCALATED = "escalated"
+    STATUS_CHOICES = (
+        (STATUS_OPEN, "Open"),
+        (STATUS_FALSE_POSITIVE, "False Positive"),
+        (STATUS_ACCEPTED, "Accepted Risk"),
+        (STATUS_ESCALATED, "Escalated"),
     )
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="triage_findings")
     rule_id = models.CharField(max_length=100)
@@ -468,13 +777,35 @@ class TriageFinding(models.Model):
     evidence_snippet = models.TextField(blank=True, null=True)
     entity = models.CharField(max_length=255, blank=True, null=True)
     raw_data = models.JSONField(blank=True, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_OPEN)
+    disposition_note = models.TextField(blank=True, default="")
+    disposition_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triage_dispositions",
+    )
+    disposition_at = models.DateTimeField(null=True, blank=True)
+    suppressed_by_rule = models.ForeignKey(
+        TriageSuppressionRule,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="suppressed_findings",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ("-score", "-created_at")
         indexes = [
             models.Index(fields=["dump", "severity"]),
+            models.Index(fields=["dump", "status"]),
         ]
+
+    @property
+    def is_suppressed(self) -> bool:
+        return self.status in (self.STATUS_FALSE_POSITIVE, self.STATUS_ACCEPTED)
 
     def __str__(self):
         try:
@@ -485,6 +816,8 @@ class TriageFinding(models.Model):
 
 
 class DumpNarrative(models.Model):
+    """AI triage narrative of a dump, with the evidence hash, citations and the hallucination check."""
+
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="narratives")
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -511,7 +844,9 @@ class DumpNarrative(models.Model):
         return f"AI Narrative for {self.dump.name} ({self.model_name}) at {self.created_at}"
 
 
-class DumpIOC(models.Model):
+class Indicator(models.Model):
+    """Global indicator archive shared across dumps with TTL-cached threat intelligence enrichment (B2)."""
+
     IOC_TYPE_CHOICES = (
         ("ip", "IP Address"),
         ("domain", "Domain Name"),
@@ -520,7 +855,39 @@ class DumpIOC(models.Model):
         ("hash_md5", "MD5 Hash"),
         ("yara", "YARA Rule Match"),
     )
+    ioc_type = models.CharField(max_length=30, choices=IOC_TYPE_CHOICES)
+    value = models.CharField(max_length=500)
+    enrichment = models.JSONField(default=dict, blank=True)
+    is_malicious = models.BooleanField(default=False)
+    threat_score = models.IntegerField(default=0)
+    enriched_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-threat_score", "-updated_at")
+        unique_together = ("ioc_type", "value")
+        indexes = [
+            models.Index(fields=["ioc_type", "value"]),
+            models.Index(fields=["is_malicious", "threat_score"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.get_ioc_type_display()}] {self.value}"
+
+
+class DumpIOC(models.Model):
+    """Indicator of compromise extracted from a dump (IP, domain, URL, hash...) with enrichment data."""
+
+    IOC_TYPE_CHOICES = Indicator.IOC_TYPE_CHOICES
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="iocs")
+    indicator = models.ForeignKey(
+        Indicator,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="dump_iocs",
+    )
     ioc_type = models.CharField(max_length=30, choices=IOC_TYPE_CHOICES)
     value = models.CharField(max_length=500)
     source_plugin = models.CharField(max_length=150)
@@ -543,6 +910,8 @@ class DumpIOC(models.Model):
 
 
 class Bookmark(models.Model):
+    """Saved plugin view (plugin, dumps, search query) of a user."""
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="bookmarks")
     indexes = models.ManyToManyField(Dump)
     plugin = models.ForeignKey(Plugin, on_delete=models.CASCADE)
@@ -556,10 +925,12 @@ class Bookmark(models.Model):
 
     @property
     def indexes_list(self):
+        """Comma separated indexes of the bookmarked dumps (for URLs)."""
         return ",".join([p.index for p in self.indexes.all()])
 
     @property
     def indexes_names_list(self):
+        """Comma separated names of the bookmarked dumps (for display)."""
         return ", ".join([p.name for p in self.indexes.all()])
 
     def __str__(self):
@@ -568,6 +939,7 @@ class Bookmark(models.Model):
 
 @receiver(pre_delete, sender=Dump)
 def delete_dump_related(sender, instance, **kwargs):
+    """Before deleting a dump, remove its bookmarks, results, media folder and uploaded file."""
     Bookmark.objects.filter(indexes=instance).delete()
     instance.result_set.all().delete()
     dump_dir = Path(settings.MEDIA_ROOT) / instance.index
@@ -579,10 +951,13 @@ def delete_dump_related(sender, instance, **kwargs):
 
 
 def user_directory_path(instance, filename):
+    """Upload path helper kept only because migration 0033 references it; no current field uses it."""
     return "user_{0}/{1}"
 
 
 class CustomRule(models.Model):
+    """User YARA rule file, private or public to all users."""
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="rules")
     name = models.CharField(max_length=250)
     public = models.BooleanField(default=False)
@@ -591,6 +966,8 @@ class CustomRule(models.Model):
 
 
 class TaskLog(models.Model):
+    """Background task tracked from submission to completion (status, result, error, owner)."""
+
     task_id = models.CharField(max_length=255, unique=True)
     name = models.CharField(max_length=255)
     status = models.CharField(max_length=50, default="Submitted")
@@ -604,6 +981,8 @@ class TaskLog(models.Model):
 
 
 class Playbook(models.Model):
+    """Named set of plugins to run together on a dump for an incident response scenario."""
+
     playbook_id = models.SlugField(max_length=100, unique=True)
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
@@ -619,6 +998,10 @@ class Playbook(models.Model):
     icon = models.CharField(max_length=50, default="fa-bolt")
     color = models.CharField(max_length=50, default="blue")
     tags = models.JSONField(default=list, blank=True)
+    # Graph of blocks (start, run_plugins, has_result, filter, if, ...) run as plugins finish; see
+    # orochi.website.workflows. When empty the playbook is the plain list of ``plugins``.
+    workflow = models.JSONField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -627,10 +1010,71 @@ class Playbook(models.Model):
 
     @property
     def plugin_names(self):
+        """Names of the plugins of the playbook."""
         return list(self.plugins.values_list("name", flat=True))
 
 
+class UserPlaybookPreference(models.Model):
+    """Per-user auto-run preference for any playbook (built-in or custom), mirroring UserPlugin.automatic."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="playbook_preferences",
+    )
+    playbook_id = models.SlugField(max_length=100)
+    auto_run = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("user", "playbook_id")
+
+    def __str__(self):
+        return f"{self.user} -> {self.playbook_id} (auto_run={self.auto_run})"
+
+
+class HuntingRule(models.Model):
+    """Declarative Sigma-style YAML hunting rule evaluated over structured Volatility plugin rows (#1545)."""
+
+    SEVERITY_CHOICES = (
+        ("Low", "Low"),
+        ("Medium", "Medium"),
+        ("High", "High"),
+        ("Critical", "Critical"),
+    )
+    name = models.CharField(max_length=255)
+    slug = models.SlugField(max_length=120, unique=True)
+    description = models.TextField(blank=True, default="")
+    enabled = models.BooleanField(default=True)
+    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, default="High")
+    score = models.PositiveSmallIntegerField(default=30)
+    mitre_technique = models.CharField(max_length=100, blank=True, default="")
+    plugin_filter = models.CharField(
+        max_length=255,
+        default="*",
+        help_text="Volatility plugin suffix (e.g. 'cmdline.CmdLine') or '*' for all plugins.",
+    )
+    yaml_content = models.TextField(help_text="Sigma-style YAML rule with title, logsource, and detection blocks.")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="hunting_rules",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return f"{self.name} ({self.severity})"
+
+
 class ForensicNode(models.Model):
+    """Node of the case forensic graph (process, socket, user, hash...) built from plugin results."""
+
     NODE_TYPES = (
         ("process", "Process"),
         ("socket", "Network Socket"),
@@ -660,6 +1104,8 @@ class ForensicNode(models.Model):
 
 
 class ForensicEdge(models.Model):
+    """Relation between two forensic graph nodes (spawns, injects, connects, authenticates...)."""
+
     EDGE_TYPES = (
         ("spawns", "Spawned Process"),
         ("injects", "Memory Injection"),
@@ -682,6 +1128,8 @@ class ForensicEdge(models.Model):
 
 
 class CaseNote(models.Model):
+    """Markdown note written by an analyst on a case."""
+
     case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="notes")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="case_notes")
     title = models.CharField(max_length=255)
@@ -696,168 +1144,124 @@ class CaseNote(models.Model):
         return f"{self.title} by {self.author}"
 
 
-class CTFQuestion(models.Model):
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="ctf_questions")
-    question_text = models.TextField()
-    points = models.PositiveIntegerField(default=100)
-    answer_hash = models.CharField(max_length=64)
-    order = models.PositiveIntegerField(default=1)
+class HostDiff(models.Model):
+    """Temporal diff between two consecutive dumps of the same host, computed when the later one completes."""
+
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, related_name="diffs")
+    dump_before = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="+")
+    dump_after = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="host_diffs")
+    summary = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["order", "id"]
+        ordering = ["-created_at"]
+        unique_together = ("dump_before", "dump_after")
 
     def __str__(self):
-        try:
-            case_label = self.case.name if self.case_id else "unassigned"
-        except Case.DoesNotExist:
-            case_label = f"case #{self.case_id}"
-        return f"CTF Q{self.order} ({self.points} pts) - {case_label}"
+        return f"{self.host} {self.dump_before} -> {self.dump_after}"
 
-    @staticmethod
-    def normalize_answer(raw_answer: str) -> str:
-        """Answers are compared case-insensitively, ignoring surrounding whitespace."""
-        cleaned = (raw_answer or "").strip().lower()
-        return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
-
-    def set_answer(self, raw_answer: str) -> None:
-        self.answer_hash = self.normalize_answer(raw_answer)
-
-    def check_answer(self, candidate: str) -> bool:
-        return hmac.compare_digest(self.answer_hash, self.normalize_answer(candidate))
+    @property
+    def has_changes(self) -> bool:
+        """True when the later dump has new processes, injected regions or connections."""
+        s = self.summary or {}
+        return bool(s.get("new_processes") or s.get("new_injected") or s.get("new_connections"))
 
 
-class CTFHint(models.Model):
-    question = models.ForeignKey(CTFQuestion, on_delete=models.CASCADE, related_name="hints")
-    hint_text = models.TextField()
-    cost = models.PositiveIntegerField(default=10)
-    unlocked_by = models.ManyToManyField(
-        settings.AUTH_USER_MODEL,
-        related_name="unlocked_ctf_hints",
-        blank=True,
-    )
+class Watchlist(models.Model):
+    """Saved text query or YARA rule run on the rows of every plugin result that completes."""
+
+    KIND_TEXT = "text"
+    KIND_YARA = "yara"
+    KIND_CHOICES = ((KIND_TEXT, "Text"), (KIND_YARA, "YARA"))
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="watchlists")
+    name = models.CharField(max_length=150)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_TEXT)
+    query = models.CharField(max_length=500, blank=True, default="")
+    # YARA watchlists: inline rule source, else one custom rule, else the owner's default ruleset
+    yara_source = models.TextField(blank=True, default="")
+    custom_rule = models.ForeignKey(CustomRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    plugins = models.ManyToManyField(Plugin, blank=True, related_name="+")
+    operating_system = models.CharField(choices=OSEnum.choices, max_length=10, blank=True, default="")
+    enabled = models.BooleanField(default=True)
+    notify = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["cost", "id"]
+        ordering = ["name"]
 
     def __str__(self):
-        return f"Hint (-{self.cost} pts) for Q{self.question_id}"
+        return f"{self.name} ({self.kind})"
 
 
-class CTFSubmission(models.Model):
-    question = models.ForeignKey(CTFQuestion, on_delete=models.CASCADE, related_name="submissions")
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="ctf_submissions",
-    )
-    submitted_answer = models.CharField(max_length=500)
-    is_correct = models.BooleanField(default=False)
-    awarded_points = models.IntegerField(default=0)
-    submitted_at = models.DateTimeField(auto_now_add=True)
+class WatchlistHit(models.Model):
+    """Plugin row matched by a watchlist."""
 
-    class Meta:
-        ordering = ["-submitted_at"]
-        indexes = [
-            models.Index(fields=["question", "user", "is_correct"]),
-        ]
-        constraints = [
-            # A question is scored once per user, even with concurrent submissions
-            models.UniqueConstraint(
-                fields=["question", "user"],
-                condition=models.Q(is_correct=True),
-                name="ctf_single_correct_submission",
-            ),
-        ]
-
-    def __str__(self):
-        status = "CORRECT" if self.is_correct else "WRONG"
-        return f"{self.user} -> Q{self.question_id} [{status}] ({self.awarded_points} pts)"
-
-
-class CTFObjective(models.Model):
-    ENTITY_PROCESS = "process"
-    ENTITY_NETWORK = "network"
-    ENTITY_INJECTION = "injection"
-    ENTITY_REGISTRY = "registry"
-    ENTITY_FILE = "file"
-    ENTITY_YARA = "yara"
-    ENTITY_GENERIC = "generic"
-    ENTITY_TYPE_CHOICES = (
-        (ENTITY_PROCESS, "Process"),
-        (ENTITY_NETWORK, "Network"),
-        (ENTITY_INJECTION, "Memory Injection"),
-        (ENTITY_REGISTRY, "Registry / Persistence"),
-        (ENTITY_FILE, "File / Artifact"),
-        (ENTITY_YARA, "YARA Match"),
-        (ENTITY_GENERIC, "Generic / Regex"),
-    )
-
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="ctf_objectives")
-    title = models.CharField(max_length=250)
-    description = models.TextField(blank=True, default="")
-    entity_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES, default=ENTITY_GENERIC)
-    criteria = models.JSONField(default=dict, blank=True)
-    points = models.PositiveIntegerField(default=100)
-    required_mitre = models.CharField(max_length=50, blank=True, default="")
-    mitre_bonus = models.PositiveIntegerField(default=25)
-    order = models.PositiveIntegerField(default=1)
-    source_evidence = models.ForeignKey(
-        Evidence,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="ctf_objectives",
-    )
+    watchlist = models.ForeignKey(Watchlist, on_delete=models.CASCADE, related_name="hits")
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="watchlist_hits")
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, related_name="+")
+    value = models.ForeignKey(Value, on_delete=models.CASCADE, related_name="+")
+    preview = models.CharField(max_length=240, blank=True, default="")
+    matches = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["order", "id"]
+        ordering = ["-created_at"]
+        unique_together = ("watchlist", "value")
 
     def __str__(self):
-        return f"Objective #{self.order}: {self.title} [{self.entity_type}] ({self.points} pts)"
+        return f"{self.watchlist} @ {self.dump}"
 
 
-class CTFDiscoverySubmission(models.Model):
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="ctf_discovery_submissions")
+class PlaybookRun(models.Model):
+    """One execution of a workflow playbook on a dump: the graph snapshot, what ran and what it waits for."""
+
+    STATUS_RUNNING = "running"
+    STATUS_COMPLETED = "completed"
+    STATUS_ABORTED = "aborted"
+    STATUS_CHOICES = ((STATUS_RUNNING, "Running"), (STATUS_COMPLETED, "Completed"), (STATUS_ABORTED, "Aborted"))
+
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="playbook_runs")
+    playbook_id = models.CharField(max_length=100)
+    playbook_name = models.CharField(max_length=255, blank=True, default="")
+    version = models.PositiveIntegerField(default=1)
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="ctf_discovery_submissions",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    objective = models.ForeignKey(
-        CTFObjective,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="submissions",
-    )
-    evidence = models.ForeignKey(
-        Evidence,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="ctf_discovery_submissions",
-    )
-    plugin = models.CharField(max_length=250, blank=True, default="")
-    result_row = models.JSONField(default=dict, blank=True)
-    canonical_entity = models.JSONField(default=dict, blank=True)
-    submitted_mitre = models.CharField(max_length=50, blank=True, default="")
-    is_tp = models.BooleanField(default=False)
-    is_fp = models.BooleanField(default=False)
-    is_duplicate = models.BooleanField(default=False)
-    is_first_blood = models.BooleanField(default=False)
-    mitre_matched = models.BooleanField(default=False)
-    awarded_points = models.IntegerField(default=0)
-    submitted_at = models.DateTimeField(auto_now_add=True)
+    workflow = models.JSONField(default=dict)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_RUNNING)
+    node_log = models.JSONField(default=list, blank=True)
+    # node id -> plugin names the node still waits for
+    waiting = models.JSONField(default=dict, blank=True)
+    # node id -> values passed downstream by a filter node
+    context = models.JSONField(default=dict, blank=True)
+    steps = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-submitted_at"]
-        indexes = [
-            models.Index(fields=["case", "user", "is_tp"]),
-            models.Index(fields=["case", "objective", "is_tp"]),
-        ]
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["dump", "status"])]
 
     def __str__(self):
-        label = "TP" if self.is_tp else ("DUP" if self.is_duplicate else "FP")
-        return f"{self.user} -> Case {self.case_id} [{label}] ({self.awarded_points:+d} pts)"
+        return f"{self.playbook_id} on {self.dump} ({self.status})"
+
+
+class CaseDumpShare(models.Model):
+    """``can_see`` on a dump granted to a collaborator by sharing the dumps of a case (audit N1).
+
+    Kept so the permission can be taken back when the collaborator leaves the case, the dump is no longer
+    linked to it or the case is deleted; see ``orochi.website.case_sharing``.
+    """
+
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="dump_shares")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="case_shares")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("case", "user", "dump")
+
+    def __str__(self):
+        return f"{self.user} sees {self.dump} through {self.case}"

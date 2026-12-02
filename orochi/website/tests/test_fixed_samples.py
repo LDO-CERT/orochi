@@ -2,7 +2,6 @@ import io
 import json
 import os
 import shutil
-import tarfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -342,6 +341,38 @@ def test_get_hex_rec_direct(synthetic_vmem):
         get_hex_rec(str(synthetic_vmem), length=16, start=64 * 1024 + 100)
 
 
+def test_get_hex_missing_file_returns_404_and_huge_start_falls_back(client, admin, synthetic_dump):
+    """Phase 2A regression: get_hex/search_hex return 404 JSON on missing file and handle huge start offsets."""
+    client.force_login(admin)
+    get_hex_url = reverse("website:get_hex", kwargs={"index": synthetic_dump.index})
+    search_hex_url = reverse("website:search_hex", kwargs={"index": synthetic_dump.index})
+
+    # Huge 64-bit virtual address start offset falls back to offset 0 cleanly
+    resp_huge = client.get(get_hex_url, {"start": 1152914529853078500, "length": 2, "draw": 1})
+    assert resp_huge.status_code == 200
+    assert len(resp_huge.json()["data"]) == 2
+
+    # Missing file on disk returns 404 JSON (never 500)
+    os.remove(synthetic_dump.upload.path)
+    resp_missing = client.get(get_hex_url, {"start": 0, "length": 2, "draw": 1})
+    assert resp_missing.status_code == 404
+    body = resp_missing.json()
+    assert body["data"] == []
+    assert "error" in body
+
+    resp_search_missing = client.get(search_hex_url, {"findstr": "loading", "last": 0})
+    assert resp_search_missing.status_code == 404
+    assert resp_search_missing.json()["found"] == -1
+    assert "error" in resp_search_missing.json()
+
+    # hex_view modal renders error banner and showHexError handler
+    resp_modal = client.get(reverse("website:hex_view", kwargs={"index": synthetic_dump.index}), HTTP_HX_REQUEST="true")
+    assert resp_modal.status_code == 200
+    modal_html = resp_modal.content.decode("utf-8")
+    assert 'id="hex-error-banner"' in modal_html
+    assert "showHexError" in modal_html
+
+
 def test_search_hex_synthetic(client, admin, readonly_user, synthetic_dump):
     """Test search_hex endpoint finding byte patterns in memory dump."""
     client.force_login(admin)
@@ -451,7 +482,7 @@ def test_download_fixed_sample(client, admin, readonly_user, synthetic_dump, syn
     response = client.get(url, {"path": str(download_file)})
     assert response.status_code == 200
     assert "sample.vmem" in response["Content-Disposition"]
-    assert len(response.content) == 64 * 1024
+    assert len(b"".join(response.streaming_content)) == 64 * 1024
 
     # Readonly user without permission gets 404
     client.force_login(readonly_user)
@@ -519,20 +550,23 @@ def test_case_and_evidence_with_fixed_dump(client, admin, synthetic_dump):
     assert "RAM Dump Evidence" in detail_content
     assert "T1055.012" in detail_content
 
-    # 5. Export Case bundle (tar.gz with JSON data)
+    # 5. Export Case bundle (.orochi.zip with case.json and manifest.json)
+    import zipfile
+
     export_url = reverse("website:case_export", kwargs={"pk": case.pk})
     res = client.get(export_url)
     assert res.status_code == 200
-    assert res["Content-Type"] == "application/gzip"
+    assert res["Content-Type"] == "application/zip"
 
-    tar_bytes = b"".join(res.streaming_content)
-    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as tar:
-        json_member = tar.extractfile(f"case_{case.pk}_export.json")
-        assert json_member is not None
-        exported_data = json.loads(json_member.read())
-        assert exported_data["case"]["name"] == case.name
-        assert len(exported_data["evidences"]) == 1
-        assert exported_data["evidences"][0]["name"] == "RAM Dump Evidence"
+    with zipfile.ZipFile(io.BytesIO(res.content), mode="r") as zf:
+        assert "case.json" in zf.namelist()
+        assert "evidences.json" in zf.namelist()
+        assert "manifest.json" in zf.namelist()
+        exported_case = json.loads(zf.read("case.json").decode("utf-8"))
+        assert exported_case["name"] == case.name
+        exported_evidences = json.loads(zf.read("evidences.json").decode("utf-8"))
+        assert len(exported_evidences) == 1
+        assert exported_evidences[0]["name"] == "RAM Dump Evidence"
 
     # 6. Generate Case Report (HTML)
     report_tpl = ReportTemplate.objects.create(
@@ -578,3 +612,35 @@ def test_case_and_evidence_with_fixed_dump(client, admin, synthetic_dump):
     res_empty = client.post(report_url, {"template_id": empty_docx_tpl.pk, "use_ai": "true"})
     assert res_empty.status_code == 200
     assert res_empty["Content-Type"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@patch("orochi.utils.volatility_dask_elk.close_old_connections")
+@patch("orochi.utils.volatility_dask_elk.get_client")
+def test_manage_upload_persists_symbol_status_before_plugins_run(
+    mock_get_client, mock_close, admin, folder, synthetic_zip
+):
+    """#1553 (found live): a dump whose symbols are verified at upload reports symbol_status ok, not unknown."""
+    mock_client = MagicMock()
+    mock_get_client.return_value = mock_client
+    dump = Dump.objects.create(
+        operating_system="Windows",
+        name="symbol_state_dump",
+        index="sym_idx",
+        author=admin,
+        folder=folder,
+        upload=SimpleUploadedFile("sample.zip", synthetic_zip.read_bytes()),
+    )
+    extract_path = Path(settings.MEDIA_ROOT) / dump.index
+    extract_path.mkdir(parents=True, exist_ok=True)
+    vmem = extract_path / "sample.vmem"
+    vmem.write_bytes(b"A" * 1024)
+    mock_client.submit.return_value = MagicMock(**{"result.return_value": str(vmem)})
+    with (
+        patch("magic.from_file", return_value="application/zip"),
+        patch("orochi.utils.volatility_dask_elk.check_runnable", return_value=True),
+        patch("orochi.utils.volatility_dask_elk.dispatch_automatic_plugins"),
+        patch("orochi.utils.volatility_dask_elk.trigger_auto_playbooks"),
+    ):
+        manage_upload(dump.pk, admin.pk, password=None, restart=None, move=False)
+    dump.refresh_from_db()
+    assert dump.symbol_status == "ok"

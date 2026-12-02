@@ -1,6 +1,5 @@
 # Orochi Cases & CTF Mode Guide
 
-_Version 2.8.1 — 2026_  
 _End-to-End Investigation Management, External IR Integrations, and Graded CTF Training Exercises_
 
 ---
@@ -16,17 +15,19 @@ _End-to-End Investigation Management, External IR Integrations, and Graded CTF T
   - [5. Multi-Host Graph, Timeline & Real-Time Presence](#5-multi-host-graph-timeline--real-time-presence)
 - [Case Reporting & External Integrations](#case-reporting--external-integrations)
   - [Interactive Case Report Modal & AI Summaries](#interactive-case-report-modal--ai-summaries)
-  - [Multi-Format Export (`.tar.gz` Bundle, PDF, Markdown, HTML, STIX 2.1)](#multi-format-export-targz-bundle-pdf-markdown-html-stix-21)
+  - [Multi-Format Export (Case Bundle, PDF, Markdown, HTML, STIX 2.1)](#multi-format-export-case-bundle-pdf-markdown-html-stix-21)
   - [TheHive 5 & SIEM Forwarding](#thehive-5--siem-forwarding)
   - [CAPE / Cuckoo Sandbox Submission](#cape--cuckoo-sandbox-submission)
 - [CTF Challenge Mode (Graded Training Exercises)](#ctf-challenge-mode-graded-training-exercises)
   - [Roles & Permissions in CTF Mode](#roles--permissions-in-ctf-mode)
   - [Instructor Walkthrough (Case Owner / Superuser)](#instructor-walkthrough-case-owner--superuser)
   - [Forensic Discovery Mode (Ground Truth vs. Discovery)](#forensic-discovery-mode-ground-truth-vs-discovery)
+  - [Published Challenges & Private Participant Cases](#published-challenges--private-participant-cases)
   - [Solver Walkthrough (Students & Collaborators)](#solver-walkthrough-students--collaborators)
   - [Scoring, IR Metrics, Hints & Anti-Brute-Force Rules](#scoring-ir-metrics-hints--anti-brute-force-rules)
   - [YAML / JSON Scenario Import & Export](#yaml--json-scenario-import--export)
   - [Real-Time WebSocket Leaderboard](#real-time-websocket-leaderboard)
+  - [Scoreboard Page & ATT&CK Progress](#scoreboard-page--attck-progress)
   - [Managing CTF Challenges via Django Admin & REST API](#managing-ctf-challenges-via-django-admin--rest-api)
 
 ---
@@ -55,8 +56,8 @@ flowchart LR
 Cases are listed in the left sidebar under **Cases** and opened at `/case/<pk>`:
 
 1. Click the **➕** button next to **Cases** (`/case_create`) to open the creation modal.
-2. Enter a **Name**, optional **Folder**, **Description**, **Status** (`Open`, `In Progress`, `Closed`), **Collaborators**, and optionally enable the **CTF** flag.
-3. From the case header (`/case/<pk>`), click **Edit** (`/case_edit`) to update metadata or collaborators, use the status badge dropdown (`/case_change_status/<pk>`) to transition status, or click **Delete** (`/case_delete/<pk>`) to remove the case.
+2. Enter a **Name**, optional **Folder**, **Description**, **Status** (`Open`, `In Progress`, `Closed`), **Collaborators**, and optionally enable the **CTF** flag or tick **Share case dumps with collaborators** (also available via `share_dumps: true` on `PATCH /api/cases/{id}`), which grants collaborators `website.can_see` on actor-visible dumps in the case's folder and evidences. The access given this way is taken back when the collaborator is removed from the case, when the dump is no longer linked to it (its evidence is deleted or the dump leaves the case folder) or when the case is deleted, unless another case still shares the dump with them. A collaborator who could already see a dump keeps that access, and a dump the owner shares directly with them (dump edit or *Admin › Dumps*) stays shared.
+3. From the case header (`/case/<pk>`), click **Edit** (`/case_edit`) to update metadata, collaborators, or dump sharing, use the status badge dropdown (`/case_change_status/<pk>`) to transition status, or click **Delete** (`/case_delete/<pk>`) to remove the case.
 
 ![Case Detail View](images/084_case_detail.png)
 
@@ -113,9 +114,11 @@ Click **Generate Report** in the case header (`POST /case_report/<pk>`) to rende
 
 ![Generate Case Report Modal](images/085_case_report_modal.png)
 
-### Multi-Format Export (`.tar.gz` Bundle, PDF, Markdown, HTML, STIX 2.1)
+### Multi-Format Export (Case Bundle, PDF, Markdown, HTML, STIX 2.1)
 
-In addition to the downloadable **`.tar.gz` Case Bundle** (`/case_export/<pk>`) and **MITRE ATT&CK Navigator JSON layer** (`/case_mitre_export/<pk>`), the REST API exports publication-ready dossiers:
+The **MITRE ATT&CK Navigator layer** (`/case_mitre_export/<pk>`) uses the `ics-attack` domain when the case's techniques are all ATT&CK for ICS (`T08xx`), `enterprise-attack` otherwise.
+
+Reports (PDF, Markdown, HTML) contain the executive summary, a **Scope** table (dump names, OS, MD5/SHA-256, banner), the findings, the **IOCs** extracted from the case's dumps, a **Forensic Timeline** in artefact time (process creation, connections, manual entries) and a **Technical Appendix** (plugins run with status and parameters, Volatility version). The REST API exports them:
 
 ```bash
 # Publication-ready PDF (WeasyPrint)
@@ -126,6 +129,41 @@ curl -k -H "Authorization: Bearer oro_..." "https://localhost/api/cases/1/export
 curl -k -H "Authorization: Bearer oro_..." "https://localhost/api/cases/1/export?format=html" -o case_1.html
 curl -k -H "Authorization: Bearer oro_..." "https://localhost/api/cases/1/export?format=stix" -o case_1_stix.json
 ```
+
+### Case Bundle (`.orochi.zip`) Export & Import
+
+**Export bundle** on the case page (`/case_export/<pk>`, API `GET /api/cases/{id}/bundle`) downloads a portable archive for CERT-to-CERT handover or air-gapped work:
+
+- `case.json`, `dumps.json` (names, OS, hashes, banner), `evidences.json`, `findings.json`, `notes.json`, `timeline.json`;
+- `results/` — the plugin results referenced by evidences (up to 5,000 rows each), `files/` — the extracted files they reference;
+- `custody.json` — chain of custody: the audit events (who created or changed the case, its evidences, findings, notes and timeline entries), every integrity check of the dumps, and every run of the referenced plugins (user, times, Volatility/plugin versions, symbol tables, parameters, row hash);
+- `manifest.json` — format version, export time, Volatility version and the SHA-256 and size of every member.
+
+Import it with the **Import** button (file icon next to *New Case* in the sidebar), with `POST /api/cases/import-bundle` (multipart field `bundle`, optional `name`) or with `OrochiClient.import_case_bundle()`. Import verifies every member against the manifest and refuses the bundle when a member is missing, added or modified. It creates the case for the importing user and restores the bundle's files and plugin results under `MEDIA_ROOT/case_bundles/<case id>/`. Evidences are linked to a dump only when the importing user can already see a dump with the same index, and a **Bundle Imported** event records who imported it from which export. The manifest is not signed: it detects corruption and edited members, not a bundle rebuilt from scratch.
+
+![Import Case Bundle dialog](images/107_case_bundle_import.png)
+
+### Investigation Timeline
+
+The case page separates **Forensic artefact & manual time** — process and connection times from the case's dumps and graph, plus manual entries — from the **Analyst activity log** (evidence added, finding created, notes, bundle imports). Analysts (not ReadOnly) add manual events from the form above the timeline, or through `POST /api/cases/{id}/timeline/` (`timestamp`, `event_type`, `description`), and delete them with `DELETE /api/cases/{id}/timeline/{event_id}/`. Artefact and manual events are listed together in time order (manual ones marked *Manual*, with a delete button). Activity events are custody records and cannot be deleted. `GET /api/cases/{id}/timeline/` returns both, each tagged with `metadata.timeline_kind` (`artefact`, `manual` or `activity`).
+
+![Forensic timeline of a case](images/106_case_forensic_timeline.png)
+
+### Cortex Analyzers on Extracted Files
+- **Where:** the **Cortex** button next to the file name of an evidence, in the Evidence panel of the case.
+- **Available when:** an administrator has configured the **Cortex** service (Admin › Services, URL and API key of a Cortex organization user), the evidence references a file extracted from a dump (for example a process image from `pslist` with *dump*), and you are not a ReadOnly user. Evidences without an extracted file, or a TheHive service alone, show no button.
+
+![Cortex button on an evidence with an extracted file](images/120_cortex_button_on_evidence.png)
+
+1. Click **Cortex**: the dialog shows the file and its dump, and lists the analyzers enabled for files in the Cortex organization of the configured key (the Cortex superadmin organization cannot run analyzers: use a key of a regular organization).
+2. Pick an analyzer and click **Run analyzer**: Orochi sends the file to Cortex and shows the job id.
+3. While the job is *Waiting* or *InProgress*, click **Check result** to read it again. When it finishes, the dialog shows the status and the report taxonomies (for FileInfo, the file type).
+
+![Run Cortex Analyzer dialog](images/108_cortex_analyzer.png)
+
+![Cortex job result with the FileInfo taxonomy](images/116_cortex_job_result.png)
+
+API: `POST /api/cases/{id}/cortex/analyze?evidence_id=<id>&analyzer_id=<analyzer>` submits the extracted file of a case evidence and returns the Cortex job id; `analyzer_id` accepts the analyzer id or its name (e.g. `FileInfo_8_0`). Only files inside the evidence's dump folder are accepted, ReadOnly users get `403`, and the URL and API key always come from the configured service.
 
 ### TheHive 5 & SIEM Forwarding
 
@@ -150,10 +188,13 @@ When a **CAPE / Cuckoo Sandbox** service is configured in **Admin -> Services**:
 
 **CTF Mode** (`is_ctf=True`) transforms any Orochi case into an interactive, graded memory forensics exercise with questions, point-cost hints, answer hashing, brute-force throttling, and a live leaderboard.
 
+> **Dedicated App & Toggle (`ENABLE_CTF_APP`)**: CTF logic (models, scoring engine, canonical matcher, views, admin, templates, and `/api/cases/*/ctf/*` endpoints) lives in the dedicated `orochi.ctf` Django app. Production IR teams that do not use CTF training can set `ENABLE_CTF_APP=False` in `.envs/.local/.django` to hide CTF navigation links, case panels, row-action buttons, and CTF routes.
+
 ### Roles & Permissions in CTF Mode
 
 - **Instructor** (`can_manage`): The **Case Owner** (`case.user`) or any **Superuser**. Can create and delete questions, sees all hint texts automatically, and monitors the live leaderboard.
 - **Solver** (Student / Trainee): Any user added to the case's **Collaborators** list — including **`ReadOnly` users**, making it safe to run classroom exercises where students can inspect memory dumps and plugin outputs without modifying dumps or running heavy plugins.
+- **Participant**: Any user who started a **published** challenge from `/ctf/challenges`. Participants work in a private copy of the case and never see the challenge Evidence (see [Published Challenges & Private Participant Cases](#published-challenges--private-participant-cases)).
 
 ### Instructor Walkthrough (Case Owner / Superuser)
 
@@ -165,7 +206,7 @@ When a **CAPE / Cuckoo Sandbox** service is configured in **Admin -> Services**:
    - **Points**: Base score awarded on a correct answer (default `100`).
    - **Order**: Display sequence number (default `1`).
    - **Hints** (optional, one per line): Use `cost | hint text` (e.g., `25 | Check windows.netscan ForeignAddr`). If no cost prefix is given, the hint defaults to `10` points.
-4. **Manage Questions**: The instructor view shows every hint in clear text and a **Delete** button per question (`/case/<pk>/ctf/questions/<question_id>/delete`). To change a forgotten answer, delete the question and recreate it.
+4. **Manage Questions**: The instructor view shows every hint in clear text, an **Edit** form per question (`/case/<pk>/ctf/questions/<question_id>/edit`: text, points, order, hints and an optional new answer; leaving the answer blank keeps the current one) and a **Delete** button (`/case/<pk>/ctf/questions/<question_id>/delete`).
 5. **Track Progress**: Monitor the live **Leaderboard** showing rank, username, total points, solved count, and last solve timestamp.
 
 ![CTF Challenge — Instructor View (Light Mode)](images/086_ctf_instructor.png)
@@ -190,6 +231,18 @@ Instructors can triage a dump normally (adding **Evidence** rows and **Findings*
 
 ![CTF Discovery Mode — Instructor View](images/093_ctf_discovery_instructor.png)
 
+### Published Challenges & Private Participant Cases
+
+Adding students as collaborators lets everyone work in the same case, which also shows them the instructor's Golden Case Evidence. For classroom or competition use, publish the challenge instead:
+
+1. In **Scoring & Competition Settings**, tick **Publish challenge** and select the **Challenge dumps**. Dumps referenced by the case Evidence are always included.
+2. Students open **CTF** in the top bar (`/ctf/challenges`) and click **Start challenge** (`POST /ctf/challenges/<pk>/start`).
+3. Orochi creates a private case owned by the student (`ctf_template` points to the challenge), grants `can_see` on the challenge dumps and opens it. Starting again returns the same case.
+4. The CTF panel of the private case shows the challenge objectives, questions and leaderboard; submissions and scores are recorded on the challenge, so the instructor sees every participant in one place. Students only see their own Evidence and cannot open the challenge case itself.
+
+![Publishing a challenge and choosing its dumps](images/104_ctf_settings_publish.png)
+![CTF Challenges page](images/102_ctf_challenges.png)
+
 ### Solver Walkthrough (Students & Collaborators)
 
 1. Open the assigned CTF case from the left sidebar (`/case/<pk>`).
@@ -197,7 +250,7 @@ Instructors can triage a dump normally (adding **Evidence** rows and **Findings*
 3. **Submit Forensic Discoveries**:
    - Click the **Submit as CTF Discovery** flag icon (`fa-flag-checkered`) directly on any Volatility plugin result row (`row_actions.html` -> `/ctf_discovery_submit`) to submit that row to your CTF case with an optional MITRE ATT&CK technique ID for bonus points.
    - Alternatively, select an existing Case Evidence item in the **Submit Forensic Discovery** box inside the CTF panel (`POST /case/<pk>/ctf/discoveries/submit`).
-4. **Unlock Hints (Optional)**: Locked hints display their point cost (e.g., `-25 pts`). Clicking **Unlock hint** (`/case/<pk>/ctf/hints/<hint_id>/unlock`) prompts for confirmation, reveals the hint text, and records the unlock so its cost will be deducted when you solve that question.
+4. **Unlock Hints (Optional)**: Locked hints display their point cost (e.g., `-25 pts`). Clicking **Unlock hint** (`/case/<pk>/ctf/hints/<hint_id>/unlock` for questions, `/case/<pk>/ctf/objective_hints/<hint_id>/unlock` for discovery objectives) prompts for confirmation, reveals the hint text, and records the unlock so its cost will be deducted when you solve that question or discover that objective.
 5. **Submit Jeopardy Answers**: Enter your answer in the question's input box and submit (`/case/<pk>/ctf/questions/<question_id>/submit`).
 6. **View Your Score, IR Metrics & Live Rank**: In **Practice** mode, the CTF header displays your combined score, Precision / Recall / F1-Score, TP / FP / FN breakdown, MITRE bonuses, and First Blood count.
 
@@ -211,7 +264,7 @@ All rules are enforced identically across both the Web UI and REST API (`orochi/
 
 - **Practice vs. Competition (Blind) Mode**: Instructors can toggle between **Practice** (instant match/FP feedback and live leaderboard) and **Competition** (blind grading: submissions are recorded silently and verdicts/standings remain hidden from solvers until switched back to Practice).
 - **Information Retrieval (IR) Metrics & False Positive Penalty**:
-  - **True Positive (TP)**: First match against a ground-truth objective awards `effective_base + first_blood_bonus + mitre_bonus`.
+  - **True Positive (TP)**: First match against a ground-truth objective awards `effective_base + first_blood_bonus + mitre_bonus - unlocked_hint_costs` (never below `0`).
   - **Duplicate**: Re-submitting an already-discovered entity (even via another plugin) records `is_duplicate=True` with `0` points and **no penalty**.
   - **False Positive (FP)**: Submitting a benign/unmatched artifact deducts `ctf_fp_penalty` (default `15` pts), preventing "select-all" brute forcing. Total score is clamped at `>= 0`.
   - **Precision / Recall / F1**: Computed live per solver (`Precision = TP / (TP + FP)`, `Recall = TP / (TP + FN)`, `F1 = 2 * P * R / (P + R)`).
@@ -229,11 +282,18 @@ Instructors can share or version-control entire CTF scenarios (settings, discove
 
 ### Real-Time WebSocket Leaderboard
 
-Connected analysts receive live leaderboard updates over WebSockets at `wss://<host>/ws/case/<case_id>/ctf/` (`CTFLeaderboardConsumer`). Authentication and case-membership authorization are strictly enforced (`4401` for anonymous, `4403` for non-members).
+Connected analysts receive live leaderboard updates over WebSockets at `wss://<host>/ws/case/<case_id>/ctf/` (`CTFLeaderboardConsumer`). Authentication and case-membership authorization are strictly enforced (`4401` for anonymous, `4403` for non-members); participants of a published challenge are members. The **Live** indicator next to the leaderboard turns green only while the WebSocket is connected and shows **Offline** otherwise.
+
+### Scoreboard Page & ATT&CK Progress
+
+- **Scoreboard** (`/case/<pk>/ctf/scoreboard`, also linked from the CTF panel): full standings with discovery and question points, TP / FP, Precision / Recall / F1, per-objective solve counts and a solve timeline with First Blood and MITRE markers. It refreshes live over the WebSocket and stays hidden from solvers in Competition mode.
+![CTF Scoreboard with solve timeline](images/103_ctf_scoreboard.png)
+
+- **ATT&CK Progress** (CTF panel side column, `GET /api/cases/{id}/ctf/attack-progress`): objectives with a `required_mitre` grouped by tactic. Instructors see every required technique with the number of analysts who attributed it correctly; solvers only see the techniques they attributed themselves, so unsolved objectives are not revealed.
 
 ### Managing CTF Challenges via Django Admin & REST API
 
-- **Django Admin**: Superusers can manage questions, hints, discovery objectives, and audit read-only submissions under **WEBSITE -> CTF questions / CTF objectives / CTF submissions / CTF discovery submissions**.
+- **Django Admin**: Superusers can manage questions, hints, discovery objectives, and audit read-only submissions under **CTF -> CTF questions / CTF objectives / CTF submissions / CTF discovery submissions** (served by the dedicated `orochi.ctf` app, which can be toggled via `ENABLE_CTF_APP` in settings/environment).
 - **REST API** (supports both Session auth and `Authorization: Bearer oro_...`):
 
 | Method   | Endpoint                                             | Who               | Description                                                                                         |

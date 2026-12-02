@@ -407,3 +407,41 @@ def test_p0_admin_role_enforced_on_users_and_upload_packages(client, admin, anal
         data={"payload": json.dumps({"info": [{"local_folder": str(outside), "original_name": "../../pwn.deb"}]})},
     )
     assert resp_bad_pkg.status_code == 400
+
+
+def test_bearer_minted_tokens_cannot_exceed_caller_scope_or_expiry(client, admin):
+    """A token created with a Bearer token is capped to the caller's scopes and expiry."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    caller_expiry = timezone.now() + timedelta(days=7)
+    _, raw = APIToken.generate_token(user=admin, name="ci-write", scopes=["write"], expires_at=caller_expiry)
+    headers = {"HTTP_AUTHORIZATION": f"Bearer {raw}"}
+
+    def mint(payload):
+        return client.post("/api/auth/tokens/", data=json.dumps(payload), content_type="application/json", **headers)
+
+    # Broader scopes (admin, or empty = unrestricted) are refused
+    assert mint({"name": "esc-admin", "scopes": ["admin"]}).status_code == 400
+    assert mint({"name": "esc-full"}).status_code == 400
+    # Outliving the caller is refused
+    later = (caller_expiry + timedelta(days=1)).isoformat()
+    assert mint({"name": "esc-long", "scopes": ["write"], "expires_at": later}).status_code == 400
+
+    # Same or narrower scope is allowed and inherits the caller's expiry when none is given
+    resp = mint({"name": "child", "scopes": ["read"]})
+    assert resp.status_code == 201, resp.content
+    child = APIToken.objects.get(pk=resp.json()["id"])
+    assert child.scopes == ["read"]
+    assert child.expires_at == caller_expiry
+
+
+def test_session_token_creation_is_not_capped(client, admin):
+    """Session users (no Bearer) can still create unrestricted tokens without expiry."""
+    client.force_login(admin)
+    resp = client.post(
+        "/api/auth/tokens/", data=json.dumps({"name": "full", "scopes": ["admin"]}), content_type="application/json"
+    )
+    assert resp.status_code == 201, resp.content
+    assert APIToken.objects.get(pk=resp.json()["id"]).expires_at is None

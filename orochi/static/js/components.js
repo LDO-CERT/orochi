@@ -9,6 +9,14 @@ function orochiEscapeHtml(value) {
 }
 window.orochiEscapeHtml = orochiEscapeHtml;
 
+function orochiSafeColor(value, fallback = '#71717a') {
+    if (typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value.trim())) {
+        return value.trim();
+    }
+    return fallback;
+}
+window.orochiSafeColor = orochiSafeColor;
+
 class OrochiPlugin extends HTMLElement {
     set data(plugin) {
         const esc = orochiEscapeHtml;
@@ -33,6 +41,11 @@ customElements.define('orochi-plugin', OrochiPlugin);
 
 class OrochiDump extends HTMLElement {
     set data(dump) {
+        const esc = orochiEscapeHtml;
+        const safeIndex = esc(dump.index);
+        const safeUrlIndex = encodeURIComponent(String(dump.index || ''));
+        const safeName = esc(dump.name);
+        const safeColor = orochiSafeColor(dump.color);
         const isReadOnly = dump.isReadOnly || false;
 
         let osIcon = '<i class="fas fa-robot text-zinc-400"></i>';
@@ -43,27 +56,27 @@ class OrochiDump extends HTMLElement {
         let statusBox = '';
         if (![2, 5, 6].includes(dump.status)) {
             statusBox = `
-                <input type="checkbox" class="peer sr-only" id="checkbox_${dump.index}" />
-                <div class="color_box flex items-center justify-center w-4 h-4 border-2 rounded transition-all shadow-sm" style="--dump-color: ${dump.color}; border-color: var(--dump-color);">
+                <input type="checkbox" class="peer sr-only" id="checkbox_${safeIndex}" />
+                <div class="color_box flex items-center justify-center w-4 h-4 border-2 rounded transition-all shadow-sm" style="--dump-color: ${safeColor}; border-color: var(--dump-color);">
                     <i class="check_icon fas fa-check text-white text-[9px] opacity-0 transition-all pointer-events-none drop-shadow-sm"></i>
                 </div>`;
         } else {
             statusBox = `
-                <input type="checkbox" disabled class="sr-only" id="checkbox_${dump.index}" />
-                <div class="w-4 h-4 border-2 rounded opacity-40 shadow-inner" style="border-color: ${dump.color}; background-color: transparent;"></div>`;
+                <input type="checkbox" disabled class="sr-only" id="checkbox_${safeIndex}" />
+                <div class="w-4 h-4 border-2 rounded opacity-40 shadow-inner" style="border-color: ${safeColor}; background-color: transparent;"></div>`;
         }
 
         let actionButtons = `
             <li>
                 <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors hex-index"
-                   hx-get="/hex_view/${dump.index}"
+                   hx-get="/hex_view/${safeUrlIndex}"
                    hx-target="#modal-update .modal-content"
                    onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
                     <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> Hex View
                 </a>
             </li>
             <li>
-                <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/info?index=${dump.index}" hx-target="#modal-update .modal-content">
+                <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/info?index=${safeUrlIndex}" hx-target="#modal-update .modal-content">
                     <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> Info
                 </a>
             </li>`;
@@ -71,12 +84,12 @@ class OrochiDump extends HTMLElement {
         if (!isReadOnly) {
             actionButtons += `
                 <li>
-                    <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/edit?index=${dump.index}" hx-target="#modal-update .modal-content">
+                    <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/edit?index=${safeUrlIndex}" hx-target="#modal-update .modal-content">
                         <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> Edit
                     </a>
                 </li>
                 <li>
-                    <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors remove-index" data-index="${dump.index}">
+                    <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors remove-index" data-index="${safeIndex}">
                         <i class="fas fa-trash w-4 text-rose-500 mr-2 text-xs"></i> Delete
                     </a>
                 </li>`;
@@ -84,13 +97,13 @@ class OrochiDump extends HTMLElement {
             if (dump.status === 6) {
                 actionButtons += `
                     <li>
-                        <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/banner_symbols?index=${dump.index}" hx-target="#modal-update .modal-content">
+                        <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/banner_symbols?index=${safeUrlIndex}" hx-target="#modal-update .modal-content">
                             <i class="fas fa-cloud-arrow-down w-4 text-blue-500 mr-2 text-xs"></i> Download Symbols
                         </a>
                     </li>
                     <li>
                         <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
-                            hx-get="/api/dumps/${dump.index}/reload_symbols"
+                            hx-get="/api/dumps/${safeUrlIndex}/reload_symbols"
                             hx-confirm="Are you sure you want to reload symbols?"
                             hx-swap="none"
                             hx-on:htmx:after-request="
@@ -114,7 +127,7 @@ class OrochiDump extends HTMLElement {
             } else if (dump.status === 5) {
                 actionButtons += `
                     <li>
-                        <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors error-index btn-log" data-log="${dump.description}">
+                        <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors error-index btn-log" data-log="${esc(dump.description)}">
                             <i class="fas fa-triangle-exclamation w-4 text-rose-500 mr-2 text-xs"></i> View Error
                         </a>
                     </li>`;
@@ -123,7 +136,7 @@ class OrochiDump extends HTMLElement {
                 actionButtons += `
                     <li>
                         <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
-                            hx-get="/restart?index=${dump.index}"
+                            hx-get="/restart?index=${safeUrlIndex}"
                             hx-target="#modal-update .modal-content"
                             onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
                             <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> Restart Auto Plugin
@@ -136,7 +149,7 @@ class OrochiDump extends HTMLElement {
         if (downloadPath) {
             actionButtons += `
             <li>
-                <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors download_obj download-index" data-path="${downloadPath}">
+                <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors download_obj download-index" data-path="${esc(downloadPath)}">
                     <i class="fas fa-file-arrow-down w-4 text-zinc-400 mr-2 text-xs"></i> Download Dump
                 </a>
             </li>`;
@@ -145,15 +158,15 @@ class OrochiDump extends HTMLElement {
         this.innerHTML = `
         <li class="group">
             <form action="#">
-                <div class="dump_container flex items-center justify-between py-1.5 px-2.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors border border-transparent hover:border-zinc-300 dark:hover:border-zinc-600 group w-full" data-index="${dump.index}" data-color="${dump.color}" style="--dump-color: ${dump.color};">
-                    <label class="flex items-center flex-1 min-w-0 cursor-pointer m-0" for="checkbox_${dump.index}">
+                <div class="dump_container flex items-center justify-between py-1.5 px-2.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors border border-transparent hover:border-zinc-300 dark:hover:border-zinc-600 group w-full" data-index="${safeIndex}" data-color="${safeColor}" style="--dump-color: ${safeColor};">
+                    <label class="flex items-center flex-1 min-w-0 cursor-pointer m-0" for="checkbox_${safeIndex}">
                         <div class="relative flex items-center justify-center w-4 h-4 mr-2.5 shrink-0">
                             ${statusBox}
                         </div>
                         <div class="flex items-center text-xs mr-2 shrink-0">
                             ${osIcon}
                         </div>
-                        <abbr title="${dump.name}" class="dump_title text-xs font-medium text-zinc-700 dark:text-zinc-200 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors truncate no-underline block w-full max-w-[140px]">${dump.name}</abbr>
+                        <abbr title="${safeName}" class="dump_title text-xs font-medium text-zinc-700 dark:text-zinc-200 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors truncate no-underline block w-full max-w-[140px]">${safeName}</abbr>
                     </label>
                     <div class="relative group/dropdown ml-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" style="overflow: visible;">
                         <button type="button" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded transition-colors" data-toggle="tooltip" data-placement="top" title="Actions">
@@ -174,13 +187,15 @@ customElements.define('orochi-dump', OrochiDump);
 
 class OrochiDumpFolder extends HTMLElement {
     set data(folder) {
+        const esc = orochiEscapeHtml;
+        const safeFolderName = esc(folder.folder_name);
         this.innerHTML = `
         <div class="mb-2">
-            <button class="flex items-center w-full text-left text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 py-1.5 px-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors" type="button" data-collapse-toggle="collapse_${folder.folder_name}" aria-expanded="false" aria-controls="collapse_${folder.folder_name}">
-                <i class="fas fa-folder mr-2 text-amber-500"></i>${folder.folder_name}
+            <button class="flex items-center w-full text-left text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 py-1.5 px-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors" type="button" data-collapse-toggle="collapse_${safeFolderName}" aria-expanded="false" aria-controls="collapse_${safeFolderName}">
+                <i class="fas fa-folder mr-2 text-amber-500"></i>${safeFolderName}
             </button>
-            <ul class="hidden ml-2 pl-2 border-l border-zinc-200 dark:border-zinc-700 mt-1 space-y-1" id="collapse_${folder.folder_name}">
-                <div id="folder_${folder.folder_name}">
+            <ul class="hidden ml-2 pl-2 border-l border-zinc-200 dark:border-zinc-700 mt-1 space-y-1" id="collapse_${safeFolderName}">
+                <div id="folder_${safeFolderName}">
                     <orochi-dump></orochi-dump>
                 </div>
             </ul>
@@ -195,13 +210,14 @@ customElements.define('orochi-dump-folder', OrochiDumpFolder);
 
 class OrochiJsonModal extends HTMLElement {
     set data(opts) {
-        const title = opts.title || 'JSON Report';
+        const esc = orochiEscapeHtml;
+        const title = esc(opts.title || 'JSON Report');
         const errors = opts.data && opts.data.errors;
         const jsonData = opts.data;
 
         let bodyContent = '';
         if (errors) {
-            bodyContent = `<div class="p-4 text-sm rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 m-4" role="alert">${errors}</div>`;
+            bodyContent = `<div class="p-4 text-sm rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 m-4" role="alert">${esc(errors)}</div>`;
         } else {
             bodyContent = `<div class="js-received" style="width: 100%; height: 60vh;"></div>`;
         }
@@ -253,15 +269,15 @@ function getCsrfToken() {
 }
 window.getCsrfToken = getCsrfToken;
 
-// Ensures a folder is created in the database before dump creation/editing
-async function ensureFolderCreated(folderName) {
-    if (!folderName || typeof folderName !== 'string' || !folderName.trim()) {
+// Generic helper to ensure an entity (folder, host, case) exists in the database before form submission
+async function ensureEntityCreated(endpoint, entityName, knownSetKey, label) {
+    if (!entityName || typeof entityName !== 'string' || !entityName.trim()) {
         return null;
     }
-    const name = folderName.trim();
+    const name = entityName.trim();
     const token = getCsrfToken();
     try {
-        const res = await fetch('/api/folders/', {
+        const res = await fetch(endpoint, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -270,73 +286,33 @@ async function ensureFolderCreated(folderName) {
             body: JSON.stringify({ name: name })
         });
         if (res.status === 201 || res.status === 200 || res.status === 400) {
-            if (window.knownFolders) {
-                window.knownFolders.add(name);
+            if (knownSetKey && window[knownSetKey]) {
+                window[knownSetKey].add(name);
             }
             return name;
         }
     } catch (err) {
-        console.warn('Error ensuring folder created:', err);
+        console.warn(`Error ensuring ${label} created:`, err);
     }
     return name;
+}
+window.ensureEntityCreated = ensureEntityCreated;
+
+// Ensures a folder is created in the database before dump creation/editing
+function ensureFolderCreated(folderName) {
+    return ensureEntityCreated('/api/folders/', folderName, 'knownFolders', 'folder');
 }
 window.ensureFolderCreated = ensureFolderCreated;
 
 // Ensures a host is created in the database before dump creation/editing
-async function ensureHostCreated(hostName) {
-    if (!hostName || typeof hostName !== 'string' || !hostName.trim()) {
-        return null;
-    }
-    const name = hostName.trim();
-    const token = getCsrfToken();
-    try {
-        const res = await fetch('/api/hosts/', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': token
-            },
-            body: JSON.stringify({ name: name })
-        });
-        if (res.status === 201 || res.status === 200 || res.status === 400) {
-            if (window.knownHosts) {
-                window.knownHosts.add(name);
-            }
-            return name;
-        }
-    } catch (err) {
-        console.warn('Error ensuring host created:', err);
-    }
-    return name;
+function ensureHostCreated(hostName) {
+    return ensureEntityCreated('/api/hosts/', hostName, 'knownHosts', 'host');
 }
 window.ensureHostCreated = ensureHostCreated;
 
 // Ensures a case is created in the database before evidence creation
-async function ensureCaseCreated(caseName) {
-    if (!caseName || typeof caseName !== 'string' || !caseName.trim()) {
-        return null;
-    }
-    const name = caseName.trim();
-    const token = getCsrfToken();
-    try {
-        const res = await fetch('/api/cases/', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': token
-            },
-            body: JSON.stringify({ name: name })
-        });
-        if (res.status === 201 || res.status === 200 || res.status === 400) {
-            if (window.knownCases) {
-                window.knownCases.add(name);
-            }
-            return name;
-        }
-    } catch (err) {
-        console.warn('Error ensuring case created:', err);
-    }
-    return name;
+function ensureCaseCreated(caseName) {
+    return ensureEntityCreated('/api/cases/', caseName, 'knownCases', 'case');
 }
 window.ensureCaseCreated = ensureCaseCreated;
 
