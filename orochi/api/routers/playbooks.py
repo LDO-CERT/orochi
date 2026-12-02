@@ -23,6 +23,7 @@ from orochi.website.playbooks import (
 )
 from orochi.website.tasks import run_playbook_task
 from orochi.website.views import is_not_readonly
+from orochi.website.views.common import user_can_see_dump
 
 router = Router()
 
@@ -200,12 +201,10 @@ def set_playbook_auto_run_endpoint(request: HttpRequest, playbook_id: str, auto_
 )
 def get_playbook_status_endpoint(request: HttpRequest, playbook_id: str, dump_index: str):
     """Return aggregated per-plugin status and row counts for a playbook on a dump (#1544)."""
-    from guardian.shortcuts import get_objects_for_user
-
     dump = Dump.objects.filter(index=dump_index).first()
     if not dump:
         return Status(404, {"errors": f"Dump '{dump_index}' not found."})
-    if not request.user.is_superuser and dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Permission denied."})
 
     status_data = get_playbook_run_status(dump, playbook_id, user=request.user)
@@ -232,7 +231,7 @@ def launch_playbook_endpoint(request: HttpRequest, playbook_id: str, dump_index:
         if not dump:
             return Status(404, {"errors": f"Dump with index '{dump_index}' not found."})
 
-        if not request.user.has_perm("website.can_see", dump):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "You do not have permission to run playbooks on this dump."})
 
         pb = get_playbook(playbook_id, user=request.user)

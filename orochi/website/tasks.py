@@ -858,7 +858,7 @@ def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
         dump = Dump.objects.get(pk=dump_pk)
         user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
         enriched = 0
-        for ioc in dump.iocs.filter(enrichment_data__isnull=True):
+        for ioc in dump.iocs.filter(enrichment={}):
             try:
                 enrich_ioc(ioc)
                 enriched += 1

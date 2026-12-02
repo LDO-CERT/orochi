@@ -7,20 +7,19 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.models import Host
-from orochi.website.views.common import is_not_readonly
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def host_detail(request, pk: int):
     """Dumps of a host the user can see, risk over time and the automatic diffs; 404 when none is visible."""
-    from orochi.website.hosts import host_timeline
+    from orochi.website.hosts import host_timeline, user_can_edit_host
 
     host = get_object_or_404(Host, pk=pk)
     timeline = host_timeline(request.user, host)
     if not timeline["dumps"]:
         raise Http404("404")
-    can_edit = is_not_readonly(request.user)
+    can_edit = user_can_edit_host(request.user, host)
 
     if request.method == "POST":
         if not can_edit:

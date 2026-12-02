@@ -9,14 +9,12 @@ from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.audit import query_audit_events
+from orochi.website.result_export import neutralize_formula
 from orochi.website.views.common import is_admin, role_required
 
 
 def _csv_safe(value: str) -> str:
-    text = str(value or "")
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return f"'{text}"
-    return text
+    return neutralize_formula(str(value or ""))
 
 
 @login_required

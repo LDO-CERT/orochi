@@ -2,7 +2,6 @@
 
 from datetime import datetime
 
-from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from ninja import Router, Schema, Status
 from ninja.pagination import paginate
@@ -10,7 +9,7 @@ from ninja.pagination import paginate
 from orochi.api.models import ErrorsOut, SuccessResponse
 from orochi.api.permissions import ninja_test_required
 from orochi.api.security import dual_auth
-from orochi.website.models import Plugin, Watchlist, WatchlistHit
+from orochi.website.models import Plugin, Watchlist
 
 router = Router()
 
@@ -76,7 +75,9 @@ class WatchlistHitOut(Schema):
 
 
 def _own(request):
-    return Watchlist.objects.filter(owner=request.user).prefetch_related("plugins").annotate(hit_count=Count("hits"))
+    from orochi.website.watchlists import owned_watchlists
+
+    return owned_watchlists(request.user)
 
 
 def _apply(watchlist: Watchlist, payload: WatchlistIn) -> list[str]:
@@ -183,4 +184,6 @@ def retro_run_watchlist(request, watchlist_id: int):
 def list_watchlist_hits(request, watchlist_id: int):
     """Rows matched by one of the caller's watchlists, newest first."""
     watchlist = get_object_or_404(_own(request), pk=watchlist_id)
-    return WatchlistHit.objects.filter(watchlist=watchlist).select_related("dump", "result__plugin")
+    from orochi.website.watchlists import visible_hits
+
+    return visible_hits(request.user, watchlist)

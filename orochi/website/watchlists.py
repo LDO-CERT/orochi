@@ -20,6 +20,24 @@ logger = logging.getLogger(__name__)
 MAX_HITS_PER_RESULT = 50
 
 
+def owned_watchlists(user):
+    """Watchlists of ``user`` with ``hit_count`` counting only hits on dumps the user can still see."""
+    from django.db.models import Count, Q
+
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump).values("pk")
+    return (
+        Watchlist.objects.filter(owner=user)
+        .prefetch_related("plugins")
+        .annotate(hit_count=Count("hits", filter=Q(hits__dump__in=visible)))
+    )
+
+
+def visible_hits(user, watchlist: Watchlist):
+    """Hits of ``watchlist`` on dumps ``user`` can still see (access may be revoked after the match)."""
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump).values("pk")
+    return WatchlistHit.objects.filter(watchlist=watchlist, dump__in=visible).select_related("dump", "result__plugin")
+
+
 # Compiled YARA rules per watchlist, reused across plugin results in the same worker (audit N5).
 # Key: (watchlist pk, updated_at); entries expire so a changed rule file or default ruleset is picked up.
 _RULES_CACHE: dict[tuple[int, float], tuple[float, Any]] = {}

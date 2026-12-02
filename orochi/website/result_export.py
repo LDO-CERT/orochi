@@ -73,6 +73,10 @@ def _neutralize_formula(text: str) -> str:
     return text
 
 
+# Shared by every CSV export (IOCs, audit log, plugin results)
+neutralize_formula = _neutralize_formula
+
+
 def export_rows_csv(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
     """Serialize all rows as UTF-8 CSV, with formula-like cells neutralized (CSV injection)."""
     buf = io.StringIO()

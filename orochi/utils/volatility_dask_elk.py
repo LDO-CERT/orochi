@@ -791,14 +791,7 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
             result._rows = json_data
             save_result_status(result, RESULT_STATUS_SUCCESS, error, "Data saved")
 
-            # Trigger background full-text indexing task if values were created
-            if values_create_list:
-                try:
-                    from orochi.website.tasks import index_result_values_task
-
-                    index_result_values_task.enqueue(result.pk)
-                except Exception as idx_err:
-                    logging.debug(f"[dump {dump_obj.name}] Could not enqueue indexing task: {idx_err}")
+            # Value.search_vector is a stored GeneratedField: PostgreSQL indexes rows on insert
 
             # If this is a core behavioral triage plugin, trigger background triage risk scoring
             core_triage_plugins = (

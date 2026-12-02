@@ -53,12 +53,14 @@ def host_timeline_endpoint(request, host_id: int):
 def list_hosts(request):
     """
     Summary:
-    Retrieve a list of all hosts in the system.
+    Hosts the caller can see: those with at least one visible dump, plus hosts with no dumps yet.
 
     Returns:
-    - List of HostFullSchema objects representing the hosts available in the system.
+    - List of HostFullSchema objects (admins get every host).
     """
-    return Host.objects.all().order_by("name")
+    from orochi.website.hosts import visible_hosts
+
+    return visible_hosts(request.user).order_by("name")
 
 
 @router.post(
@@ -93,7 +95,7 @@ def create_host(request, host_in: HostSchema):
 @router.delete(
     "/{str:name}",
     auth=dual_auth,
-    response={200: SuccessResponse, 400: ErrorsOut, 404: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
 )
 @ninja_test_required("is_not_readonly")
 def delete_host(request, name: str):
@@ -109,9 +111,14 @@ def delete_host(request, name: str):
     - HTTP 200 on success, HTTP 404 if not found, HTTP 400 on error.
     """
     name = name.strip()
-    host = Host.objects.filter(name=name).first()
+    from orochi.website.hosts import user_can_delete_host, visible_hosts
+
+    host = visible_hosts(request.user).filter(name=name).first()
     if not host:
         return Status(404, {"errors": f"Host '{name}' not found"})
+
+    if not user_can_delete_host(request.user, host):
+        return Status(403, {"errors": "Only admins or the author of all its dumps can delete this host."})
     try:
         host.delete()
         return Status(200, {"message": f"Host '{name}' deleted"})

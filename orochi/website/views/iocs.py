@@ -189,21 +189,24 @@ def ioc_export_file(request, index):
         import csv
         import io
 
+        from orochi.website.result_export import neutralize_formula
+
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(
             ["IOC Type", "Indicator Value", "Threat Score", "Malicious", "Source Plugin", "Context", "Enrichment"]
         )
         for ioc in iocs:
+            # IOC values, plugin names and context come from the memory image: neutralize spreadsheet formulas
             writer.writerow(
                 [
-                    ioc.ioc_type,
-                    ioc.value,
+                    neutralize_formula(str(ioc.ioc_type)),
+                    neutralize_formula(str(ioc.value)),
                     ioc.threat_score,
                     ioc.is_malicious,
-                    ioc.source_plugin,
-                    json.dumps(ioc.context),
-                    json.dumps(ioc.enrichment),
+                    neutralize_formula(str(ioc.source_plugin or "")),
+                    neutralize_formula(json.dumps(ioc.context)),
+                    neutralize_formula(json.dumps(ioc.enrichment)),
                 ]
             )
         response = HttpResponse(output.getvalue(), content_type="text/csv")

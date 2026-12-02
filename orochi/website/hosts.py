@@ -23,6 +23,41 @@ def visible_host_dumps(user, host: Host):
     return get_objects_for_user(user, "website.can_see", klass=Dump).filter(host=host).order_by("created_at", "pk")
 
 
+def visible_hosts(user):
+    """Hosts with at least one dump ``user`` can see, plus hosts with no dumps yet (admins see every host)."""
+    from django.db.models import Q
+
+    if user.is_superuser:
+        return Host.objects.all()
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump).values("host_id")
+    return Host.objects.filter(
+        Q(pk__in=visible) | ~Q(pk__in=Dump.all_objects.filter(host__isnull=False).values("host_id"))
+    )
+
+
+def user_can_edit_host(user, host: Host) -> bool:
+    """Criticality, tags and diff backfill are shared by everyone: only admins or users who see all its dumps."""
+    from orochi.website.views.common import is_not_readonly
+
+    if user.is_superuser:
+        return True
+    if not is_not_readonly(user):
+        return False
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump).filter(host=host).values("pk")
+    return not Dump.objects.filter(host=host).exclude(pk__in=visible).exists()
+
+
+def user_can_delete_host(user, host: Host) -> bool:
+    """Admins, or a non-readonly user who authored every dump of the host (recycle bin included)."""
+    from orochi.website.views.common import is_not_readonly
+
+    if user.is_superuser:
+        return True
+    if not is_not_readonly(user):
+        return False
+    return not Dump.all_objects.filter(host=host).exclude(author=user).exists()
+
+
 def previous_completed_dump(dump: Dump) -> Dump | None:
     """Latest completed dump of the same host created before ``dump`` (recycle bin excluded)."""
     if not dump.host_id:

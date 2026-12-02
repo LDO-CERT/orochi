@@ -195,9 +195,9 @@ Manage host machines linked to memory dumps for temporal forensics and compariso
 
 | Method   | Endpoint            | Description                               | Permissions   |
 | -------- | ------------------- | ----------------------------------------- | ------------- |
-| `GET`    | `/api/hosts/`       | List all hosts in the system              | Authenticated |
+| `GET`    | `/api/hosts/`       | Hosts with at least one dump you can see, plus hosts with no dumps yet (Admins see all) | Authenticated |
 | `POST`   | `/api/hosts/`       | Create a new host or return existing host | Non-ReadOnly  |
-| `DELETE` | `/api/hosts/{name}` | Delete an existing host by name           | Non-ReadOnly  |
+| `DELETE` | `/api/hosts/{name}` | Delete a host by name; `403` unless you are Admin or the author of all its dumps, `404` if you cannot see it | Admin / Exclusive Author |
 | `GET`    | `/api/hosts/{id}/timeline` | Dumps of the host you can see (risk, High/Critical triage, malicious IOCs) and the diffs between them; 404 when you see none | Dump Viewer |
 
 Hosts also return `criticality` (`low`, `medium`, `high`) and `tags`. A diff in the timeline has `dump_before`, `dump_after`, `has_changes` and a `summary` with the counts of new/terminated processes, new injected regions and new/closed connections, plus up to 10 names of what is new.
