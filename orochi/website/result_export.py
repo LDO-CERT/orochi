@@ -6,8 +6,10 @@ import csv
 import io
 import json
 import re
+import textwrap
 import zipfile
-from typing import Any
+from collections.abc import Iterable, Iterator
+from typing import IO, Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
@@ -73,32 +75,59 @@ def _neutralize_formula(text: str) -> str:
     return text
 
 
-def export_rows_csv(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
-    """Serialize all rows as UTF-8 CSV, with formula-like cells neutralized (CSV injection)."""
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow([_neutralize_formula(str(c)) for c in columns])
+class _Echo:
+    """File-like object whose ``write`` returns the text, so ``csv.writer`` can feed a generator."""
+
+    def write(self, value: str) -> str:
+        return value
+
+
+def iter_rows_csv(columns: list[str], rows: Iterable[dict[str, Any]]) -> Iterator[bytes]:
+    """Yield UTF-8 CSV lines, with formula-like cells neutralized (CSV injection)."""
+    writer = csv.writer(_Echo())
+    yield writer.writerow([_neutralize_formula(str(c)) for c in columns]).encode("utf-8")
     for row in rows:
-        writer.writerow([_neutralize_formula(_format_cell(row.get(col))) for col in columns])
-    return buf.getvalue().encode("utf-8")
+        yield writer.writerow([_neutralize_formula(_format_cell(row.get(col))) for col in columns]).encode("utf-8")
 
 
-def export_rows_json(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
-    """Serialize all rows as a UTF-8 JSON array of objects."""
-    ordered = [{col: row.get(col) for col in columns} for row in rows]
-    return json.dumps(ordered, ensure_ascii=False, indent=2, default=str).encode("utf-8")
+def iter_rows_json(columns: list[str], rows: Iterable[dict[str, Any]]) -> Iterator[bytes]:
+    """Yield a UTF-8 JSON array of objects, byte-identical to ``json.dumps(rows, indent=2)``."""
+    first = True
+    for row in rows:
+        obj = {col: row.get(col) for col in columns}
+        text = textwrap.indent(json.dumps(obj, ensure_ascii=False, indent=2, default=str), "  ")
+        yield (("[\n" if first else ",\n") + text).encode("utf-8")
+        first = False
+    yield b"[]" if first else b"\n]"
 
 
-def export_rows_xml(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
-    """Serialize all rows as well-formed UTF-8 XML."""
-    root = ET.Element("data")
+def iter_rows_xml(columns: list[str], rows: Iterable[dict[str, Any]]) -> Iterator[bytes]:
+    """Yield well-formed UTF-8 XML, one ``<row>`` element at a time."""
     tag_map = [(col, _safe_xml_tag(col, idx)) for idx, col in enumerate(columns)]
+    yield b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    first = True
     for row in rows:
-        row_el = ET.SubElement(root, "row")
+        row_el = ET.Element("row")
         for col, tag in tag_map:
-            cell_el = ET.SubElement(row_el, tag)
-            cell_el.text = _clean_xml_text(row.get(col))
-    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
+            ET.SubElement(row_el, tag).text = _clean_xml_text(row.get(col))
+        yield (b"<data>" if first else b"") + ET.tostring(row_el, encoding="utf-8")
+        first = False
+    yield b"<data />" if first else b"</data>"
+
+
+def export_rows_csv(columns: list[str], rows: Iterable[dict[str, Any]]) -> bytes:
+    """Serialize all rows as UTF-8 CSV, with formula-like cells neutralized (CSV injection)."""
+    return b"".join(iter_rows_csv(columns, rows))
+
+
+def export_rows_json(columns: list[str], rows: Iterable[dict[str, Any]]) -> bytes:
+    """Serialize all rows as a UTF-8 JSON array of objects."""
+    return b"".join(iter_rows_json(columns, rows))
+
+
+def export_rows_xml(columns: list[str], rows: Iterable[dict[str, Any]]) -> bytes:
+    """Serialize all rows as well-formed UTF-8 XML."""
+    return b"".join(iter_rows_xml(columns, rows))
 
 
 def _col_letter(idx: int) -> str:
@@ -111,13 +140,11 @@ def _col_letter(idx: int) -> str:
     return result
 
 
-def export_rows_xlsx(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
-    """Serialize all rows as a standards-compliant OOXML .xlsx workbook without external dependencies."""
-    sheet_lines = [
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
-        "<sheetData>",
-    ]
+def write_rows_xlsx(columns: list[str], rows: Iterable[dict[str, Any]], fileobj: IO[bytes]) -> None:
+    """Write all rows as a standards-compliant OOXML .xlsx workbook (no external dependencies) to ``fileobj``.
+
+    The worksheet is compressed row by row, so memory stays flat however many rows there are.
+    """
 
     def _emit_row(row_num: int, values: list[Any]) -> str:
         cells = []
@@ -131,12 +158,6 @@ def export_rows_xlsx(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
                 text = xml_escape(_clean_xml_text(val))
                 cells.append(f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>')
         return f'<row r="{row_num}">{"".join(cells)}</row>'
-
-    sheet_lines.append(_emit_row(1, columns))
-    for r_idx, row in enumerate(rows, start=2):
-        sheet_lines.append(_emit_row(r_idx, [row.get(col) for col in columns]))
-    sheet_lines.append("</sheetData></worksheet>")
-    sheet_xml = "".join(sheet_lines).encode("utf-8")
 
     content_types = (
         b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -176,11 +197,25 @@ def export_rows_xlsx(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
         b"</Relationships>"
     )
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(fileobj, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("[Content_Types].xml", content_types)
         zf.writestr("_rels/.rels", root_rels)
         zf.writestr("xl/workbook.xml", workbook_xml)
         zf.writestr("xl/_rels/workbook.xml.rels", workbook_rels)
-        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+        with zf.open("xl/worksheets/sheet1.xml", "w", force_zip64=True) as sheet:
+            sheet.write(
+                b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                b"<sheetData>"
+            )
+            sheet.write(_emit_row(1, columns).encode("utf-8"))
+            for r_idx, row in enumerate(rows, start=2):
+                sheet.write(_emit_row(r_idx, [row.get(col) for col in columns]).encode("utf-8"))
+            sheet.write(b"</sheetData></worksheet>")
+
+
+def export_rows_xlsx(columns: list[str], rows: Iterable[dict[str, Any]]) -> bytes:
+    """Serialize all rows as an .xlsx workbook held in memory (small exports and tests)."""
+    buf = io.BytesIO()
+    write_rows_xlsx(columns, rows, buf)
     return buf.getvalue()

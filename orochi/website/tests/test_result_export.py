@@ -41,6 +41,8 @@ def test_server_side_export_contains_all_rows_and_identifies_dump_and_plugin(cli
     url = reverse("website:export_plugin_result")
     resp = client.get(url, {"indexes[]": [str(dump.index)], "plugin": plugin.name, "format": fmt})
     assert resp.status_code == 200
+    assert resp.streaming  # served in chunks, never built whole in memory
+    content = b"".join(resp.streaming_content)
 
     cd = resp["Content-Disposition"]
     assert f".{fmt}" in cd
@@ -48,23 +50,23 @@ def test_server_side_export_contains_all_rows_and_identifies_dump_and_plugin(cli
     assert "Handles" in cd
 
     if fmt == "csv":
-        reader = list(csv.reader(io.StringIO(resp.content.decode("utf-8"))))
+        reader = list(csv.reader(io.StringIO(content.decode("utf-8"))))
         assert len(reader) == row_count + 1  # header + all rows
         assert "PID" in reader[0]
     elif fmt == "json":
-        parsed = json.loads(resp.content.decode("utf-8"))
+        parsed = json.loads(content.decode("utf-8"))
         assert isinstance(parsed, list)
         assert len(parsed) == row_count
         assert parsed[0]["PID"] == 1000
     elif fmt == "xml":
-        root = ET.fromstring(resp.content)
+        root = ET.fromstring(content)
         xml_rows = root.findall("row")
         assert len(xml_rows) == row_count
         # Special characters must survive intact and XML must be well-formed
         first_name = xml_rows[0].find("Name").text
         assert "<0> & \"quoted\" 'single'" in first_name
     elif fmt == "xlsx":
-        with zipfile.ZipFile(io.BytesIO(resp.content), "r") as zf:
+        with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
             sheet_xml = zf.read("xl/worksheets/sheet1.xml")
         root = ET.fromstring(sheet_xml)
         ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}

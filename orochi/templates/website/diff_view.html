@@ -31,6 +31,20 @@
             </a>
             {% endif %}
         </div>
+        {% if diff_page.capped %}
+        <div id="diff-cap-notice" role="status" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 8px 12px; border: 1px solid #fcd34d; background-color: #fffbeb; color: #92400e; border-radius: 8px; font-size: 12px;">
+            <span>
+                Showing rows {{ diff_page.first_row }}&ndash;{{ diff_page.last_row }}:
+                {{ diff_page.shown_a }} of {{ diff_page.total_a }} rows for <strong>{{ dump_a.name }}</strong>,
+                {{ diff_page.shown_b }} of {{ diff_page.total_b }} rows for <strong>{{ dump_b.name }}</strong>
+                (page {{ diff_page.page }} of {{ diff_page.last_page }}, {{ diff_page.page_size }} rows per page).
+            </span>
+            <span style="display: inline-flex; gap: 8px; white-space: nowrap;">
+                {% if diff_page.prev_page %}<a href="?page={{ diff_page.prev_page }}" style="color: #4f46e5; font-weight: 600;">&larr; Previous</a>{% endif %}
+                {% if diff_page.next_page %}<a href="?page={{ diff_page.next_page }}" style="color: #4f46e5; font-weight: 600;">Next &rarr;</a>{% endif %}
+            </span>
+        </div>
+        {% endif %}
         <div id="delta-panel-visual">
             <div class="header-options">
                 <input id="showunchanged" type="checkbox" checked>

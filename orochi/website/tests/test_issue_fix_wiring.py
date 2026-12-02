@@ -97,7 +97,7 @@ def test_csv_export_neutralizes_formulas_from_memory_data(client, admin, dump):
     client.force_login(admin)
     resp = client.get("/export_result", {"indexes[]": dump.index, "plugin": plugin.name, "format": "csv"})
     assert resp.status_code == 200
-    rows = list(csv.reader(io.StringIO(resp.content.decode())))
+    rows = list(csv.reader(io.StringIO(b"".join(resp.streaming_content).decode())))
     header, row = rows[0], rows[1]
     cell = dict(zip(header, row, strict=True))
     assert cell["Command"].startswith("'=")

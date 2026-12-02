@@ -26,6 +26,15 @@ from orochi.website.models import (
 from orochi.website.temporal import compute_temporal_diff
 from orochi.website.views.common import is_not_readonly, user_can_see_dump
 
+# Rows per side rendered by the plugin diff: jsondiffpatch runs in the browser and stalls on huge arrays.
+DIFF_VIEW_PAGE_SIZE = 1000
+
+
+def _json_for_script(data) -> str:
+    """JSON safe to embed in an inline ``<script>`` (memory strings may contain ``</script>``)."""
+    text = json.dumps(data, cls=DjangoJSONEncoder)
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
 
 @login_required
 def diff_view(request, index_a, index_b, plugin):
@@ -35,11 +44,21 @@ def diff_view(request, index_a, index_b, plugin):
     if not user_can_see_dump(request.user, dump1) or not user_can_see_dump(request.user, dump2):
         raise Http404("404")
 
+    try:
+        page = max(1, int(request.GET.get("page", "1")))
+    except ValueError:
+        page = 1
+    offset = (page - 1) * DIFF_VIEW_PAGE_SIZE
+
+    def _rows_qs(target_dump: Dump):
+        return Value.objects.filter(
+            result__plugin__name=plugin, result__dump=target_dump, result__result=RESULT_STATUS_SUCCESS
+        )
+
     def _collect_rows(target_dump: Dump) -> list[dict]:
-        """Successful rows of a plugin on one dump, annotated with plugin and dump metadata."""
+        """One page of successful rows of a plugin on one dump, annotated with plugin and dump metadata."""
         qs = (
-            Value.objects.select_related("result__plugin", "result__dump")
-            .filter(result__plugin__name=plugin, result__dump=target_dump, result__result=RESULT_STATUS_SUCCESS)
+            _rows_qs(target_dump)
             .annotate(
                 orochi_plugin=F("result__plugin__name"),
                 orochi_name=F("result__dump__name"),
@@ -55,9 +74,10 @@ def diff_view(request, index_a, index_b, plugin):
                 "orochi_createdAt",
                 "value",
             )
+            .order_by("pk")
         )
         rows = []
-        for item in qs.iterator(chunk_size=2000):
+        for item in qs[offset : offset + DIFF_VIEW_PAGE_SIZE]:
             tmp = {k: item[k] for k in item.keys() - {"value"}}
             if isinstance(item["value"], dict):
                 tmp.update(item["value"])
@@ -66,17 +86,35 @@ def diff_view(request, index_a, index_b, plugin):
 
     info_a = _collect_rows(dump1)
     info_b = _collect_rows(dump2)
+    total_a = _rows_qs(dump1).count()
+    total_b = _rows_qs(dump2).count()
+    total = max(total_a, total_b)
+    last_page = max(1, -(-total // DIFF_VIEW_PAGE_SIZE))
     return render(
         request,
         "website/diff_view.html",
         {
-            "info_a": json.dumps(info_a, cls=DjangoJSONEncoder),
-            "info_b": json.dumps(info_b, cls=DjangoJSONEncoder),
+            "info_a": _json_for_script(info_a),
+            "info_b": _json_for_script(info_b),
             "index_a": index_a,
             "index_b": index_b,
             "dump_a": dump1,
             "dump_b": dump2,
             "plugin": plugin,
+            "diff_page": {
+                "page": page,
+                "page_size": DIFF_VIEW_PAGE_SIZE,
+                "first_row": offset + 1 if max(len(info_a), len(info_b)) else 0,
+                "last_row": offset + max(len(info_a), len(info_b)),
+                "total_a": total_a,
+                "total_b": total_b,
+                "shown_a": len(info_a),
+                "shown_b": len(info_b),
+                "capped": total > DIFF_VIEW_PAGE_SIZE,
+                "prev_page": page - 1 if page > 1 else None,
+                "next_page": page + 1 if page < last_page else None,
+                "last_page": last_page,
+            },
         },
     )
 
