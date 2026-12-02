@@ -267,11 +267,17 @@
                         {% endif %}
                     </td>
                     <td class="p-3 font-mono text-xs text-zinc-900 dark:text-white font-medium max-w-xs break-all">
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
                             <span>{{ ioc.value }}</span>
                             <button type="button" class="btn-copy text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors p-1" title="Copy to clipboard" onclick="navigator.clipboard.writeText('{{ ioc.value }}'); toast({title: 'Copied', content: 'Indicator copied to clipboard', type: 'success'})">
                                 <i class="fa-regular fa-copy text-[11px]"></i>
                             </button>
+                            {% if ioc.corr_dumps > 1 or ioc.corr_cases > 0 %}
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-sans font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60" title="Cross-dump / cross-case sightings visible to you">
+                                <i class="fa-solid fa-diagram-project text-[9px]"></i>
+                                {{ ioc.corr_dumps }} dump{{ ioc.corr_dumps|pluralize }}{% if ioc.corr_cases %} · {{ ioc.corr_cases }} case{{ ioc.corr_cases|pluralize }}{% endif %}
+                            </span>
+                            {% endif %}
                         </div>
                     </td>
                     <td class="p-3 text-[11px] font-mono text-zinc-500 dark:text-zinc-400 whitespace-nowrap">

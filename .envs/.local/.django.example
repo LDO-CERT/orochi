@@ -53,6 +53,10 @@ LOCAL_UPLOAD_PATH=/uploads
 VOLATILITY_REMOTE_ISF_URL=https://github.com/Abyss-W4tcher/volatility3-symbols/raw/master/banners/banners.json
 # Days a deleted dump stays restorable in the recycle bin (0 = delete immediately)
 DUMP_RETENTION_DAYS=7
+# Enable or disable the dedicated CTF Django app (UI routes, navbar link, and /api/cases/*/ctf/* endpoints)
+ENABLE_CTF_APP=True
+# Optional Content-Security-Policy-Report-Only header value (empty = disabled)
+# CSP_REPORT_ONLY_POLICY=default-src 'self'; script-src 'self' 'unsafe-inline'; object-src 'none'
 
 # Remote dump storage (experimental, needs django-storages[s3] in the images)
 USE_S3_STORAGE=False

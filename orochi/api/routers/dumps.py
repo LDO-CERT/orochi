@@ -139,7 +139,7 @@ def handle_uploaded_file(index, plugin, f):
 
 
 @router.get("/", auth=dual_auth, response=list[DumpSchema])
-def list_dumps(request, filters: Query[OperatingSytemFilters]):
+def list_dumps(request, filters: Query[OperatingSytemFilters], limit: int | None = None, offset: int = 0):
     """
     Summary:
     Retrieve a list of dumps based on optional operating system filters.
@@ -159,6 +159,11 @@ def list_dumps(request, filters: Query[OperatingSytemFilters]):
     if filters and filters.operating_system:
         # get_objects_for_user returns a QuerySet which we can filter directly
         dumps = dumps.filter(operating_system=filters.operating_system)
+
+    if limit is not None:
+        safe_offset = max(0, int(offset or 0))
+        safe_limit = max(1, min(int(limit), 500))
+        dumps = dumps[safe_offset : safe_offset + safe_limit]
 
     has_auto_plugins = UserPlugin.objects.filter(
         user=request.user,

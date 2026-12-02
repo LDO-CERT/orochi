@@ -4,10 +4,11 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
-from orochi.website import ctf
+from orochi.ctf import services as ctf
+from orochi.ctf.forms import CTFQuestionForm
+from orochi.ctf.models import CTFHint, CTFQuestion, CTFSubmission
 from orochi.website.defaults import SERVICE_CAPE
-from orochi.website.forms import CTFQuestionForm
-from orochi.website.models import Case, CTFHint, CTFQuestion, CTFSubmission, Evidence, Service
+from orochi.website.models import Case, Evidence, Service
 
 pytestmark = pytest.mark.django_db
 
@@ -27,21 +28,18 @@ def question(ctf_case):
 
 
 def _panel(client, case):
-    return client.get(reverse("website:case_ctf", args=[case.pk])).content.decode()
+    return client.get(reverse("ctf:case_ctf", args=[case.pk])).content.decode()
 
 
 def test_case_page_loads_ctf_panel_only_for_ctf_cases(client, user, ctf_case):
     client.force_login(user)
     detail = reverse("website:case_detail", args=[ctf_case.pk])
-    assert (
-        reverse("website:case_ctf", args=[ctf_case.pk]) in client.get(detail, HTTP_HX_REQUEST="true").content.decode()
-    )
+    assert reverse("ctf:case_ctf", args=[ctf_case.pk]) in client.get(detail, HTTP_HX_REQUEST="true").content.decode()
 
     ctf_case.is_ctf = False
     ctf_case.save()
     assert (
-        reverse("website:case_ctf", args=[ctf_case.pk])
-        not in client.get(detail, HTTP_HX_REQUEST="true").content.decode()
+        reverse("ctf:case_ctf", args=[ctf_case.pk]) not in client.get(detail, HTTP_HX_REQUEST="true").content.decode()
     )
 
 
@@ -49,7 +47,7 @@ def test_student_view(client, analyst_user, ctf_case, question):
     client.force_login(analyst_user)
     page = _panel(client, ctf_case)
     assert "Which IP is the C2?" in page
-    assert reverse("website:case_ctf_submit", args=[ctf_case.pk, question.pk]) in page
+    assert reverse("ctf:case_ctf_submit", args=[ctf_case.pk, question.pk]) in page
     assert "Unlock hint 1 (-30 pts)" in page
     assert "netscan" not in page  # hint text hidden until unlocked
     assert "Add question" not in page
@@ -62,18 +60,18 @@ def test_instructor_view(client, user, ctf_case, question):
     assert "Instructor view" in page
     assert "netscan" in page
     assert "Add question" in page
-    assert reverse("website:case_ctf_question_delete", args=[ctf_case.pk, question.pk]) in page
-    assert reverse("website:case_ctf_submit", args=[ctf_case.pk, question.pk]) not in page
+    assert reverse("ctf:case_ctf_question_delete", args=[ctf_case.pk, question.pk]) in page
+    assert reverse("ctf:case_ctf_submit", args=[ctf_case.pk, question.pk]) not in page
 
 
 def test_student_solves_after_hint(client, analyst_user, ctf_case, question):
     client.force_login(analyst_user)
     hint = question.hints.get()
 
-    page = client.post(reverse("website:case_ctf_unlock", args=[ctf_case.pk, hint.pk])).content.decode()
+    page = client.post(reverse("ctf:case_ctf_unlock", args=[ctf_case.pk, hint.pk])).content.decode()
     assert "netscan" in page
 
-    submit = reverse("website:case_ctf_submit", args=[ctf_case.pk, question.pk])
+    submit = reverse("ctf:case_ctf_submit", args=[ctf_case.pk, question.pk])
     page = client.post(submit, {"answer": "10.0.0.9"}).content.decode()
     assert "Wrong answer for Q1." in page
 
@@ -89,7 +87,7 @@ def test_student_solves_after_hint(client, analyst_user, ctf_case, question):
 
 def test_empty_answer_and_throttling(client, analyst_user, ctf_case, question):
     client.force_login(analyst_user)
-    submit = reverse("website:case_ctf_submit", args=[ctf_case.pk, question.pk])
+    submit = reverse("ctf:case_ctf_submit", args=[ctf_case.pk, question.pk])
     assert "Type an answer first." in client.post(submit, {"answer": "  "}).content.decode()
     for _ in range(ctf.MAX_WRONG_ATTEMPTS_PER_MINUTE):
         client.post(submit, {"answer": "nope"})
@@ -98,7 +96,7 @@ def test_empty_answer_and_throttling(client, analyst_user, ctf_case, question):
 
 def test_instructor_creates_and_deletes_question(client, user, ctf_case):
     client.force_login(user)
-    url = reverse("website:case_ctf_question_create", args=[ctf_case.pk])
+    url = reverse("ctf:case_ctf_question_create", args=[ctf_case.pk])
     page = client.post(
         url,
         {
@@ -114,7 +112,7 @@ def test_instructor_creates_and_deletes_question(client, user, ctf_case):
     assert question.check_answer("4242")
     assert sorted((h.hint_text, h.cost) for h in question.hints.all()) == [("parent is winword", 25), ("pslist", 10)]
 
-    page = client.post(reverse("website:case_ctf_question_delete", args=[ctf_case.pk, question.pk])).content.decode()
+    page = client.post(reverse("ctf:case_ctf_question_delete", args=[ctf_case.pk, question.pk])).content.decode()
     assert "Question Q2 deleted." in page
     assert not CTFQuestion.objects.filter(case=ctf_case).exists()
 
@@ -122,7 +120,7 @@ def test_instructor_creates_and_deletes_question(client, user, ctf_case):
 def test_invalid_question_keeps_form_open_with_errors(client, user, ctf_case):
     client.force_login(user)
     page = client.post(
-        reverse("website:case_ctf_question_create", args=[ctf_case.pk]),
+        reverse("ctf:case_ctf_question_create", args=[ctf_case.pk]),
         {"question_text": "Q", "answer": "  ", "points": 10, "order": 1},
     ).content.decode()
     assert "The question was not saved" in page
@@ -142,20 +140,20 @@ def test_question_form_hint_parsing(hints, valid):
 
 def test_collaborator_cannot_manage(client, analyst_user, ctf_case, question):
     client.force_login(analyst_user)
-    create = reverse("website:case_ctf_question_create", args=[ctf_case.pk])
+    create = reverse("ctf:case_ctf_question_create", args=[ctf_case.pk])
     assert client.post(create, {"question_text": "Q", "answer": "a", "points": 1, "order": 1}).status_code == 403
-    delete = reverse("website:case_ctf_question_delete", args=[ctf_case.pk, question.pk])
+    delete = reverse("ctf:case_ctf_question_delete", args=[ctf_case.pk, question.pk])
     assert client.post(delete).status_code == 403
     assert CTFQuestion.objects.filter(pk=question.pk).exists()
 
 
 def test_outsider_gets_404(client, readonly_user, ctf_case, question):
     client.force_login(readonly_user)
-    assert client.get(reverse("website:case_ctf", args=[ctf_case.pk])).status_code == 404
-    submit = reverse("website:case_ctf_submit", args=[ctf_case.pk, question.pk])
+    assert client.get(reverse("ctf:case_ctf", args=[ctf_case.pk])).status_code == 404
+    submit = reverse("ctf:case_ctf_submit", args=[ctf_case.pk, question.pk])
     assert client.post(submit, {"answer": "10.0.0.5"}).status_code == 404
     hint = CTFHint.objects.get(question=question)
-    assert client.post(reverse("website:case_ctf_unlock", args=[ctf_case.pk, hint.pk])).status_code == 404
+    assert client.post(reverse("ctf:case_ctf_unlock", args=[ctf_case.pk, hint.pk])).status_code == 404
 
 
 # ------------------------------------------------------------------ Sandbox

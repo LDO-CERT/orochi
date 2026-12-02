@@ -11,6 +11,7 @@ from orochi.api.api import api
 urlpatterns = [
     path(settings.ADMIN_URL, admin.site.urls),
     path("", include("orochi.website.urls", namespace="website")),
+    *([path("", include("orochi.ctf.urls", namespace="ctf"))] if getattr(settings, "ENABLE_CTF_APP", True) else []),
     path("users/", include("orochi.users.urls", namespace="users")),
     path("ya/", include("orochi.ya.urls", namespace="ya")),
     path("accounts/", include("allauth.urls")),

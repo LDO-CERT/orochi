@@ -9,7 +9,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import F, Q
@@ -21,7 +20,7 @@ from django.template.response import TemplateResponse
 from django.utils.html import escape
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user, get_perms
+from guardian.shortcuts import get_objects_for_user, get_users_with_perms
 from pymisp import MISPEvent, MISPObject
 from pymisp.tools import FileObject
 
@@ -79,6 +78,7 @@ from orochi.website.views.common import (
     is_not_readonly,
     resolve_dump_file,
     role_required,
+    user_can_see_dump,
 )
 from orochi.website.views.hubs import (
     diff_view,
@@ -190,7 +190,7 @@ def generate(request):
     # GET DICT OF COLOR AND CHECK PERMISSIONS
     dumps = Dump.objects.filter(index__in=indexes)
     for dump in dumps:
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     # GET ALL RESULTS
@@ -429,7 +429,7 @@ def _visible_run(request, run_id):
     from orochi.website.models import ResultRun
 
     run = get_object_or_404(ResultRun.objects.select_related("result__dump", "result__plugin"), pk=run_id)
-    if run.result.dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, run.result.dump):
         raise Http404("Run not found")
     return run
 
@@ -461,6 +461,56 @@ def result_run_snapshot_delete(request, run_id):
     delete_snapshot(run, request.user)
     return _render_result_history(
         request, run.result.plugin, [run.result.dump.index], message=f"Archived rows of run {run.number} deleted."
+    )
+
+
+def _load_run_rows(run, max_rows: int = 2000) -> tuple[list[dict], bool]:
+    """Read up to ``max_rows`` rows from a ResultRun gzipped JSONL snapshot (or live Value rows if current)."""
+    import gzip
+
+    rows: list[dict] = []
+    truncated = False
+    if run.has_snapshot and Path(run.snapshot_path).is_file():
+        with gzip.open(run.snapshot_path, "rt", encoding="utf-8") as fh:
+            for idx, line in enumerate(fh):
+                if idx >= max_rows:
+                    truncated = True
+                    break
+                line = line.strip()
+                if line:
+                    rows.append(json.loads(line))
+        return rows, truncated
+
+    qs = Value.objects.filter(result=run.result).order_by("pk").values_list("value", flat=True)[: max_rows + 1]
+    raw = list(qs)
+    if len(raw) > max_rows:
+        truncated = True
+        raw = raw[:max_rows]
+    return raw, truncated
+
+
+@login_required
+@require_http_methods(["GET"])
+def result_run_diff(request, run_a_id: int, run_b_id: int):
+    """Visual JSON diff between two ResultRun executions (A3), reusing jsondiffpatch."""
+    run_a = _visible_run(request, run_a_id)
+    run_b = _visible_run(request, run_b_id)
+    rows_a, trunc_a = _load_run_rows(run_a)
+    rows_b, trunc_b = _load_run_rows(run_b)
+    return render(
+        request,
+        "website/result_run_diff.html",
+        {
+            "run_a": run_a,
+            "run_b": run_b,
+            "rows_a": rows_a,
+            "rows_b": rows_b,
+            "rows_a_json": json.dumps(rows_a),
+            "rows_b_json": json.dumps(rows_b),
+            "count_a": len(rows_a),
+            "count_b": len(rows_b),
+            "truncated": trunc_a or trunc_b,
+        },
     )
 
 
@@ -561,7 +611,7 @@ def analysis(request):
         dumps = Dump.objects.filter(index__in=indexes)
         colors = {}
         for dump in dumps:
-            if dump not in get_objects_for_user(request.user, "website.can_see"):
+            if not user_can_see_dump(request.user, dump):
                 return JsonResponse({"status_code": 403, "error": "Unauthorized"})
             colors[dump.index] = dump.color
 
@@ -766,7 +816,7 @@ def tree(request):
     # GET DICT OF COLOR AND CHECK PERMISSIONS
     dumps = Dump.objects.filter(index__in=indexes)
     for dump in dumps:
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     # GET ALL RESULTS
@@ -851,7 +901,7 @@ def vt(request):
 def hex_view(request, index):
     """Render hex view for dump"""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         raise Http404("404")
 
     initial_offset = (request.GET.get("offset") or request.GET.get("goto") or "").strip()
@@ -890,15 +940,32 @@ def get_hex(request, index):
     except ValueError as e:
         return JsonResponse({"status_code": 404, "error": str(e)})
 
+    if length <= 0:
+        length = 50 * 16
+
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
-    local_dump_path = ensure_local_dump_path(dump)
     try:
-        data, size = get_hex_rec(local_dump_path, length, start)
-    except ValueError:
-        data, size = get_hex_rec(local_dump_path, length, 0)
+        local_dump_path = ensure_local_dump_path(dump)
+        try:
+            data, size = get_hex_rec(local_dump_path, length, start)
+        except ValueError:
+            data, size = get_hex_rec(local_dump_path, length, 0)
+    except OSError:
+        logger.warning("get_hex: dump file unavailable for %s", dump.index, exc_info=True)
+        return JsonResponse(
+            {
+                "data": [],
+                "recordsTotal": 0,
+                "recordsFiltered": 0,
+                "draw": draw,
+                "error": "Dump file unavailable.",
+            },
+            status=404,
+        )
+
     return JsonResponse(
         {
             "data": data,
@@ -915,7 +982,7 @@ def get_hex(request, index):
 def search_hex(request, index):
     """Search for string in memory, return occurence following actual position"""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     findstr = request.GET.get("findstr", None)
@@ -930,16 +997,25 @@ def search_hex(request, index):
 
     pattern = re.compile(re.escape(findstr.encode("utf-8")), re.IGNORECASE)
 
-    local_dump_path = ensure_local_dump_path(dump)
-    with open(local_dump_path, "r+b") as f:
-        map_file = mmap.mmap(f.fileno(), length=0, prot=mmap.PROT_READ)
-        if m := pattern.search(map_file[last:]):
-            new_offset, _ = m.span()
-            return JsonResponse({"found": 1, "pos": new_offset + last}, status=200)
-        if m := pattern.search(map_file[:]):
-            new_offset, _ = m.span()
-            return JsonResponse({"found": 1, "pos": new_offset}, status=200)
-        return JsonResponse({"found": -1, "pos": 0}, status=200)
+    try:
+        local_dump_path = ensure_local_dump_path(dump)
+        if os.path.getsize(local_dump_path) == 0:
+            return JsonResponse({"found": -1, "pos": 0}, status=200)
+        with open(local_dump_path, "r+b") as f:
+            map_file = mmap.mmap(f.fileno(), length=0, prot=mmap.PROT_READ)
+            if m := pattern.search(map_file[last:]):
+                new_offset, _ = m.span()
+                return JsonResponse({"found": 1, "pos": new_offset + last}, status=200)
+            if m := pattern.search(map_file[:]):
+                new_offset, _ = m.span()
+                return JsonResponse({"found": 1, "pos": new_offset}, status=200)
+            return JsonResponse({"found": -1, "pos": 0}, status=200)
+    except OSError:
+        logger.warning("search_hex: dump file unavailable for %s", dump.index, exc_info=True)
+        return JsonResponse(
+            {"found": -1, "pos": 0, "error": "Dump file unavailable."},
+            status=404,
+        )
 
 
 @login_required
@@ -1039,6 +1115,7 @@ def restart(request):
 
 
 @login_required
+@role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
 def export(request):
     """Export extracted dump file to misp"""
@@ -1099,7 +1176,7 @@ def export(request):
                         status=400,
                     )
 
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
 
         try:
@@ -1190,8 +1267,8 @@ def export(request):
 def info(request):
     """Get index info"""
     dump = get_object_or_404(Dump, index=request.GET.get("index"))
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        Http404("404")
+    if not user_can_see_dump(request.user, dump):
+        raise Http404("404")
     return TemplateResponse(request, "website/partial_index_info.html", {"dump": dump})
 
 
@@ -1248,11 +1325,19 @@ def index(request):
 @login_required
 def download(request):
     """Download dump data"""
+    from orochi.website.audit import record_semantic_audit
+
     real_path, _dump = resolve_dump_file(request.GET.get("path"), request.user)
     if not real_path:
         raise Http404("404")
 
     filename = real_path.name.replace('"', "")
+    record_semantic_audit(
+        request.user,
+        "dump_download",
+        filename,
+        {"dump_index": str(_dump.index) if _dump else ""},
+    )
     if request.headers.get("X-Accel-Support") == "yes" or getattr(settings, "USE_X_ACCEL_REDIRECT", False):
         rel_path = real_path.relative_to(os.path.realpath(settings.MEDIA_ROOT)).as_posix()
         response = HttpResponse()
@@ -1273,18 +1358,23 @@ def edit(request):
     """Edit index information"""
     dump = get_object_or_404(Dump, index=request.GET.get("index"))
 
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return JsonResponse({"status_code": 403, "error": "Unauthorized"})
 
     context = {
         "form": EditDumpForm(
             instance=dump,
             initial={
-                "authorized_users": [
-                    user.pk
-                    for user in get_user_model().objects.all()
-                    if "can_see" in get_perms(user, dump) and user != request.user
-                ]
+                "authorized_users": list(
+                    get_users_with_perms(
+                        dump,
+                        only_with_perms_in=["can_see"],
+                        attach_perms=False,
+                        with_superusers=True,
+                    )
+                    .exclude(pk=request.user.pk)
+                    .values_list("pk", flat=True)
+                )
             },
             user=request.user,
         ),

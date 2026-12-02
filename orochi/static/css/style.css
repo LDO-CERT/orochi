@@ -145,7 +145,8 @@ html.dark .dataTables_wrapper .dataTables_length label {
   color: #a1a1aa !important;
 }
 
-.dataTables_wrapper .dataTables_length select {
+.dataTables_wrapper .dataTables_length select,
+div.dt-container .dt-length select {
   height: 2.125rem !important;
   padding: 0 2rem 0 0.75rem !important;
   font-size: 0.75rem !important;
@@ -166,20 +167,23 @@ html.dark .dataTables_wrapper .dataTables_length label {
   transition: all 0.15s ease-in-out !important;
 }
 
-.dataTables_wrapper .dataTables_length select:focus {
+.dataTables_wrapper .dataTables_length select:focus,
+div.dt-container .dt-length select:focus {
   outline: none !important;
   border-color: #3b82f6 !important;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15) !important;
 }
 
-html.dark .dataTables_wrapper .dataTables_length select {
+html.dark .dataTables_wrapper .dataTables_length select,
+html.dark div.dt-container .dt-length select {
   background-color: #27272a !important;
   border-color: #3f3f46 !important;
   color: #f4f4f5 !important;
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23a1a1aa' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
 }
 
-html.dark .dataTables_wrapper .dataTables_length select:focus {
+html.dark .dataTables_wrapper .dataTables_length select:focus,
+html.dark div.dt-container .dt-length select:focus {
   border-color: #60a5fa !important;
   box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2) !important;
 }
@@ -961,4 +965,18 @@ html.dark form select:not([multiple]):not(.headFilter) {
 .dump_container:has(:checked) .color_box .check_icon {
   opacity: 1 !important;
   transform: scale(1) !important;
+}
+
+/* Desktop sidebar push-layout: offset main content instead of overlapping when #sidemenu is open */
+@media (min-width: 1024px) {
+  main {
+    transition: padding-left 0.2s ease;
+  }
+  body:has(#sidemenu:not(.-translate-x-full)) main {
+    padding-left: 21rem;
+  }
+  body:has(#sidemenu:not(.-translate-x-full)) [drawer-backdrop] {
+    display: none !important;
+    pointer-events: none !important;
+  }
 }

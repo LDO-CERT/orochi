@@ -812,7 +812,7 @@ def test_toast_swal_styles_and_container_transparency(client, admin):
     content = resp.content.decode()
 
     # Verify cache buster version
-    assert "style.css?v=20261119_2" in content
+    assert "style.css?v=20261130_1" in content
     # Toasts never draw a backdrop: passing ``backdrop`` with ``toast: true`` only makes SweetAlert2 warn
     toast_helper = content[content.index("function toast(options)") :][:1500]
     assert "toast: true" in toast_helper

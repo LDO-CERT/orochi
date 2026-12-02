@@ -45,6 +45,82 @@ def html_to_plain_text(text: str) -> str:
     return html.unescape(out).strip()
 
 
+def sign_webhook_payload(secret: str, body: bytes) -> str:
+    """Compute HMAC-SHA256 signature header value ``sha256=<hex>`` for outbound webhooks (C3)."""
+    import hashlib
+    import hmac
+
+    digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    return f"sha256={digest}"
+
+
+def deliver_webhook_payload(
+    url: str,
+    payload: dict,
+    *,
+    secret: str = "",
+    event_type: str = "dump",
+    verify_ssl: bool = True,
+    max_attempts: int = 3,
+    backoff_base: float = 1.0,
+) -> dict:
+    """Deliver a versioned, HMAC-signed webhook with exponential backoff retry and TaskLog audit (C3)."""
+    import json
+    import time
+    import uuid
+
+    from django.utils import timezone
+
+    from orochi.website.models import TaskLog
+
+    enriched_payload = {
+        "schema_version": "1.0",
+        "timestamp": timezone.now().isoformat(),
+        **payload,
+    }
+    body = json.dumps(enriched_payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "X-Orochi-Event": event_type,
+        "X-Orochi-Schema": "1.0",
+    }
+    if secret:
+        headers["Authorization"] = f"Bearer {secret}"
+        headers["X-Orochi-Signature"] = sign_webhook_payload(secret, body)
+
+    task_log = TaskLog.objects.create(
+        task_id=f"webhook:{event_type}:{uuid.uuid4().hex[:12]}",
+        name=f"webhook:{event_type}",
+        status="Running",
+    )
+
+    last_error = ""
+    attempts_made = 0
+    for attempt in range(1, max(1, max_attempts) + 1):
+        attempts_made = attempt
+        try:
+            resp = requests.post(url, data=body, headers=headers, timeout=5, verify=verify_ssl)
+            if 200 <= resp.status_code < 300:
+                task_log.status = "Success"
+                task_log.result = f"HTTP {resp.status_code} (attempt {attempt})"
+                task_log.save(update_fields=["status", "result", "updated_at"])
+                return {"ok": True, "status_code": resp.status_code, "attempts": attempt}
+            last_error = f"HTTP {resp.status_code}"
+            if 400 <= resp.status_code < 500:
+                break  # do not retry client errors
+        except Exception as exc:
+            last_error = str(exc)
+
+        if attempt < max_attempts and backoff_base > 0:
+            time.sleep(backoff_base * (2 ** (attempt - 1)))
+
+    task_log.status = "Error"
+    task_log.error = f"{last_error} (url={url})"[:1000]
+    task_log.save(update_fields=["status", "error", "updated_at"])
+    logger.error("Webhook delivery to %s failed after %d attempt(s): %s", url, attempts_made, last_error)
+    return {"ok": False, "error": last_error, "attempts": attempts_made}
+
+
 def send_external_notifications(user, title, message, event_type="dump"):
     """
     Dispatch notifications to external services based on user preferences.
@@ -72,24 +148,35 @@ def send_external_notifications(user, title, message, event_type="dump"):
     plain_message = html_to_plain_text(message)
     slack_message = html_to_slack_mrkdwn(message)
 
-    # Webhook
+    # Webhook (C3: async signed delivery with retry & TaskLog)
     if user.notify_via_webhook:
+        from orochi.website.tasks import _using_dummy_task_backend, deliver_webhook_task
+
         webhooks = Service.objects.filter(name=SERVICE_WEBHOOK)
         for webhook in webhooks:
             try:
-                headers = {"Content-Type": "application/json"}
-                token = webhook.decrypted_key
-                if token:
-                    headers["Authorization"] = f"Bearer {token}"
-
                 payload = {
                     "event": event_type,
                     "title": title,
                     "message": plain_message,
                     "user": user.username,
                 }
-
-                requests.post(webhook.url, json=payload, headers=headers, timeout=5)
+                if _using_dummy_task_backend():
+                    deliver_webhook_payload(
+                        webhook.url,
+                        payload,
+                        secret=webhook.decrypted_key or "",
+                        event_type=event_type,
+                        verify_ssl=webhook.verify_ssl,
+                        backoff_base=0,
+                    )
+                else:
+                    deliver_webhook_task.enqueue(
+                        webhook.url,
+                        payload,
+                        webhook.pk,
+                        event_type,
+                    )
             except Exception as e:
                 logger.error(f"Failed to send webhook notification: {e}")
 
@@ -108,7 +195,7 @@ def send_external_notifications(user, title, message, event_type="dump"):
         emails = Service.objects.filter(name=SERVICE_EMAIL)
         for email_svc in emails:
             try:
-                if recipient := email_svc.url or user.email:
+                if recipient := user.email or email_svc.url:
                     msg = EmailMultiAlternatives(
                         subject=f"[Orochi] {title}",
                         body=plain_message,

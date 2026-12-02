@@ -741,6 +741,150 @@ def purge_recycle_bin_task(days: int | None = None):
     return purge_expired(days)
 
 
+def hub_task_lock_key(kind: str, dump_pk: int | str) -> str:
+    """Cache lock key preventing concurrent duplicate hub scans on the same dump."""
+    return f"orochi:hub_task:{kind}:{dump_pk}"
+
+
+def is_hub_task_running(kind: str, dump_pk: int | str) -> bool:
+    """Return True if an async hub scan of ``kind`` is currently locked for ``dump_pk``."""
+    from django.core.cache import cache
+
+    return bool(cache.get(hub_task_lock_key(kind, dump_pk)))
+
+
+def _using_dummy_task_backend() -> bool:
+    from django.conf import settings
+
+    backend = (getattr(settings, "TASKS", {}) or {}).get("default", {}).get("BACKEND", "")
+    return "DummyBackend" in str(backend)
+
+
+def enqueue_hub_task(kind: str, task_obj, dump: Dump, user_pk: int | str | None = None) -> tuple[bool, bool]:
+    """Enqueue a hub task with a per-dump Redis lock.
+
+    Returns ``(enqueued_async, already_running)``. When ``DummyBackend`` is active (tests), runs synchronously
+    so callers/tests observe immediate results without a worker.
+    """
+    from django.core.cache import cache
+
+    lock_key = hub_task_lock_key(kind, dump.pk)
+    if not cache.add(lock_key, "1", timeout=600):
+        return False, True
+
+    if _using_dummy_task_backend():
+        try:
+            task_obj.func(dump.pk, user_pk)
+        finally:
+            cache.delete(lock_key)
+        return False, False
+
+    try:
+        task_obj.enqueue(dump.pk, user_pk)
+    except Exception:
+        cache.delete(lock_key)
+        raise
+    return True, False
+
+
+@task(queue_name="default")
+def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Run behavioral triage evaluation for a dump asynchronously and notify the user (D3)."""
+    from django.core.cache import cache
+
+    lock_key = hub_task_lock_key("triage", dump_pk)
+    try:
+        dump = Dump.objects.get(pk=dump_pk)
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        findings = evaluate_dump_triage(dump)
+        dump.refresh_from_db()
+        if user:
+            _send_task_notification(
+                user,
+                "Triage complete",
+                f"Dump {bold(dump.name)} scored {dump.risk_score}/100 ({len(findings)} findings).",
+                event_type="task",
+                kind="dump",
+            )
+        return {"dump_pk": dump.pk, "risk_score": dump.risk_score, "findings": len(findings)}
+    finally:
+        cache.delete(lock_key)
+
+
+@task(queue_name="default")
+def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Run secrets & credential scanning for a dump asynchronously and notify the user (D3)."""
+    from django.core.cache import cache
+
+    from orochi.website.secrets_scanner import scan_dump_for_secrets
+
+    lock_key = hub_task_lock_key("secrets", dump_pk)
+    try:
+        dump = Dump.objects.get(pk=dump_pk)
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        secrets = scan_dump_for_secrets(dump)
+        if user:
+            _send_task_notification(
+                user,
+                "Secrets scan complete",
+                f"Dump {bold(dump.name)}: {len(secrets)} secrets extracted.",
+                event_type="task",
+                kind="dump",
+            )
+        return {"dump_pk": dump.pk, "secrets": len(secrets)}
+    finally:
+        cache.delete(lock_key)
+
+
+@task(queue_name="default")
+def deliver_webhook_task(url: str, payload: dict, service_pk: int | None = None, event_type: str = "dump"):
+    """Async HMAC-signed webhook delivery with retry & TaskLog audit (C3)."""
+    from orochi.website.models import Service
+    from orochi.website.notifications import deliver_webhook_payload
+
+    svc = Service.objects.filter(pk=service_pk).first() if service_pk else None
+    secret = svc.decrypted_key if svc else ""
+    verify_ssl = svc.verify_ssl if svc else True
+    return deliver_webhook_payload(
+        url,
+        payload,
+        secret=secret or "",
+        event_type=event_type,
+        verify_ssl=verify_ssl,
+    )
+
+
+@task(queue_name="default")
+def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
+    """Enrich all unenriched IOCs of a dump asynchronously and notify the user (D3)."""
+    from django.core.cache import cache
+
+    from orochi.website.ioc import enrich_ioc
+
+    lock_key = hub_task_lock_key("iocs", dump_pk)
+    try:
+        dump = Dump.objects.get(pk=dump_pk)
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        enriched = 0
+        for ioc in dump.iocs.filter(enrichment_data__isnull=True):
+            try:
+                enrich_ioc(ioc)
+                enriched += 1
+            except Exception as exc:
+                logger.warning("IOC enrichment failed for %s: %s", ioc.value, exc)
+        if user:
+            _send_task_notification(
+                user,
+                "IOC enrichment complete",
+                f"Dump {bold(dump.name)}: enriched {enriched} indicators.",
+                event_type="task",
+                kind="dump",
+            )
+        return {"dump_pk": dump.pk, "enriched": enriched}
+    finally:
+        cache.delete(lock_key)
+
+
 # Aliases for backward compatibility with previously queued tasks
 _build_cache_in_background = build_cache_in_background
 _sync_volatility_symbols = sync_volatility_symbols

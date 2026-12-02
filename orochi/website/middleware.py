@@ -62,3 +62,82 @@ class UpdatesMiddleware:
         else:
             response.context_data["logo"] = "/static/images/logo.png"
         return response
+
+
+class APIRateLimitMiddleware:
+    """Fixed-window Redis rate limiter for ``/api/`` requests returning ``X-RateLimit-*`` headers (D4)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if not request.path.startswith("/api/"):
+            return self.get_response(request)
+
+        import time
+
+        from django.conf import settings
+        from django.core.cache import cache
+        from django.http import JsonResponse
+
+        limit = int(getattr(settings, "API_RATE_LIMIT_PER_MINUTE", 0) or 0)
+        if limit <= 0:
+            return self.get_response(request)
+
+        window = int(time.time() // 60)
+        reset_at = (window + 1) * 60
+        auth_header = request.META.get("HTTP_AUTHORIZATION", "")
+        if auth_header.startswith("Bearer "):
+            import hashlib
+
+            ident = f"tok:{hashlib.sha256(auth_header[7:].strip().encode()).hexdigest()[:16]}"
+        elif getattr(request, "user", None) and request.user.is_authenticated:
+            ident = f"usr:{request.user.pk}"
+        else:
+            ident = f"ip:{request.META.get('REMOTE_ADDR', 'unknown')}"
+
+        cache_key = f"orochi:ratelimit:{ident}:{window}"
+        count = cache.get(cache_key)
+        if count is None:
+            cache.set(cache_key, 1, timeout=65)
+            count = 1
+        else:
+            try:
+                count = cache.incr(cache_key)
+            except Exception:
+                count = int(count) + 1
+                cache.set(cache_key, count, timeout=65)
+
+        remaining = max(0, limit - count)
+        if count > limit:
+            resp = JsonResponse(
+                {"errors": "Rate limit exceeded. Please retry after the window resets."},
+                status=429,
+            )
+            resp["X-RateLimit-Limit"] = str(limit)
+            resp["X-RateLimit-Remaining"] = "0"
+            resp["X-RateLimit-Reset"] = str(reset_at)
+            resp["Retry-After"] = str(max(1, reset_at - int(time.time())))
+            return resp
+
+        response = self.get_response(request)
+        response["X-RateLimit-Limit"] = str(limit)
+        response["X-RateLimit-Remaining"] = str(remaining)
+        response["X-RateLimit-Reset"] = str(reset_at)
+        return response
+
+
+class ContentSecurityPolicyReportOnlyMiddleware:
+    """Optionally attach ``Content-Security-Policy-Report-Only`` when ``CSP_REPORT_ONLY_POLICY`` is configured (D6)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        from django.conf import settings
+
+        policy = (getattr(settings, "CSP_REPORT_ONLY_POLICY", "") or "").strip()
+        if policy and "Content-Security-Policy-Report-Only" not in response:
+            response["Content-Security-Policy-Report-Only"] = policy
+        return response

@@ -59,9 +59,11 @@ class ChangePasswordIn(Schema):
 
 
 class APITokenCreateIn(Schema):
-    """Name of the API token to create."""
+    """Parameters for creating a personal API token."""
 
     name: str
+    scopes: list[str] = []
+    expires_at: datetime | None = None
 
 
 class APITokenOut(Schema):
@@ -70,6 +72,8 @@ class APITokenOut(Schema):
     id: int
     name: str
     token_prefix: str
+    scopes: list[str] = []
+    expires_at: datetime | None = None
     created_at: datetime
     last_used_at: datetime | None = None
     is_active: bool
@@ -472,6 +476,7 @@ class CaseUpdateSchema(Schema):
     status: str | None = None
     collaborators: list[int] | None = None
     is_ctf: bool | None = None
+    share_dumps: bool = False
 
 
 ###################################################

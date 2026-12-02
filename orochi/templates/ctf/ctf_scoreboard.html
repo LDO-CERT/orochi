@@ -18,7 +18,7 @@
       </h1>
     </div>
     <div class="flex items-center gap-2">
-      <a href="{% url 'website:ctf_challenges' %}"
+      <a href="{% url 'ctf:ctf_challenges' %}"
          class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition">
         <i class="fa-solid fa-flag text-zinc-400"></i> All challenges
       </a>
@@ -29,7 +29,7 @@
   </div>
 
   <div id="ctf-scoreboard-body">
-    {% include "website/partial_ctf_scoreboard.html" %}
+    {% include "ctf/partial_ctf_scoreboard.html" %}
   </div>
 </div>
 {% endblock content %}
@@ -56,7 +56,7 @@
         try {
           var payload = JSON.parse(evt.data);
           if (payload.type === "ctf_leaderboard_update" && window.htmx) {
-            window.htmx.ajax("GET", "{% url 'website:case_ctf_scoreboard' case.pk %}",
+            window.htmx.ajax("GET", "{% url 'ctf:case_ctf_scoreboard' case.pk %}",
               { target: "#ctf-scoreboard-body", swap: "innerHTML" });
           }
         } catch (e) {}

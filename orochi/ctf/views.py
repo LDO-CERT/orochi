@@ -15,17 +15,19 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods
 from guardian.shortcuts import get_objects_for_user
 
-from orochi.website import ctf
-from orochi.website.forms import (
+from orochi.ctf import services as ctf
+from orochi.ctf.forms import (
     CTFObjectiveForm,
     CTFQuestionForm,
 )
-from orochi.website.models import (
-    Case,
+from orochi.ctf.models import (
     CTFHint,
     CTFObjective,
     CTFObjectiveHint,
     CTFQuestion,
+)
+from orochi.website.models import (
+    Case,
     Dump,
     Evidence,
 )
@@ -81,7 +83,7 @@ def _ctf_panel(request, case, message=None, level="info", form=None, objective_f
         "objective_form": objective_form
         or CTFObjectiveForm(initial={"order": max((o["order"] for o in objectives), default=0) + 1}),
     }
-    return render(request, "website/partial_case_ctf.html", context)
+    return render(request, "ctf/partial_case_ctf.html", context)
 
 
 def _get_ctf_case(request, pk):
@@ -458,7 +460,7 @@ def ctf_discovery_modal(request):
         if case is None or not case.is_ctf:
             return render(
                 request,
-                "website/partial_ctf_discovery_modal.html",
+                "ctf/partial_ctf_discovery_modal.html",
                 {
                     "ctf_cases": ctf_cases,
                     "plugin": request.POST.get("plugin", ""),
@@ -491,7 +493,7 @@ def ctf_discovery_modal(request):
         msg, level = _format_discovery_feedback(res)
         return render(
             request,
-            "website/partial_ctf_discovery_modal.html",
+            "ctf/partial_ctf_discovery_modal.html",
             {
                 "ctf_cases": ctf_cases,
                 "selected_case": case,
@@ -517,7 +519,7 @@ def ctf_discovery_modal(request):
 
     return render(
         request,
-        "website/partial_ctf_discovery_modal.html",
+        "ctf/partial_ctf_discovery_modal.html",
         {
             "ctf_cases": ctf_cases,
             "selected_case_id": request.GET.get("case", ""),
@@ -548,8 +550,8 @@ def case_ctf_scoreboard(request, pk):
         "workspace_case": ctf.workspace_case_for_user(case, request.user) or case,
     }
     if getattr(request, "htmx", False) and request.headers.get("HX-Target") == "ctf-scoreboard-body":
-        return TemplateResponse(request, "website/partial_ctf_scoreboard.html", context)
-    return TemplateResponse(request, "website/ctf_scoreboard.html", context)
+        return TemplateResponse(request, "ctf/partial_ctf_scoreboard.html", context)
+    return TemplateResponse(request, "ctf/ctf_scoreboard.html", context)
 
 
 @login_required
@@ -577,7 +579,7 @@ def ctf_challenges(request):
                 "participants_count": challenge.ctf_participant_cases.count(),
             }
         )
-    return TemplateResponse(request, "website/ctf_challenges.html", {"challenges": rows})
+    return TemplateResponse(request, "ctf/ctf_challenges.html", {"challenges": rows})
 
 
 @login_required

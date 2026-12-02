@@ -1,9 +1,11 @@
+from django.conf import settings
 from ninja import NinjaAPI
 
 from orochi.api.routers.admin import router as admin_router
 from orochi.api.routers.auth import router as auth_router
 from orochi.api.routers.bookmarks import router as bookmarks_router
 from orochi.api.routers.cases import router as cases_router
+from orochi.api.routers.ctf import router as ctf_router
 from orochi.api.routers.customrules import router as customrules_router
 from orochi.api.routers.dumps import router as dumps_router
 from orochi.api.routers.folders import router as folders_router
@@ -25,6 +27,8 @@ api.add_router("/users/", users_router, tags=["Users"])
 api.add_router("/folders/", folders_router, tags=["Folders"])
 api.add_router("/hosts/", hosts_router, tags=["Hosts"])
 api.add_router("/cases/", cases_router, tags=["Cases"])
+if getattr(settings, "ENABLE_CTF_APP", True):
+    api.add_router("/cases/", ctf_router, tags=["CTF"])
 api.add_router("/dumps/", dumps_router, tags=["Dumps"])
 api.add_router("/playbooks/", playbooks_router, tags=["Playbooks"])
 api.add_router("/plugins/", plugins_router, tags=["Plugins"])

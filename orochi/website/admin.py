@@ -30,12 +30,6 @@ from orochi.website.forms import (
 from orochi.website.models import (
     Bookmark,
     Case,
-    CTFDiscoverySubmission,
-    CTFHint,
-    CTFObjective,
-    CTFObjectiveHint,
-    CTFQuestion,
-    CTFSubmission,
     CustomRule,
     Dump,
     DumpIOC,
@@ -44,12 +38,14 @@ from orochi.website.models import (
     Folder,
     Host,
     HuntingRule,
+    Indicator,
     Playbook,
     Plugin,
     ReportTemplate,
     Result,
     Service,
     TaskLog,
+    TriageSuppressionRule,
     UserPlugin,
     Value,
 )
@@ -361,119 +357,6 @@ class UserPluginAdmin(admin.ModelAdmin):
     search_fields = ["plugin__name", "user__username"]
 
 
-class CTFQuestionAdminForm(forms.ModelForm):
-    """Admin form for CTF questions taking the answer in clear and storing only its hash."""
-
-    answer = forms.CharField(
-        required=False,
-        help_text="Expected answer, compared case-insensitively. Only its SHA-256 is stored: "
-        "leave empty to keep the current one.",
-    )
-
-    class Meta:
-        model = CTFQuestion
-        fields = ("case", "question_text", "points", "order", "answer")
-
-    def clean(self):
-        """Require an answer for new questions (existing ones keep their hash when left blank)."""
-        cleaned = super().clean()
-        if not cleaned.get("answer") and not (self.instance and self.instance.answer_hash):
-            self.add_error("answer", "An answer is required for a new question.")
-        return cleaned
-
-    def save(self, commit=True):
-        """Hash the new answer, when given, before saving."""
-        question = super().save(commit=False)
-        if answer := self.cleaned_data.get("answer"):
-            question.set_answer(answer)
-        if commit:
-            question.save()
-        return question
-
-
-class CTFHintInline(admin.TabularInline):
-    """Inline editor for question hints."""
-
-    model = CTFHint
-    fields = ("hint_text", "cost")
-    extra = 0
-
-
-@admin.register(CTFQuestion)
-class CTFQuestionAdmin(admin.ModelAdmin):
-    """Admin for CTF questions with their hints."""
-
-    form = CTFQuestionAdminForm
-    inlines = [CTFHintInline]
-    list_display = ("case", "order", "question_text", "points")
-    list_filter = (("case", RelatedDropdownFilter),)
-    search_fields = ("question_text", "case__name")
-
-
-@admin.register(CTFSubmission)
-class CTFSubmissionAdmin(admin.ModelAdmin):
-    """Read-only audit of Jeopardy answers."""
-
-    list_display = ("question", "user", "is_correct", "awarded_points", "submitted_at")
-    list_filter = ("is_correct", ("question__case", RelatedDropdownFilter))
-    readonly_fields = ("question", "user", "submitted_answer", "is_correct", "awarded_points", "submitted_at")
-
-
-class CTFObjectiveHintInline(admin.TabularInline):
-    """Inline editor for objective hints."""
-
-    model = CTFObjectiveHint
-    fields = ("hint_text", "cost")
-    extra = 0
-
-
-@admin.register(CTFObjective)
-class CTFObjectiveAdmin(admin.ModelAdmin):
-    """Admin for discovery objectives with their hints."""
-
-    inlines = [CTFObjectiveHintInline]
-    list_display = ("case", "order", "title", "entity_type", "points", "required_mitre")
-    list_filter = ("entity_type", ("case", RelatedDropdownFilter))
-    search_fields = ("title", "description", "required_mitre", "case__name")
-
-
-@admin.register(CTFDiscoverySubmission)
-class CTFDiscoverySubmissionAdmin(admin.ModelAdmin):
-    """Read-only audit of discovery submissions and verdicts."""
-
-    list_display = (
-        "case",
-        "user",
-        "objective",
-        "plugin",
-        "is_tp",
-        "is_fp",
-        "is_duplicate",
-        "is_first_blood",
-        "mitre_matched",
-        "awarded_points",
-        "submitted_at",
-    )
-    list_filter = ("is_tp", "is_fp", "is_first_blood", "mitre_matched", ("case", RelatedDropdownFilter))
-    readonly_fields = (
-        "case",
-        "user",
-        "objective",
-        "evidence",
-        "plugin",
-        "result_row",
-        "canonical_entity",
-        "submitted_mitre",
-        "is_tp",
-        "is_fp",
-        "is_duplicate",
-        "is_first_blood",
-        "mitre_matched",
-        "awarded_points",
-        "submitted_at",
-    )
-
-
 @admin.register(Service)
 class ServiceAdmin(admin.ModelAdmin):
     """Admin for external services (URL, encrypted key, proxy, TLS verification)."""
@@ -496,6 +379,34 @@ class DumpIOCAdmin(admin.ModelAdmin):
     )
     list_filter = ("ioc_type", "is_malicious", "source_plugin")
     search_fields = ("value", "dump__name", "source_plugin")
+
+
+@admin.register(Indicator)
+class IndicatorAdmin(admin.ModelAdmin):
+    """Admin for global IOC indicator archive and cached threat-intel enrichment (B2)."""
+
+    list_display = ("ioc_type", "value", "threat_score", "is_malicious", "enriched_at", "updated_at")
+    list_filter = ("ioc_type", "is_malicious")
+    search_fields = ("value",)
+
+
+@admin.register(TriageSuppressionRule)
+class TriageSuppressionRuleAdmin(admin.ModelAdmin):
+    """Admin for behavioral triage false-positive suppression rules (B1)."""
+
+    list_display = (
+        "name",
+        "rule_id",
+        "entity_pattern",
+        "scope",
+        "host",
+        "case",
+        "is_active",
+        "expires_at",
+        "created_by",
+    )
+    list_filter = ("scope", "is_active")
+    search_fields = ("name", "rule_id", "entity_pattern", "reason")
 
 
 @admin.register(Plugin)

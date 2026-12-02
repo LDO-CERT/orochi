@@ -176,9 +176,9 @@
   </div>
   {% endif %}
 
-  {% if case.is_ctf %}
+  {% if case.is_ctf and settings.ENABLE_CTF_APP %}
   <!-- CTF exercise (#1542) -->
-  <div hx-get="{% url 'website:case_ctf' case.pk %}" hx-trigger="load" hx-swap="outerHTML"
+  <div hx-get="{% url 'ctf:case_ctf' case.pk %}" hx-trigger="load" hx-swap="outerHTML"
        class="mb-6 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 text-sm text-zinc-500 dark:text-zinc-400">
     <i class="fa-solid fa-spinner fa-spin mr-1"></i> Loading CTF challenge...
   </div>

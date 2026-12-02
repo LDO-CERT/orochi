@@ -39,7 +39,7 @@
       </div>
       <div class="shrink-0 flex items-center gap-2">
         {% if row.is_owner or row.private_case %}
-        <a href="{% url 'website:case_ctf_scoreboard' row.case.pk %}"
+        <a href="{% url 'ctf:case_ctf_scoreboard' row.case.pk %}"
            class="text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-700/60 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded-lg px-3 py-1.5 transition-colors">
           <i class="fa-solid fa-ranking-star mr-1"></i> Scoreboard
         </a>
@@ -55,7 +55,7 @@
           <i class="fa-solid fa-play mr-1"></i> Continue
         </a>
         {% else %}
-        <form method="post" action="{% url 'website:ctf_challenge_start' row.case.pk %}">
+        <form method="post" action="{% url 'ctf:ctf_challenge_start' row.case.pk %}">
           {% csrf_token %}
           <button type="submit"
                   class="text-xs font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-lg px-3 py-1.5 transition-colors cursor-pointer">

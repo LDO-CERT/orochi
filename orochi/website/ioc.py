@@ -286,7 +286,127 @@ def extract_dump_iocs(dump: Dump) -> list[DumpIOC]:
                     )
                     created_or_updated.append(ioc)
 
-    return list(DumpIOC.objects.filter(dump=dump))
+    all_iocs = list(DumpIOC.objects.filter(dump=dump))
+    for ioc in all_iocs:
+        sync_dump_ioc_indicator(ioc)
+    return all_iocs
+
+
+def _ioc_enrichment_ttl_hours() -> int:
+    from orochi.website.settings_registry import get_runtime_setting
+
+    raw = get_runtime_setting("IOC_ENRICHMENT_TTL_HOURS", 24)
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 24
+
+
+def _indicator_cache_is_fresh(indicator) -> bool:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    ttl_hours = _ioc_enrichment_ttl_hours()
+    if ttl_hours <= 0 or not indicator.enriched_at or not indicator.enrichment:
+        return False
+    return (timezone.now() - indicator.enriched_at) < timedelta(hours=ttl_hours)
+
+
+def sync_dump_ioc_indicator(ioc: DumpIOC):
+    """Ensure ``ioc`` is linked to its canonical global Indicator and inherit fresh cached enrichment (B2)."""
+    from orochi.website.models import Indicator
+
+    indicator = ioc.indicator
+    if indicator is None:
+        indicator, _ = Indicator.objects.get_or_create(
+            ioc_type=ioc.ioc_type,
+            value=ioc.value,
+            defaults={
+                "enrichment": ioc.enrichment or {},
+                "is_malicious": bool(ioc.is_malicious),
+                "threat_score": int(ioc.threat_score or 0),
+            },
+        )
+        ioc.indicator = indicator
+        update_fields = ["indicator"]
+    else:
+        update_fields = []
+
+    if _indicator_cache_is_fresh(indicator) and not ioc.enrichment:
+        ioc.enrichment = dict(indicator.enrichment)
+        ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+        ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+        update_fields.extend(["enrichment", "is_malicious", "threat_score"])
+
+    if update_fields:
+        ioc.save(update_fields=update_fields)
+    return indicator
+
+
+def compute_ioc_cross_correlations(user, iocs: list[DumpIOC]) -> dict[int, dict[str, int]]:
+    """Compute visible dump & accessible case counts for each DumpIOC without leaking unauthorized dumps (B2)."""
+    from collections import defaultdict
+
+    from django.db.models import Q
+    from guardian.shortcuts import get_objects_for_user
+
+    from orochi.website.models import Case, Evidence
+
+    if not iocs:
+        return {}
+
+    visible_dump_ids = set(get_objects_for_user(user, "website.can_see", klass=Dump).values_list("pk", flat=True))
+    if not visible_dump_ids:
+        return {ioc.pk: {"dump_count": 0, "case_count": 0} for ioc in iocs}
+
+    keys = {(ioc.ioc_type, ioc.value) for ioc in iocs}
+    values_only = {val for _, val in keys}
+
+    # 1. Batch query: which visible dumps contain each (ioc_type, value)?
+    key_to_dumps: dict[tuple[str, str], set[int]] = defaultdict(set)
+    for row_type, row_val, row_dump_id in DumpIOC.objects.filter(
+        dump_id__in=visible_dump_ids,
+        value__in=values_only,
+    ).values_list("ioc_type", "value", "dump_id"):
+        if (row_type, row_val) in keys:
+            key_to_dumps[(row_type, row_val)].add(row_dump_id)
+
+    # 2. Batch query: which user-accessible cases reference those dumps (via Evidence or Folder)?
+    all_matched_dump_ids = set().union(*key_to_dumps.values()) if key_to_dumps else set()
+    dump_to_cases: dict[int, set[int]] = defaultdict(set)
+    if all_matched_dump_ids:
+        cases_qs = (
+            Case.objects.all()
+            if getattr(user, "is_superuser", False)
+            else Case.objects.filter(Q(user=user) | Q(collaborators=user)).distinct()
+        )
+        accessible_case_ids = set(cases_qs.values_list("pk", flat=True))
+        if accessible_case_ids:
+            for dump_id, case_id in Evidence.objects.filter(
+                case_id__in=accessible_case_ids,
+                dump_id__in=all_matched_dump_ids,
+            ).values_list("dump_id", "case_id"):
+                dump_to_cases[dump_id].add(case_id)
+            folder_cases: dict[int, set[int]] = defaultdict(set)
+            for case_id, folder_id in Case.objects.filter(
+                pk__in=accessible_case_ids, folder_id__isnull=False
+            ).values_list("pk", "folder_id"):
+                folder_cases[folder_id].add(case_id)
+            if folder_cases:
+                for dump_id, folder_id in Dump.objects.filter(
+                    pk__in=all_matched_dump_ids, folder_id__in=folder_cases.keys()
+                ).values_list("pk", "folder_id"):
+                    dump_to_cases[dump_id].update(folder_cases[folder_id])
+
+    correlations: dict[int, dict[str, int]] = {}
+    for ioc in iocs:
+        d_ids = key_to_dumps.get((ioc.ioc_type, ioc.value), set())
+        c_ids = set()
+        for d_id in d_ids:
+            c_ids.update(dump_to_cases.get(d_id, set()))
+        correlations[ioc.pk] = {"dump_count": len(d_ids), "case_count": len(c_ids)}
+    return correlations
 
 
 def _get_with_rate_limit_retry(
@@ -314,8 +434,18 @@ def _record_failure(ioc: DumpIOC, results: dict, key: str, resp=None, exc: Excep
     results[key] = ioc.enrichment[key]
 
 
-def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
-    """Enrich an IOC using configured Threat Intelligence services."""
+def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Enrich an IOC using configured Threat Intelligence services (with global Indicator TTL cache, B2)."""
+    from django.utils import timezone
+
+    indicator = sync_dump_ioc_indicator(ioc)
+    if not force_refresh and service_type is None and _indicator_cache_is_fresh(indicator):
+        ioc.enrichment = dict(indicator.enrichment)
+        ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+        ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+        ioc.save(update_fields=["enrichment", "is_malicious", "threat_score"])
+        return dict(indicator.enrichment)
+
     results: dict[str, Any] = {}
     services = Service.objects.all()
     if service_type:
@@ -490,6 +620,16 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None) -> dict[str, Any]:
                 _record_failure(ioc, results, "virustotal", exc=e)
 
     ioc.save()
+    if results and any(isinstance(v, dict) and "error" not in v for v in results.values()):
+        merged = dict(indicator.enrichment or {})
+        for k, v in results.items():
+            if isinstance(v, dict) and "error" not in v:
+                merged[k] = v
+        indicator.enrichment = merged
+        indicator.is_malicious = bool(indicator.is_malicious or ioc.is_malicious)
+        indicator.threat_score = max(int(indicator.threat_score or 0), int(ioc.threat_score or 0))
+        indicator.enriched_at = timezone.now()
+        indicator.save(update_fields=["enrichment", "is_malicious", "threat_score", "enriched_at", "updated_at"])
     return results
 
 

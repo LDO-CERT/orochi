@@ -1,13 +1,12 @@
-1 - start old elastic service
-	docker compose --profile migration up -d es01
+1 - Start the legacy Elasticsearch service (with the old ES data volume mounted):
+    docker compose --profile migration up -d es01
 
-2 - add ELASTICSEARCH_URL environment varible
-	export ELASTICSEARCH_URL=http://es01:9200
+2 - Install compatible Elasticsearch Python clients inside the running Django container:
+    docker compose exec django_wsgi uv pip install "elasticsearch<9" "elasticsearch-dsl<9"
 
-3 - install elasticsearch python dependencies
-	pip install elasticsearch elasticsearch_dsl
+3 - Run the one-off migration into PostgreSQL:
+    docker compose exec -e ELASTICSEARCH_URL=http://es01:9200 django_wsgi \
+        python manage.py shell -c "import orochi.utils.elk_migrate"
 
-4 - open python terminal
-	python manage.py shell
-
-5 - copy and execute code from utils > elk_migrate.py
+4 - Stop the legacy Elasticsearch container once migration is verified:
+    docker compose --profile migration stop es01

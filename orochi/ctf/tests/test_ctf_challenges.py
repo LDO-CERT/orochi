@@ -8,9 +8,10 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from guardian.shortcuts import get_objects_for_user
 
-from orochi.website import ctf
+from orochi.ctf import services as ctf
+from orochi.ctf.models import CTFObjectiveHint
 from orochi.website.consumers import CTFLeaderboardConsumer
-from orochi.website.models import Case, CTFObjectiveHint, Dump, Evidence
+from orochi.website.models import Case, Dump, Evidence
 
 pytestmark = pytest.mark.django_db
 
@@ -205,14 +206,14 @@ def test_participant_panel_uses_private_evidence_and_scores_on_challenge(
     # The challenge case itself stays private
     assert client.get(reverse("website:case_detail", args=[challenge.pk])).status_code == 404
 
-    body = client.get(reverse("website:case_ctf", args=[private.pk])).content.decode()
+    body = client.get(reverse("ctf:case_ctf", args=[private.pk])).content.decode()
     assert "Injected process" in body
     assert "MY-OWN-EVIDENCE" in body
     assert "GOLDEN-ANSWER" not in body
     assert "Look at malfind" not in body
 
     resp = client.post(
-        reverse("website:case_ctf_discovery_submit", args=[challenge.pk]),
+        reverse("ctf:case_ctf_discovery_submit", args=[challenge.pk]),
         {"evidence_id": own.pk, "submitted_mitre": "T1055"},
     )
     assert resp.status_code == 200
@@ -221,12 +222,12 @@ def test_participant_panel_uses_private_evidence_and_scores_on_challenge(
 
     # Golden evidence of the challenge cannot be submitted by id
     golden = challenge.evidences.get(name="GOLDEN-ANSWER")
-    resp = client.post(reverse("website:case_ctf_discovery_submit", args=[challenge.pk]), {"evidence_id": golden.pk})
+    resp = client.post(reverse("ctf:case_ctf_discovery_submit", args=[challenge.pk]), {"evidence_id": golden.pk})
     assert resp.status_code == 404
 
     hint = challenge.ctf_objectives.get(title="C2 channel")
     hint = CTFObjectiveHint.objects.create(objective=hint, hint_text="netscan", cost=5)
-    resp = client.post(reverse("website:case_ctf_objective_unlock", args=[private.pk, hint.pk]))
+    resp = client.post(reverse("ctf:case_ctf_objective_unlock", args=[private.pk, hint.pk]))
     assert resp.status_code == 200
     assert hint.unlocked_by.filter(pk=analyst_user.pk).exists()
 
@@ -234,51 +235,51 @@ def test_participant_panel_uses_private_evidence_and_scores_on_challenge(
     user_b = get_user_model().objects.create_user("buddy", "buddy@example.com", "password")
     private.collaborators.add(user_b)
     client.force_login(user_b)
-    body = client.get(reverse("website:case_ctf", args=[private.pk])).content.decode()
+    body = client.get(reverse("ctf:case_ctf", args=[private.pk])).content.decode()
     assert "MY-OWN-EVIDENCE" in body and "GOLDEN-ANSWER" not in body
 
     # An outsider without a private case sees nothing
     client.force_login(readonly_user)
-    assert client.get(reverse("website:case_ctf", args=[challenge.pk])).status_code == 404
-    assert client.get(reverse("website:case_ctf_scoreboard", args=[challenge.pk])).status_code == 404
+    assert client.get(reverse("ctf:case_ctf", args=[challenge.pk])).status_code == 404
+    assert client.get(reverse("ctf:case_ctf_scoreboard", args=[challenge.pk])).status_code == 404
 
 
 def test_challenge_list_start_and_scoreboard_views(client, challenge, analyst_user, user):
     client.force_login(analyst_user)
-    assert challenge.name not in client.get(reverse("website:ctf_challenges")).content.decode()
-    assert client.post(reverse("website:ctf_challenge_start", args=[challenge.pk])).status_code == 404
+    assert challenge.name not in client.get(reverse("ctf:ctf_challenges")).content.decode()
+    assert client.post(reverse("ctf:ctf_challenge_start", args=[challenge.pk])).status_code == 404
 
     ctf.update_settings(challenge, ctf_published=True)
-    page = client.get(reverse("website:ctf_challenges")).content.decode()
+    page = client.get(reverse("ctf:ctf_challenges")).content.decode()
     assert challenge.name in page and "Start challenge" in page
 
-    resp = client.post(reverse("website:ctf_challenge_start", args=[challenge.pk]))
+    resp = client.post(reverse("ctf:ctf_challenge_start", args=[challenge.pk]))
     private = Case.objects.get(user=analyst_user, ctf_template=challenge)
     assert resp.status_code == 302
     assert resp.url == reverse("website:case_detail", args=[private.pk])
-    assert "Continue" in client.get(reverse("website:ctf_challenges")).content.decode()
+    assert "Continue" in client.get(reverse("ctf:ctf_challenges")).content.decode()
 
     ctf.submit_discovery(challenge, analyst_user, plugin="windows.pslist.PsList", result_row=PROCESS_ROW)
-    board = client.get(reverse("website:case_ctf_scoreboard", args=[challenge.pk]))
+    board = client.get(reverse("ctf:case_ctf_scoreboard", args=[challenge.pk]))
     assert board.status_code == 200
     text = board.content.decode()
     assert analyst_user.username in text and "Injected process" in text
     assert 'data-testid="ctf-solve-timeline"' in text
 
     ctf.update_settings(challenge, ctf_mode=Case.CTF_MODE_COMPETITION)
-    blind = client.get(reverse("website:case_ctf_scoreboard", args=[challenge.pk])).content.decode()
+    blind = client.get(reverse("ctf:case_ctf_scoreboard", args=[challenge.pk])).content.decode()
     assert "Competition mode is active" in blind
     assert 'data-testid="ctf-solve-timeline"' not in blind
 
     client.force_login(user)
-    inst = client.get(reverse("website:case_ctf_scoreboard", args=[challenge.pk])).content.decode()
+    inst = client.get(reverse("ctf:case_ctf_scoreboard", args=[challenge.pk])).content.decode()
     assert 'data-testid="ctf-solve-timeline"' in inst
 
 
 def test_settings_view_publishes_and_selects_dumps(client, challenge, user, dump):
     client.force_login(user)
     resp = client.post(
-        reverse("website:case_ctf_settings", args=[challenge.pk]),
+        reverse("ctf:case_ctf_settings", args=[challenge.pk]),
         {
             "ctf_mode": "practice",
             "ctf_fp_penalty": 15,

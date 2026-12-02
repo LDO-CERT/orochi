@@ -84,3 +84,6 @@ CHANNEL_LAYERS = {
         "BACKEND": "channels.layers.InMemoryChannelLayer",
     }
 }
+
+# Disable API rate limit by default in unit tests (tests opt in via settings override)
+API_RATE_LIMIT_PER_MINUTE = 0

@@ -7,7 +7,6 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from guardian.shortcuts import get_objects_for_user
 from ninja import Query, Status
 
 from orochi.api.models import (
@@ -47,6 +46,7 @@ from orochi.website.roles import (
 )
 from orochi.website.secrets_scanner import scan_dump_for_secrets
 from orochi.website.views import is_not_readonly
+from orochi.website.views.common import user_can_see_dump
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +68,7 @@ def dump_temporal_diff(request, index_a: str, index_b: str, reverse: bool = Fals
     if not dump_a or not dump_b:
         return Status(404, {"message": "Dump not found"})
 
-    user_dumps = get_objects_for_user(request.user, "website.can_see")
-    if dump_a not in user_dumps or dump_b not in user_dumps:
+    if not user_can_see_dump(request.user, dump_a) or not user_can_see_dump(request.user, dump_b):
         return Status(403, {"message": "Unauthorized"})
 
     from orochi.website.temporal import compute_temporal_diff
@@ -165,7 +164,7 @@ def get_value_annotations(request, value_id: int):
         return Status(404, {"errors": "Value not found."})
 
     dump = val.result.dump
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view annotations for this dump."})
 
     annotations = list(val.annotations.select_related("user").order_by("created_at"))
@@ -225,7 +224,7 @@ def create_value_annotation(request, value_id: int, payload: ValueAnnotationIn):
         return Status(404, {"errors": "Value not found."})
 
     dump = val.result.dump
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view annotations for this dump."})
 
     if not payload.comment or not payload.comment.strip():
@@ -356,7 +355,7 @@ def get_dump_secrets(request, index: str):
     Get all detected secrets for a specific memory dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     secrets = dump.secrets.all()
@@ -374,7 +373,7 @@ def scan_dump_secrets(request, index: str):
     Trigger a fresh YARA-X secrets scan over the dump's memory and parsed values.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
     if not is_not_readonly(request.user):
         return Status(403, {"errors": "Read-only users cannot run secrets scanner."})
@@ -395,7 +394,7 @@ def get_dump_triage(request, index: str):
     Get the forensic behavioral triage report and findings for a memory dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     report = _build_triage_report(dump)
@@ -413,7 +412,7 @@ def evaluate_dump_triage_api(request, index: str):
     Re-evaluate behavioral forensic detection rules over structured plugin outputs.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
     if not is_not_readonly(request.user):
         return Status(403, {"errors": "Read-only users cannot run triage evaluation."})
@@ -422,6 +421,75 @@ def evaluate_dump_triage_api(request, index: str):
     dump.refresh_from_db()
     report = _build_triage_report(dump)
     return Status(200, report)
+
+
+@router.patch(
+    "/{str:index}/triage/{int:finding_id}/disposition",
+    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    auth=dual_auth,
+    url_name="triage_finding_disposition_api",
+)
+def triage_finding_disposition_api(
+    request,
+    index: str,
+    finding_id: int,
+    status: str,
+    disposition_note: str = "",
+    create_suppression: bool = False,
+    suppression_scope: str = "global",
+):
+    """Update a TriageFinding disposition and optionally create a suppression rule (B1)."""
+    from django.utils import timezone
+
+    from orochi.website.detection.engine import recalculate_dump_risk_score
+    from orochi.website.models import TriageFinding, TriageSuppressionRule
+
+    dump = get_object_or_404(Dump, index=index)
+    if not user_can_see_dump(request.user, dump):
+        return Status(403, {"errors": "Unauthorized to view this dump."})
+    if not is_not_readonly(request.user):
+        return Status(403, {"errors": "Read-only users cannot update triage findings."})
+
+    finding = get_object_or_404(TriageFinding, pk=finding_id, dump=dump)
+    if status not in {c[0] for c in TriageFinding.STATUS_CHOICES}:
+        return Status(400, {"errors": f"Invalid status '{status}'."})
+
+    finding.status = status
+    finding.disposition_note = (disposition_note or "").strip()
+    finding.disposition_by = request.user
+    finding.disposition_at = timezone.now()
+
+    rule_id_created = None
+    if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
+        scope = (
+            suppression_scope if suppression_scope in {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES} else "global"
+        )
+        rule = TriageSuppressionRule.objects.create(
+            name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
+            rule_id=finding.rule_id,
+            entity_pattern=(finding.entity or "")[:255],
+            scope=scope,
+            host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
+            reason=finding.disposition_note or f"Marked false positive on dump {dump.name}",
+            created_by=request.user,
+            is_active=True,
+        )
+        finding.suppressed_by_rule = rule
+        rule_id_created = rule.pk
+    elif status == TriageFinding.STATUS_OPEN:
+        finding.suppressed_by_rule = None
+
+    finding.save(update_fields=["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"])
+    new_score = recalculate_dump_risk_score(dump)
+    return Status(
+        200,
+        {
+            "finding_id": finding.pk,
+            "status": finding.status,
+            "risk_score": new_score,
+            "suppression_rule_id": rule_id_created,
+        },
+    )
 
 
 @router.get(
@@ -435,7 +503,7 @@ def get_dump_timeline(request, index: str, limit: int = 5000):
     Get structured forensic timeline feed, activity histogram, and category metrics for a memory dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     res = Result.objects.filter(dump=dump, plugin__name="timeliner.Timeliner", result=RESULT_STATUS_SUCCESS).first()
@@ -490,7 +558,7 @@ def get_dump_narrative(request, index: str):
     Retrieve the latest AI first-pass forensic triage narrative for a memory dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     if narrative := dump.narratives.first():
@@ -524,7 +592,7 @@ def api_generate_dump_narrative(request, index: str, model_name: str | None = Qu
     Generate a new natural-language first-pass triage narrative with local Ollama inference and forensic guardrail verification.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     if get_user_role(request.user) == ROLE_READONLY:
@@ -565,7 +633,7 @@ def get_dump_process_tree_api(request, index: str):
     extracted secrets, and threat scores.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized access to dump."})
 
     from orochi.website.process_tree import build_process_tree
@@ -607,7 +675,7 @@ def get_dump_iocs_api(
     Get all extracted IOCs (IPs, hashes, domains, URLs, YARA matches) for a memory dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     iocs = dump.iocs.all()
@@ -653,7 +721,7 @@ def get_dump_network_api(request, index: str):
     Get the network topology graph, socket connections, and geographical IP locations for a dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
 
     from orochi.website.network import extract_network_report
@@ -673,7 +741,7 @@ def scan_dump_iocs_api(request, index: str):
     Trigger automated extraction of indicators across network, dumped files, YARA hits, and command lines.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
     if not is_not_readonly(request.user):
         return Status(403, {"errors": "Read-only users cannot run IOC extraction."})
@@ -717,7 +785,7 @@ def enrich_dump_ioc_api(request, index: str, ioc_id: int):
     Enrich a single IOC using configured threat intel services (AbuseIPDB, OTX, GreyNoise, VirusTotal).
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
     if not is_not_readonly(request.user):
         return Status(403, {"errors": "Read-only users cannot run threat enrichment."})
@@ -740,7 +808,7 @@ def enrich_all_dump_iocs_api(request, index: str):
     Batch enrich all extracted IOCs for a dump.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to view this dump."})
     if not is_not_readonly(request.user):
         return Status(403, {"errors": "Read-only users cannot run threat enrichment."})
@@ -762,7 +830,7 @@ def api_export_misp(request, index: str, payload: ExportMISPIn):
     Export dump artifacts or extracted IOCs to MISP.
     """
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized to access this dump."})
     if not is_not_readonly(request.user):
         return Status(403, {"errors": "Read-only users cannot export to MISP."})
@@ -854,10 +922,8 @@ def dump_sandbox_submit(request, index: str, filepath: str, machine: str | None 
     if not dump:
         return Status(404, {"errors": "Dump not found"})
 
-    if not request.user.is_superuser:
-        dumps_ok = get_objects_for_user(request.user, "website.can_see")
-        if dump not in dumps_ok:
-            return Status(403, {"errors": "Permission denied"})
+    if not request.user.is_superuser and not user_can_see_dump(request.user, dump):
+        return Status(403, {"errors": "Permission denied"})
 
     from orochi.website.integrations import submit_file_to_sandbox
 

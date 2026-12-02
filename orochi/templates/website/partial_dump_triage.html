@@ -11,6 +11,12 @@
 </script>
 
 <div class="p-6 sm:p-7 {% if not is_standalone %}max-h-[88vh]{% endif %} flex flex-col bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 transition-colors">
+    {% if task_enqueued or task_running %}
+    <div class="mb-4 px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 text-xs text-blue-700 dark:text-blue-300 flex items-center gap-2 shrink-0" role="status">
+        <i class="fa-solid fa-spinner fa-spin"></i>
+        <span>Behavioral triage evaluation is running in the background. You will be notified when results are ready.</span>
+    </div>
+    {% endif %}
     <!-- ========================================== -->
     <!-- 1. HEADER & UNIFIED ACTION TOOLBAR         -->
     <!-- ========================================== -->
@@ -319,6 +325,38 @@
 
                         <!-- Add to Case Button -->
                         {% if not readonly %}
+                        <div class="inline-flex items-center gap-1">
+                            {% if f.status != 'false_positive' %}
+                            <button type="button"
+                                    hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
+                                    hx-vals='{"status": "false_positive"}'
+                                    {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
+                                    title="Mark as False Positive (recalculates risk score)"
+                                    class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 rounded-lg transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ban text-[10px]"></i> FP
+                            </button>
+                            <button type="button"
+                                    hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
+                                    hx-vals='{"status": "false_positive", "create_suppression": "1", "suppression_scope": "{% if dump.host_id %}host{% else %}global{% endif %}"}'
+                                    {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
+                                    title="Mark FP &amp; create suppression rule"
+                                    class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 rounded-lg transition-colors cursor-pointer">
+                                <i class="fa-solid fa-filter-circle-xmark text-[10px]"></i> Suppress
+                            </button>
+                            {% else %}
+                            <span class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">
+                                <i class="fa-solid fa-ban text-[10px] mr-1"></i>False Positive{% if f.suppressed_by_rule %} (Rule){% endif %}
+                            </span>
+                            <button type="button"
+                                    hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
+                                    hx-vals='{"status": "open"}'
+                                    {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
+                                    title="Reopen finding"
+                                    class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                                Reopen
+                            </button>
+                            {% endif %}
+                        </div>
                         <button type="button"
                                 hx-get="{% url 'website:promote_to_finding' %}?type=triage&id={{ f.id }}"
                                 hx-target="#orochi-modal-content"

@@ -17,20 +17,22 @@ from django.db.models import Count, Q
 from django.utils import timezone
 from guardian.shortcuts import assign_perm
 
-from orochi.website.attack import get_technique_info, parse_technique_ids
-from orochi.website.ctf_matcher import (
+from orochi.ctf.matcher import (
     build_criteria_from_evidence,
     extract_canonical_entity,
     matches_objective,
 )
-from orochi.website.models import (
-    Case,
+from orochi.ctf.models import (
     CTFDiscoverySubmission,
     CTFHint,
     CTFObjective,
     CTFObjectiveHint,
     CTFQuestion,
     CTFSubmission,
+)
+from orochi.website.attack import get_technique_info, parse_technique_ids
+from orochi.website.models import (
+    Case,
     Dump,
     Evidence,
 )
@@ -377,6 +379,14 @@ def submit_answer(question: CTFQuestion, user, answer: str) -> SubmissionResult:
 
     if is_correct:
         broadcast_ctf_leaderboard(case)
+        import threading
+
+        threading.Thread(
+            target=emit_ctf_progress_webhook,
+            args=(case, user),
+            kwargs={"submission_id": f"q-{submission.pk}"},
+            daemon=True,
+        ).start()
     return SubmissionResult(is_correct, False, awarded_points, submission.pk, is_first_blood=is_first_blood)
 
 
@@ -625,6 +635,7 @@ def submit_discovery(
                 awarded_points=total_awarded,
             )
             broadcast_ctf_leaderboard(case)
+            emit_ctf_progress_webhook(case, user, submission_id=f"d-{sub.pk}")
             return DiscoverySubmissionResult(
                 is_tp=True,
                 is_fp=False,
@@ -1086,6 +1097,86 @@ def import_scenario(case: Case, raw_content: str, *, replace_existing: bool = Fa
                 raise ScenarioImportError(f"Question #{idx} requires either 'answer' or 'answer_hash'.")
 
     return {"objectives_created": objectives_created, "questions_created": questions_created}
+
+
+def emit_ctf_progress_webhook(case: Case, user, *, submission_id: str = "") -> list[dict[str, Any]]:
+    """Emit HMAC-signed CTF progress/completion events to configured Orochi Webhook services."""
+    from django.db.models import Sum
+
+    from orochi.website.defaults import SERVICE_WEBHOOK
+    from orochi.website.models import Service
+    from orochi.website.notifications import deliver_webhook_payload
+
+    webhooks = list(Service.objects.filter(name=SERVICE_WEBHOOK))
+    if not webhooks:
+        return []
+
+    total_q = CTFQuestion.objects.filter(case=case).count()
+    solved_q = CTFSubmission.objects.filter(question__case=case, user=user, is_correct=True).count()
+    total_o = CTFObjective.objects.filter(case=case).count()
+    solved_o = CTFDiscoverySubmission.objects.filter(case=case, user=user, is_tp=True).count()
+    total_count = total_q + total_o
+    solved_count = solved_q + solved_o
+
+    q_score = (
+        CTFSubmission.objects.filter(question__case=case, user=user, is_correct=True).aggregate(
+            total=Sum("awarded_points")
+        )["total"]
+        or 0
+    )
+    o_score = (
+        CTFDiscoverySubmission.objects.filter(case=case, user=user, is_tp=True).aggregate(total=Sum("awarded_points"))[
+            "total"
+        ]
+        or 0
+    )
+    q_max = CTFQuestion.objects.filter(case=case).aggregate(total=Sum("points"))["total"] or 0
+    o_max = CTFObjective.objects.filter(case=case).aggregate(total=Sum("points"))["total"] or 0
+
+    score = int(q_score + o_score)
+    max_score = int(q_max + o_max)
+    completion_pct = round((solved_count / total_count) * 100.0, 1) if total_count else 0.0
+    completed = total_count > 0 and solved_count >= total_count
+    event_type = "ctf.completed" if completed else "ctf.progress"
+
+    payload = {
+        "event_id": f"orochi-ctf-{case.pk}-{user.pk}-{submission_id or solved_count}",
+        "event_type": event_type,
+        "case_id": case.pk,
+        "case_name": case.name,
+        "external_ref": f"orochi:case:{case.pk}",
+        "user_email": (getattr(user, "email", "") or "").strip().lower(),
+        "username": getattr(user, "username", ""),
+        "score": score,
+        "max_score": max_score,
+        "solved_count": solved_count,
+        "total_count": total_count,
+        "completion_pct": completion_pct,
+        "completed": completed,
+    }
+
+    results: list[dict[str, Any]] = []
+    for svc in webhooks:
+        if not svc.url:
+            continue
+        try:
+            verify_ssl = not svc.url.startswith(("http://", "https://localhost", "https://127.0.0.1"))
+            res = deliver_webhook_payload(
+                svc.url,
+                payload,
+                secret=svc.decrypted_key or "",
+                event_type=event_type,
+                verify_ssl=verify_ssl,
+                max_attempts=1,
+                backoff_base=0.0,
+            )
+            results.append(res)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("CTF progress webhook delivery failed for %s: %s", svc.url, exc)
+    from django.db import close_old_connections
+
+    close_old_connections()
+    return results
 
 
 __all__ = [

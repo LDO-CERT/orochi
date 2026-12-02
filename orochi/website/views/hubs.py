@@ -13,7 +13,6 @@ from django.views.decorators.http import require_http_methods
 from orochi.backends.dask_client import get_dask_client
 from orochi.website.ai_narrative import generate_dump_narrative, get_local_ollama_config
 from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
-from orochi.website.detection.engine import evaluate_dump_triage
 from orochi.website.forensic_utils import compute_dump_triage_summary, format_narrative_markdown
 from orochi.website.models import (
     Case,
@@ -24,7 +23,6 @@ from orochi.website.models import (
     Result,
     Value,
 )
-from orochi.website.secrets_scanner import scan_dump_for_secrets
 from orochi.website.temporal import compute_temporal_diff
 from orochi.website.views.common import is_not_readonly, user_can_see_dump
 
@@ -116,10 +114,15 @@ def dump_secrets(request, index):
     if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
+    task_enqueued = False
     if request.method == "POST":
         if not is_not_readonly(request.user):
             return HttpResponseForbidden("Read-only users cannot run secrets scanner.")
-        scan_dump_for_secrets(dump)
+        from orochi.website.tasks import enqueue_hub_task, scan_dump_secrets_task
+
+        task_enqueued, _ = enqueue_hub_task("secrets", scan_dump_secrets_task, dump, request.user.pk)
+
+    from orochi.website.tasks import is_hub_task_running
 
     secrets = dump.secrets.all()
     is_htmx = getattr(request, "htmx", False)
@@ -133,6 +136,8 @@ def dump_secrets(request, index):
             "categories": DumpSecret.CATEGORY_CHOICES,
             "readonly": not is_not_readonly(request.user),
             "is_standalone": not is_htmx,
+            "task_enqueued": task_enqueued,
+            "task_running": is_hub_task_running("secrets", dump.pk),
         },
     )
 
@@ -145,11 +150,16 @@ def dump_triage(request, index):
     if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
+    task_enqueued = False
     if request.method == "POST":
         if not is_not_readonly(request.user):
             return HttpResponseForbidden("Read-only users cannot run triage evaluation.")
-        evaluate_dump_triage(dump)
+        from orochi.website.tasks import enqueue_hub_task, evaluate_dump_triage_task
+
+        task_enqueued, _ = enqueue_hub_task("triage", evaluate_dump_triage_task, dump, request.user.pk)
         dump.refresh_from_db()
+
+    from orochi.website.tasks import is_hub_task_running
 
     summary = compute_dump_triage_summary(dump)
     is_htmx = getattr(request, "htmx", False)
@@ -164,8 +174,84 @@ def dump_triage(request, index):
             "risk_level": summary["risk_level"],
             "severity_kpis": summary["severity_kpis"],
             "mitre_techniques": summary["mitre_techniques"],
+            "suppressed_count": summary["suppressed_count"],
             "readonly": not is_not_readonly(request.user),
             "is_standalone": not is_htmx,
+            "task_enqueued": task_enqueued,
+            "task_running": is_hub_task_running("triage", dump.pk),
+        },
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def triage_finding_disposition(request, index, finding_id):
+    """Update a TriageFinding's disposition (open/false_positive/accepted/escalated) and optionally suppress it (B1)."""
+    from django.utils import timezone
+
+    from orochi.website.detection.engine import recalculate_dump_risk_score
+    from orochi.website.models import TriageFinding, TriageSuppressionRule
+
+    dump = get_object_or_404(Dump, index=index)
+    if not user_can_see_dump(request.user, dump):
+        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not is_not_readonly(request.user):
+        return HttpResponseForbidden("Read-only users cannot update triage findings.")
+
+    finding = get_object_or_404(TriageFinding, pk=finding_id, dump=dump)
+    new_status = (request.POST.get("status") or "").strip()
+    valid_statuses = {c[0] for c in TriageFinding.STATUS_CHOICES}
+    if new_status not in valid_statuses:
+        return HttpResponse("Invalid status", status=400)
+
+    note = (request.POST.get("disposition_note") or "").strip()
+    finding.status = new_status
+    finding.disposition_note = note
+    finding.disposition_by = request.user
+    finding.disposition_at = timezone.now()
+
+    if (
+        request.POST.get("create_suppression") in ("1", "true", "on")
+        and new_status == TriageFinding.STATUS_FALSE_POSITIVE
+    ):
+        scope = (request.POST.get("suppression_scope") or TriageSuppressionRule.SCOPE_GLOBAL).strip()
+        if scope not in {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}:
+            scope = TriageSuppressionRule.SCOPE_GLOBAL
+        rule = TriageSuppressionRule.objects.create(
+            name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
+            rule_id=finding.rule_id,
+            entity_pattern=(finding.entity or "")[:255],
+            scope=scope,
+            host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
+            reason=note or f"Marked false positive on dump {dump.name}",
+            created_by=request.user,
+            is_active=True,
+        )
+        finding.suppressed_by_rule = rule
+    elif new_status == TriageFinding.STATUS_OPEN:
+        finding.suppressed_by_rule = None
+
+    finding.save(update_fields=["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"])
+    recalculate_dump_risk_score(dump)
+    dump.refresh_from_db()
+
+    summary = compute_dump_triage_summary(dump)
+    is_htmx = getattr(request, "htmx", False)
+    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
+    return render(
+        request,
+        template,
+        {
+            "dump": dump,
+            "findings": summary["findings"],
+            "risk_level": summary["risk_level"],
+            "severity_kpis": summary["severity_kpis"],
+            "mitre_techniques": summary["mitre_techniques"],
+            "suppressed_count": summary["suppressed_count"],
+            "readonly": False,
+            "is_standalone": not is_htmx,
+            "task_enqueued": False,
+            "task_running": False,
         },
     )
 

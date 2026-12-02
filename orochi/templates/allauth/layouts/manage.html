@@ -47,6 +47,13 @@
                                href="{{ notifications_url }}">Notifications</a>
                         </li>
                     {% endif %}
+                    {% url 'users:tokens' as tokens_url %}
+                    {% if tokens_url %}
+                        <li>
+                            <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_tokens %}{% endblock %}"
+                               href="{{ tokens_url }}">API Tokens</a>
+                        </li>
+                    {% endif %}
                 </ul>
             </div>
         </aside>

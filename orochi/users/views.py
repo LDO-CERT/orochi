@@ -1,15 +1,20 @@
+from datetime import timedelta
 from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models.query import QuerySet
-from django.shortcuts import get_object_or_404
+from django.http import HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.views.generic import DetailView, RedirectView, UpdateView
+from django.utils import timezone
+from django.views.generic import DetailView, RedirectView, TemplateView, UpdateView
 
 from orochi.users.forms import UserNotificationsForm
+from orochi.users.models import APIToken
 from orochi.website.models import UserPlugin
+from orochi.website.views.common import is_not_readonly
 
 User = get_user_model()
 
@@ -21,6 +26,12 @@ class UserYaraView(LoginRequiredMixin, DetailView):
     slug_field = "username"
     slug_url_kwarg = "username"
     template_name = "users/user_rules.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        """Block ReadOnly users from accessing the YARA rules management page."""
+        if request.user.is_authenticated and not is_not_readonly(request.user):
+            return HttpResponseForbidden("Read-only users cannot manage YARA rules.")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self) -> QuerySet[Any]:
         """Users can only open their own page; other usernames give 404."""
@@ -125,3 +136,88 @@ class UserNotificationsView(LoginRequiredMixin, UpdateView):
 
 
 user_notifications_view = UserNotificationsView.as_view()
+
+
+class UserTokensView(LoginRequiredMixin, TemplateView):
+    """Self-service personal API token management page (``/users/tokens/``)."""
+
+    template_name = "users/user_tokens.html"
+
+    def _build_context(
+        self, *, created_token: str | None = None, created_token_name: str | None = None
+    ) -> dict[str, Any]:
+        user = self.request.user
+        is_admin = bool(user.is_staff or user.is_superuser)
+        tokens = list(APIToken.objects.filter(user=user).order_by("-created_at"))
+        available_scopes = [
+            (APIToken.SCOPE_READ, "Read (GET/HEAD/OPTIONS endpoints)"),
+            (APIToken.SCOPE_WRITE, "Write (create, update, run plugins & cases)"),
+        ]
+        if is_admin:
+            available_scopes.append((APIToken.SCOPE_ADMIN, "Admin (staff & privileged endpoints)"))
+        return {
+            "tokens": tokens,
+            "available_scopes": available_scopes,
+            "is_admin_user": is_admin,
+            "created_token": created_token,
+            "created_token_name": created_token_name,
+        }
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(self._build_context())
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        action = (request.POST.get("action") or "create").strip()
+
+        if action == "revoke":
+            token_id = request.POST.get("token_id")
+            token = APIToken.objects.filter(pk=token_id, user=request.user).first()
+            if not token:
+                messages.error(request, "API token not found.")
+            else:
+                token_name = token.name
+                token.delete()
+                messages.success(request, f"API token '{token_name}' revoked.")
+            return redirect("users:tokens")
+
+        name = (request.POST.get("name") or "").strip()
+        if not name:
+            messages.error(request, "Token name cannot be empty.")
+            return redirect("users:tokens")
+
+        requested_scopes = list(dict.fromkeys(request.POST.getlist("scopes")))
+        invalid_scopes = [s for s in requested_scopes if s not in APIToken.VALID_SCOPES]
+        if invalid_scopes:
+            messages.error(request, f"Invalid scope(s): {', '.join(invalid_scopes)}.")
+            return redirect("users:tokens")
+
+        if APIToken.SCOPE_ADMIN in requested_scopes and not (request.user.is_staff or request.user.is_superuser):
+            messages.error(request, "Only staff/admin users can create tokens with the 'admin' scope.")
+            return redirect("users:tokens")
+
+        expires_at = None
+        expires_days_raw = (request.POST.get("expires_days") or "").strip()
+        if expires_days_raw and expires_days_raw != "never":
+            try:
+                days = int(expires_days_raw)
+                if days < 1 or days > 3650:
+                    raise ValueError
+            except ValueError:
+                messages.error(request, "Invalid expiration duration.")
+                return redirect("users:tokens")
+            expires_at = timezone.now() + timedelta(days=days)
+
+        token_instance, raw_token = APIToken.generate_token(
+            user=request.user,
+            name=name,
+            scopes=requested_scopes,
+            expires_at=expires_at,
+        )
+        ctx = self.get_context_data(**kwargs)
+        ctx.update(self._build_context(created_token=raw_token, created_token_name=token_instance.name))
+        return self.render_to_response(ctx)
+
+
+user_tokens_view = UserTokensView.as_view()

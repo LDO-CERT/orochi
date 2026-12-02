@@ -341,6 +341,38 @@ def test_get_hex_rec_direct(synthetic_vmem):
         get_hex_rec(str(synthetic_vmem), length=16, start=64 * 1024 + 100)
 
 
+def test_get_hex_missing_file_returns_404_and_huge_start_falls_back(client, admin, synthetic_dump):
+    """Phase 2A regression: get_hex/search_hex return 404 JSON on missing file and handle huge start offsets."""
+    client.force_login(admin)
+    get_hex_url = reverse("website:get_hex", kwargs={"index": synthetic_dump.index})
+    search_hex_url = reverse("website:search_hex", kwargs={"index": synthetic_dump.index})
+
+    # Huge 64-bit virtual address start offset falls back to offset 0 cleanly
+    resp_huge = client.get(get_hex_url, {"start": 1152914529853078500, "length": 2, "draw": 1})
+    assert resp_huge.status_code == 200
+    assert len(resp_huge.json()["data"]) == 2
+
+    # Missing file on disk returns 404 JSON (never 500)
+    os.remove(synthetic_dump.upload.path)
+    resp_missing = client.get(get_hex_url, {"start": 0, "length": 2, "draw": 1})
+    assert resp_missing.status_code == 404
+    body = resp_missing.json()
+    assert body["data"] == []
+    assert "error" in body
+
+    resp_search_missing = client.get(search_hex_url, {"findstr": "loading", "last": 0})
+    assert resp_search_missing.status_code == 404
+    assert resp_search_missing.json()["found"] == -1
+    assert "error" in resp_search_missing.json()
+
+    # hex_view modal renders error banner and showHexError handler
+    resp_modal = client.get(reverse("website:hex_view", kwargs={"index": synthetic_dump.index}), HTTP_HX_REQUEST="true")
+    assert resp_modal.status_code == 200
+    modal_html = resp_modal.content.decode("utf-8")
+    assert 'id="hex-error-banner"' in modal_html
+    assert "showHexError" in modal_html
+
+
 def test_search_hex_synthetic(client, admin, readonly_user, synthetic_dump):
     """Test search_hex endpoint finding byte patterns in memory dump."""
     client.force_login(admin)

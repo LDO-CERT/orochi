@@ -56,8 +56,14 @@ class APIKeyBearer(HttpBearer):
                 .filter(is_active=True, user__is_active=True)
                 .get(hashed_token=token_hash)
             )
+            if api_token.is_expired:
+                logger.debug("API token authentication failed: token expired")
+                return None
+            if not api_token.allows_method(getattr(request, "method", "GET")):
+                raise HttpError(403, "API token scope does not permit this operation.")
             api_token.last_used_at = timezone.now()
             api_token.save(update_fields=["last_used_at"])
+            request.api_token = api_token
             request.user = api_token.user
             return api_token.user
         except APIToken.DoesNotExist:

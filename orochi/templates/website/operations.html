@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}Operations & Maintenance — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="flex items-center gap-3">
+      <div class="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center text-lg">
+        <i class="fa-solid fa-heart-pulse"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Operations &amp; Periodic Maintenance</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+          System health, storage footprint, Dask worker status, and scheduled maintenance jobs.
+        </p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="{% url 'admin:extra_settings_setting_changelist' %}" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg transition-colors">
+        <i class="fa-solid fa-sliders"></i> Configure Intervals
+      </a>
+      <a href="{% url 'website:operations' %}" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-xs">
+        <i class="fa-solid fa-rotate"></i> Refresh
+      </a>
+    </div>
+  </div>
+
+  <!-- Top KPI Cards -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <!-- MEDIA_ROOT Disk -->
+    <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Media Storage</span>
+        <i class="fa-solid fa-hard-drive text-blue-500"></i>
+      </div>
+      <div class="text-2xl font-bold text-zinc-900 dark:text-white">{{ metrics.disk.used_percent }}% used</div>
+      <div class="w-full h-2 bg-zinc-200 dark:bg-zinc-700 rounded-full overflow-hidden my-2.5">
+        <div class="h-full {% if metrics.disk.used_percent >= 85 %}bg-rose-500{% elif metrics.disk.used_percent >= 70 %}bg-amber-500{% else %}bg-blue-500{% endif %}" style="width: {{ metrics.disk.used_percent }}%"></div>
+      </div>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">
+        Free: <span class="font-semibold text-zinc-700 dark:text-zinc-200">{{ metrics.disk.free_bytes|filesizeformat }}</span>
+        / Total: {{ metrics.disk.total_bytes|filesizeformat }}
+        <span class="block text-[11px] font-mono mt-0.5 truncate">{{ metrics.disk.path }}</span>
+      </p>
+    </div>
+
+    <!-- Dask Cluster -->
+    <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Dask Workers</span>
+        <i class="fa-solid fa-microchip {% if metrics.dask_state.connected %}text-emerald-500{% else %}text-rose-500{% endif %}"></i>
+      </div>
+      {% if metrics.dask_state.connected %}
+      <div class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+        {{ metrics.dask_state.workers|length }} Active
+      </div>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+        Scheduler reachable &amp; accepting Volatility tasks.
+      </p>
+      {% else %}
+      <div class="text-2xl font-bold text-rose-600 dark:text-rose-400">Disconnected</div>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 truncate">
+        {{ metrics.dask_state.error|default:"Scheduler unavailable" }}
+      </p>
+      {% endif %}
+    </div>
+
+    <!-- Retention & Snapshots -->
+    <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Recycle Bin &amp; Snapshots</span>
+        <i class="fa-solid fa-box-archive text-amber-500"></i>
+      </div>
+      <div class="flex items-baseline gap-4">
+        <div>
+          <span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ metrics.recycle_bin_count }}</span>
+          <span class="text-xs text-zinc-500 dark:text-zinc-400 ml-1">in recycle bin</span>
+        </div>
+        <div>
+          <span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ metrics.snapshot_count }}</span>
+          <span class="text-xs text-zinc-500 dark:text-zinc-400 ml-1">ResultRun snapshots</span>
+        </div>
+      </div>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
+        Run <code class="px-1 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-700 text-[11px]">python manage.py run_scheduled_jobs</code> via cron/timer.
+      </p>
+    </div>
+  </div>
+
+  <!-- Periodic Maintenance Jobs -->
+  <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+    <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex items-center justify-between">
+      <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+        <i class="fa-solid fa-clock-rotate-left text-blue-500"></i> Periodic Maintenance Jobs
+      </h2>
+      <span class="text-[11px] text-zinc-500 dark:text-zinc-400">Redis-locked against duplicate replica runs</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
+          <tr>
+            <th class="px-5 py-3">Job</th>
+            <th class="px-5 py-3">Interval</th>
+            <th class="px-5 py-3">Last Run</th>
+            <th class="px-5 py-3">Status</th>
+            <th class="px-5 py-3 text-right">Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/80">
+          {% for job in metrics.jobs %}
+          <tr class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40">
+            <td class="px-5 py-3.5">
+              <div class="font-semibold text-zinc-900 dark:text-white">{{ job.label }}</div>
+              <div class="text-[11px] text-zinc-500 dark:text-zinc-400">{{ job.description }}</div>
+            </td>
+            <td class="px-5 py-3.5 font-mono text-zinc-700 dark:text-zinc-300">
+              {% if job.interval_hours > 0 %}Every {{ job.interval_hours }}h{% else %}<span class="text-zinc-400">Disabled</span>{% endif %}
+              <div class="text-[10px] text-zinc-400">{{ job.setting_name }}</div>
+            </td>
+            <td class="px-5 py-3.5 text-zinc-600 dark:text-zinc-300">
+              {% if job.last_log %}{{ job.last_log.created_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
+            </td>
+            <td class="px-5 py-3.5">
+              {% if job.last_log %}
+                {% if job.last_log.status == "Success" %}
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Success</span>
+                {% elif job.last_log.status == "Error" %}
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" title="{{ job.last_log.error }}">Error</span>
+                {% else %}
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">{{ job.last_log.status }}</span>
+                {% endif %}
+              {% else %}
+                <span class="text-zinc-400">—</span>
+              {% endif %}
+            </td>
+            <td class="px-5 py-3.5 text-right">
+              <form method="post" action="{% url 'website:operations' %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="job" value="{{ job.key }}" />
+                <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/60 rounded-lg transition-colors cursor-pointer">
+                  <i class="fa-solid fa-play text-[10px]"></i> Run Now
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- PostgreSQL Table Sizes -->
+  <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+    <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex items-center justify-between">
+      <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+        <i class="fa-solid fa-database text-indigo-500"></i> PostgreSQL Table Footprint
+      </h2>
+      <span class="text-[11px] text-zinc-500 dark:text-zinc-400">Cached in Redis (60s TTL)</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
+          <tr>
+            <th class="px-5 py-2.5">Table</th>
+            <th class="px-5 py-2.5 text-right">Total Relation Size</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/80">
+          {% for row in metrics.db_sizes %}
+          <tr>
+            <td class="px-5 py-2.5 font-medium text-zinc-800 dark:text-zinc-200">{{ row.label }}</td>
+            <td class="px-5 py-2.5 text-right font-mono text-zinc-600 dark:text-zinc-300">{{ row.bytes|filesizeformat }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock content %}

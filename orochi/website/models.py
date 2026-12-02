@@ -1,6 +1,4 @@
 import contextlib
-import hashlib
-import hmac
 import logging
 import random
 import shutil
@@ -678,8 +676,72 @@ class DumpSecret(models.Model):
         return f"Secret [{self.category}] in {self.dump.name} ({self.rule_name})"
 
 
+class TriageSuppressionRule(models.Model):
+    """Suppression rule to automatically mark matching TriageFindings as false positives (B1)."""
+
+    SCOPE_GLOBAL = "global"
+    SCOPE_HOST = "host"
+    SCOPE_CASE = "case"
+    SCOPE_CHOICES = (
+        (SCOPE_GLOBAL, "Global"),
+        (SCOPE_HOST, "Host"),
+        (SCOPE_CASE, "Case"),
+    )
+
+    name = models.CharField(max_length=255)
+    rule_id = models.CharField(max_length=100, help_text="Detection rule_id to suppress, or '*' for any rule.")
+    entity_pattern = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Optional case-insensitive substring or glob pattern matched against finding entity (blank = any).",
+    )
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default=SCOPE_GLOBAL)
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, null=True, blank=True, related_name="triage_suppressions")
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, null=True, blank=True, related_name="triage_suppressions")
+    reason = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triage_suppression_rules",
+    )
+    expires_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["rule_id", "is_active"]),
+            models.Index(fields=["scope", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.get_scope_display()}] {self.name} ({self.rule_id})"
+
+    def matches(self, rule_id: str, entity: str | None = None) -> bool:
+        """Return True if this active, non-expired rule suppresses ``(rule_id, entity)``."""
+        import fnmatch
+
+        from django.utils import timezone
+
+        if not self.is_active:
+            return False
+        if self.expires_at and self.expires_at <= timezone.now():
+            return False
+        if self.rule_id != "*" and self.rule_id != rule_id:
+            return False
+        pattern = (self.entity_pattern or "").strip().lower()
+        if not pattern:
+            return True
+        ent = (entity or "").lower()
+        return pattern in ent or fnmatch.fnmatch(ent, pattern)
+
+
 class TriageFinding(models.Model):
-    """Detection rule hit on a dump, with severity, MITRE technique and the matching row."""
+    """Detection rule hit on a dump, with severity, MITRE technique, disposition and the matching row."""
 
     SEVERITY_CHOICES = (
         ("Critical", "Critical"),
@@ -687,6 +749,16 @@ class TriageFinding(models.Model):
         ("Medium", "Medium"),
         ("Low", "Low"),
         ("Info", "Info"),
+    )
+    STATUS_OPEN = "open"
+    STATUS_FALSE_POSITIVE = "false_positive"
+    STATUS_ACCEPTED = "accepted"
+    STATUS_ESCALATED = "escalated"
+    STATUS_CHOICES = (
+        (STATUS_OPEN, "Open"),
+        (STATUS_FALSE_POSITIVE, "False Positive"),
+        (STATUS_ACCEPTED, "Accepted Risk"),
+        (STATUS_ESCALATED, "Escalated"),
     )
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="triage_findings")
     rule_id = models.CharField(max_length=100)
@@ -699,13 +771,35 @@ class TriageFinding(models.Model):
     evidence_snippet = models.TextField(blank=True, null=True)
     entity = models.CharField(max_length=255, blank=True, null=True)
     raw_data = models.JSONField(blank=True, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_OPEN)
+    disposition_note = models.TextField(blank=True, default="")
+    disposition_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triage_dispositions",
+    )
+    disposition_at = models.DateTimeField(null=True, blank=True)
+    suppressed_by_rule = models.ForeignKey(
+        TriageSuppressionRule,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="suppressed_findings",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ("-score", "-created_at")
         indexes = [
             models.Index(fields=["dump", "severity"]),
+            models.Index(fields=["dump", "status"]),
         ]
+
+    @property
+    def is_suppressed(self) -> bool:
+        return self.status in (self.STATUS_FALSE_POSITIVE, self.STATUS_ACCEPTED)
 
     def __str__(self):
         try:
@@ -744,8 +838,8 @@ class DumpNarrative(models.Model):
         return f"AI Narrative for {self.dump.name} ({self.model_name}) at {self.created_at}"
 
 
-class DumpIOC(models.Model):
-    """Indicator of compromise extracted from a dump (IP, domain, URL, hash...) with enrichment data."""
+class Indicator(models.Model):
+    """Global indicator archive shared across dumps with TTL-cached threat intelligence enrichment (B2)."""
 
     IOC_TYPE_CHOICES = (
         ("ip", "IP Address"),
@@ -755,7 +849,39 @@ class DumpIOC(models.Model):
         ("hash_md5", "MD5 Hash"),
         ("yara", "YARA Rule Match"),
     )
+    ioc_type = models.CharField(max_length=30, choices=IOC_TYPE_CHOICES)
+    value = models.CharField(max_length=500)
+    enrichment = models.JSONField(default=dict, blank=True)
+    is_malicious = models.BooleanField(default=False)
+    threat_score = models.IntegerField(default=0)
+    enriched_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-threat_score", "-updated_at")
+        unique_together = ("ioc_type", "value")
+        indexes = [
+            models.Index(fields=["ioc_type", "value"]),
+            models.Index(fields=["is_malicious", "threat_score"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.get_ioc_type_display()}] {self.value}"
+
+
+class DumpIOC(models.Model):
+    """Indicator of compromise extracted from a dump (IP, domain, URL, hash...) with enrichment data."""
+
+    IOC_TYPE_CHOICES = Indicator.IOC_TYPE_CHOICES
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="iocs")
+    indicator = models.ForeignKey(
+        Indicator,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="dump_iocs",
+    )
     ioc_type = models.CharField(max_length=30, choices=IOC_TYPE_CHOICES)
     value = models.CharField(max_length=500)
     source_plugin = models.CharField(max_length=150)
@@ -1007,201 +1133,3 @@ class CaseNote(models.Model):
 
     def __str__(self):
         return f"{self.title} by {self.author}"
-
-
-class CTFQuestion(models.Model):
-    """Jeopardy question of a CTF case; only the SHA-256 of the normalized answer is stored."""
-
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="ctf_questions")
-    question_text = models.TextField()
-    points = models.PositiveIntegerField(default=100)
-    answer_hash = models.CharField(max_length=64)
-    order = models.PositiveIntegerField(default=1)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["order", "id"]
-
-    def __str__(self):
-        try:
-            case_label = self.case.name if self.case_id else "unassigned"
-        except Case.DoesNotExist:
-            case_label = f"case #{self.case_id}"
-        return f"CTF Q{self.order} ({self.points} pts) - {case_label}"
-
-    @staticmethod
-    def normalize_answer(raw_answer: str) -> str:
-        """Answers are compared case-insensitively, ignoring surrounding whitespace."""
-        cleaned = (raw_answer or "").strip().lower()
-        return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
-
-    def set_answer(self, raw_answer: str) -> None:
-        """Store the hash of ``raw_answer`` (normalized: stripped and lower-cased)."""
-        self.answer_hash = self.normalize_answer(raw_answer)
-
-    def check_answer(self, candidate: str) -> bool:
-        """Constant-time comparison of a candidate answer with the stored hash."""
-        return hmac.compare_digest(self.answer_hash, self.normalize_answer(candidate))
-
-
-class CTFHint(models.Model):
-    """Hint of a question; unlocking it costs ``cost`` points on that question."""
-
-    question = models.ForeignKey(CTFQuestion, on_delete=models.CASCADE, related_name="hints")
-    hint_text = models.TextField()
-    cost = models.PositiveIntegerField(default=10)
-    unlocked_by = models.ManyToManyField(
-        settings.AUTH_USER_MODEL,
-        related_name="unlocked_ctf_hints",
-        blank=True,
-    )
-
-    class Meta:
-        ordering = ["cost", "id"]
-
-    def __str__(self):
-        return f"Hint (-{self.cost} pts) for Q{self.question_id}"
-
-
-class CTFSubmission(models.Model):
-    """Answer submitted to a question, with verdict and points (one correct submission per user)."""
-
-    question = models.ForeignKey(CTFQuestion, on_delete=models.CASCADE, related_name="submissions")
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="ctf_submissions",
-    )
-    submitted_answer = models.CharField(max_length=500)
-    is_correct = models.BooleanField(default=False)
-    awarded_points = models.IntegerField(default=0)
-    submitted_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-submitted_at"]
-        indexes = [
-            models.Index(fields=["question", "user", "is_correct"]),
-        ]
-        constraints = [
-            # A question is scored once per user, even with concurrent submissions
-            models.UniqueConstraint(
-                fields=["question", "user"],
-                condition=models.Q(is_correct=True),
-                name="ctf_single_correct_submission",
-            ),
-        ]
-
-    def __str__(self):
-        status = "CORRECT" if self.is_correct else "WRONG"
-        return f"{self.user} -> Q{self.question_id} [{status}] ({self.awarded_points} pts)"
-
-
-class CTFObjective(models.Model):
-    """Ground-truth forensic artifact to discover, matched on canonical entity criteria."""
-
-    ENTITY_PROCESS = "process"
-    ENTITY_NETWORK = "network"
-    ENTITY_INJECTION = "injection"
-    ENTITY_REGISTRY = "registry"
-    ENTITY_FILE = "file"
-    ENTITY_YARA = "yara"
-    ENTITY_GENERIC = "generic"
-    ENTITY_TYPE_CHOICES = (
-        (ENTITY_PROCESS, "Process"),
-        (ENTITY_NETWORK, "Network"),
-        (ENTITY_INJECTION, "Memory Injection"),
-        (ENTITY_REGISTRY, "Registry / Persistence"),
-        (ENTITY_FILE, "File / Artifact"),
-        (ENTITY_YARA, "YARA Match"),
-        (ENTITY_GENERIC, "Generic / Regex"),
-    )
-
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="ctf_objectives")
-    title = models.CharField(max_length=250)
-    description = models.TextField(blank=True, default="")
-    entity_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES, default=ENTITY_GENERIC)
-    criteria = models.JSONField(default=dict, blank=True)
-    points = models.PositiveIntegerField(default=100)
-    required_mitre = models.CharField(max_length=50, blank=True, default="")
-    mitre_bonus = models.PositiveIntegerField(default=25)
-    order = models.PositiveIntegerField(default=1)
-    source_evidence = models.ForeignKey(
-        Evidence,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="ctf_objectives",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["order", "id"]
-
-    def __str__(self):
-        return f"Objective #{self.order}: {self.title} [{self.entity_type}] ({self.points} pts)"
-
-
-class CTFObjectiveHint(models.Model):
-    """Hint of a discovery objective; unlocking it costs ``cost`` points on that objective."""
-
-    objective = models.ForeignKey(CTFObjective, on_delete=models.CASCADE, related_name="hints")
-    hint_text = models.TextField()
-    cost = models.PositiveIntegerField(default=10)
-    unlocked_by = models.ManyToManyField(
-        settings.AUTH_USER_MODEL,
-        related_name="unlocked_ctf_objective_hints",
-        blank=True,
-    )
-
-    class Meta:
-        ordering = ["cost", "id"]
-
-    def __str__(self):
-        return f"Hint (-{self.cost} pts) for objective {self.objective_id}"
-
-
-class CTFDiscoverySubmission(models.Model):
-    """Artifact submitted against the objectives: TP, FP or duplicate, with points and bonuses."""
-
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="ctf_discovery_submissions")
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="ctf_discovery_submissions",
-    )
-    objective = models.ForeignKey(
-        CTFObjective,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="submissions",
-    )
-    evidence = models.ForeignKey(
-        Evidence,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="ctf_discovery_submissions",
-    )
-    plugin = models.CharField(max_length=250, blank=True, default="")
-    result_row = models.JSONField(default=dict, blank=True)
-    canonical_entity = models.JSONField(default=dict, blank=True)
-    submitted_mitre = models.CharField(max_length=50, blank=True, default="")
-    is_tp = models.BooleanField(default=False)
-    is_fp = models.BooleanField(default=False)
-    is_duplicate = models.BooleanField(default=False)
-    is_first_blood = models.BooleanField(default=False)
-    mitre_matched = models.BooleanField(default=False)
-    awarded_points = models.IntegerField(default=0)
-    submitted_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-submitted_at"]
-        indexes = [
-            models.Index(fields=["case", "user", "is_tp"]),
-            models.Index(fields=["case", "objective", "is_tp"]),
-        ]
-
-    def __str__(self):
-        label = "TP" if self.is_tp else ("DUP" if self.is_duplicate else "FP")
-        return f"{self.user} -> Case {self.case_id} [{label}] ({self.awarded_points:+d} pts)"

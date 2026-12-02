@@ -59,16 +59,45 @@ def create_token(request, data: APITokenCreateIn):
 
     The raw token is returned once and cannot be retrieved again.
     """
+    from django.utils import timezone
+
     name = (data.name or "").strip()
     if not name:
         return Status(400, {"errors": "Token name cannot be empty."})
-    token_instance, raw_token = APIToken.generate_token(user=request.user, name=name)
+
+    requested_scopes = list(dict.fromkeys(data.scopes or []))
+    invalid_scopes = [s for s in requested_scopes if s not in APIToken.VALID_SCOPES]
+    if invalid_scopes:
+        return Status(
+            400,
+            {
+                "errors": f"Invalid scope(s): {', '.join(invalid_scopes)}. Valid scopes: {', '.join(sorted(APIToken.VALID_SCOPES))}."
+            },
+        )
+    if APIToken.SCOPE_ADMIN in requested_scopes and not (request.user.is_staff or request.user.is_superuser):
+        return Status(400, {"errors": "Only staff/admin users can create tokens with the 'admin' scope."})
+
+    expires_at = data.expires_at
+    if expires_at is not None:
+        if timezone.is_naive(expires_at):
+            expires_at = timezone.make_aware(expires_at, timezone.get_current_timezone())
+        if expires_at <= timezone.now():
+            return Status(400, {"errors": "Expiration date must be in the future."})
+
+    token_instance, raw_token = APIToken.generate_token(
+        user=request.user,
+        name=name,
+        scopes=requested_scopes,
+        expires_at=expires_at,
+    )
     return Status(
         201,
         {
             "id": token_instance.pk,
             "name": token_instance.name,
             "token_prefix": token_instance.token_prefix,
+            "scopes": token_instance.scopes,
+            "expires_at": token_instance.expires_at,
             "created_at": token_instance.created_at,
             "last_used_at": token_instance.last_used_at,
             "is_active": token_instance.is_active,

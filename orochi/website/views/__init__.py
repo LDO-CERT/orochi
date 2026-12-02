@@ -1,6 +1,7 @@
 from pymisp import PyMISP
 
 from orochi.website.ioc import enrich_ioc, export_iocs_to_misp, extract_dump_iocs
+from orochi.website.views.audit import audit_log_view
 from orochi.website.views.bookmarks import add_bookmark, bookmarks, edit_bookmark
 from orochi.website.views.cases import (
     _sandbox_task_url,
@@ -42,29 +43,6 @@ from orochi.website.views.common import (
     is_not_readonly,
     role_required,
 )
-from orochi.website.views.ctf_views import (
-    _ctf_panel,
-    _get_ctf_case,
-    case_ctf,
-    case_ctf_discovery_submit,
-    case_ctf_objective_create,
-    case_ctf_objective_delete,
-    case_ctf_objective_unlock,
-    case_ctf_promote_evidences,
-    case_ctf_question_create,
-    case_ctf_question_delete,
-    case_ctf_question_edit,
-    case_ctf_reset,
-    case_ctf_scenario_export,
-    case_ctf_scenario_import,
-    case_ctf_scoreboard,
-    case_ctf_settings,
-    case_ctf_submit,
-    case_ctf_unlock,
-    ctf_challenge_start,
-    ctf_challenges,
-    ctf_discovery_modal,
-)
 from orochi.website.views.dumps import (
     analysis,
     create,
@@ -91,6 +69,7 @@ from orochi.website.views.dumps import (
     partial_dump_network,
     restart,
     result_history,
+    result_run_diff,
     result_run_snapshot,
     result_run_snapshot_delete,
     search_hex,
@@ -98,6 +77,7 @@ from orochi.website.views.dumps import (
     tree,
     vt,
 )
+from orochi.website.views.hubs import triage_finding_disposition
 from orochi.website.views.iocs import (
     dump_iocs,
     ioc_enrich,
@@ -106,6 +86,7 @@ from orochi.website.views.iocs import (
     ioc_export_misp,
     test_service_connection,
 )
+from orochi.website.views.operations import operations_dashboard
 from orochi.website.views.playbooks import dump_playbooks, list_playbooks
 from orochi.website.views.recycle_bin import recycle_bin
 from orochi.website.views.symbols import (
@@ -123,35 +104,16 @@ __all__ = [
     "PLUGIN_WITH_CHILDREN",
     "SYSTEM_COLUMNS",
     "PyMISP",
-    "_ctf_panel",
-    "_get_ctf_case",
     "_sandbox_task_url",
     "add_bookmark",
     "add_to_case_from_search",
     "analysis",
+    "audit_log_view",
     "auth_check",
     "banner_symbols",
     "bookmarks",
     "case_change_status",
     "case_create",
-    "case_ctf",
-    "case_ctf_discovery_submit",
-    "case_ctf_objective_create",
-    "case_ctf_objective_delete",
-    "ctf_challenges",
-    "ctf_challenge_start",
-    "case_ctf_scoreboard",
-    "case_ctf_objective_unlock",
-    "case_ctf_promote_evidences",
-    "case_ctf_question_create",
-    "case_ctf_question_delete",
-    "case_ctf_question_edit",
-    "case_ctf_reset",
-    "case_ctf_scenario_export",
-    "case_ctf_scenario_import",
-    "case_ctf_settings",
-    "case_ctf_submit",
-    "case_ctf_unlock",
     "case_delete",
     "case_detail",
     "case_edit",
@@ -161,7 +123,6 @@ __all__ = [
     "case_report",
     "change_keys",
     "create",
-    "ctf_discovery_modal",
     "delete_value_annotation",
     "diff_view",
     "download",
@@ -211,10 +172,12 @@ __all__ = [
     "json_view",
     "list_playbooks",
     "list_symbols",
+    "operations_dashboard",
     "parameters",
     "partial_dump_network",
     "promote_to_finding",
     "restart",
+    "result_run_diff",
     "role_required",
     "sandbox_submit",
     "cortex_submit",
@@ -222,6 +185,7 @@ __all__ = [
     "temporal_diff",
     "test_service_connection",
     "tree",
+    "triage_finding_disposition",
     "upload_packages",
     "upload_symbols",
     "value_annotations",

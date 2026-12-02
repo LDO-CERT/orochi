@@ -27,7 +27,7 @@
   {% endif %}
 
   {% if ctf_cases %}
-  <form hx-post="{% url 'website:ctf_discovery_modal' %}" hx-target="#orochi-modal-content" hx-swap="innerHTML" class="space-y-4">
+  <form hx-post="{% url 'ctf:ctf_discovery_modal' %}" hx-target="#orochi-modal-content" hx-swap="innerHTML" class="space-y-4">
     {% csrf_token %}
     <input type="hidden" name="plugin" value="{{ plugin }}">
     <input type="hidden" name="result_row" value="{{ result_row }}">

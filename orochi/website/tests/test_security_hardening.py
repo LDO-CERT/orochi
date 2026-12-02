@@ -35,6 +35,24 @@ def test_restart_allowed_with_can_see(client, admin, dump):
     assert resp.status_code == 200
 
 
+def test_info_requires_can_see(client, analyst_user, dump):
+    client.force_login(analyst_user)
+    resp = client.get(
+        reverse("website:index_info"),
+        {"index": dump.index},
+    )
+    assert resp.status_code == 404
+
+
+def test_info_allowed_with_can_see(client, admin, dump):
+    client.force_login(admin)
+    resp = client.get(
+        reverse("website:index_info"),
+        {"index": dump.index},
+    )
+    assert resp.status_code == 200
+
+
 def test_evidence_form_rejects_dump_not_visible(analyst_user, dump):
     form = EvidenceForm(analyst_user, data={"name": "ev", "case": "my case", "dump": dump.index})
     assert not form.is_valid()

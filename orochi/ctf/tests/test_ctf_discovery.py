@@ -9,10 +9,11 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 
-from orochi.website import ctf
+from orochi.ctf import services as ctf
+from orochi.ctf.matcher import build_criteria_from_evidence, extract_canonical_entity, matches_objective
+from orochi.ctf.models import CTFDiscoverySubmission
 from orochi.website.consumers import CTFLeaderboardConsumer
-from orochi.website.ctf_matcher import build_criteria_from_evidence, extract_canonical_entity, matches_objective
-from orochi.website.models import Case, CTFDiscoverySubmission, Evidence, Finding
+from orochi.website.models import Case, Evidence, Finding
 
 pytestmark = pytest.mark.django_db
 
@@ -295,7 +296,7 @@ def test_competition_blind_mode_hides_verdicts_and_leaderboard_from_solvers(clie
 
     client.force_login(analyst_user)
     resp = client.post(
-        reverse("website:case_ctf_discovery_submit", args=[case.pk]),
+        reverse("ctf:case_ctf_discovery_submit", args=[case.pk]),
         {"plugin": "windows.pslist.PsList", "result_row": json.dumps({"PID": 999, "ImageFileName": "evil.exe"})},
     )
     body = resp.content.decode()
@@ -305,7 +306,7 @@ def test_competition_blind_mode_hides_verdicts_and_leaderboard_from_solvers(clie
 
     # Instructor still sees full leaderboard & criteria
     client.force_login(user)
-    inst_body = client.get(reverse("website:case_ctf", args=[case.pk])).content.decode()
+    inst_body = client.get(reverse("ctf:case_ctf", args=[case.pk])).content.decode()
     assert analyst_user.username in inst_body
     assert "&quot;pid&quot;: 999" in inst_body
 
@@ -317,7 +318,7 @@ def test_row_action_ctf_discovery_modal_and_ui_management(client, user, analyst_
     # Instructor adds objective + updates settings via UI
     client.force_login(user)
     resp = client.post(
-        reverse("website:case_ctf_objective_create", args=[case.pk]),
+        reverse("ctf:case_ctf_objective_create", args=[case.pk]),
         {
             "title": "Malicious C2",
             "entity_type": "network",
@@ -331,7 +332,7 @@ def test_row_action_ctf_discovery_modal_and_ui_management(client, user, analyst_
     assert "Discovery objective &#x27;Malicious C2&#x27; added." in resp.content.decode()
 
     resp = client.post(
-        reverse("website:case_ctf_settings", args=[case.pk]),
+        reverse("ctf:case_ctf_settings", args=[case.pk]),
         {"ctf_mode": "practice", "ctf_fp_penalty": 10, "ctf_first_blood_bonus": 15, "ctf_dynamic_scoring": "on"},
     )
     assert "CTF challenge settings updated." in resp.content.decode()
@@ -344,14 +345,14 @@ def test_row_action_ctf_discovery_modal_and_ui_management(client, user, analyst_
     client.force_login(analyst_user)
     row_b64 = base64.b64encode(json.dumps({"ForeignAddr": "203.0.113.5", "ForeignPort": 443}).encode()).decode()
     modal_get = client.get(
-        reverse("website:ctf_discovery_modal"),
+        reverse("ctf:ctf_discovery_modal"),
         {"plugin": "windows.netscan.NetScan", "result_row": row_b64},
     )
     assert modal_get.status_code == 200
     assert "Submit Artifact as CTF Discovery" in modal_get.content.decode()
 
     modal_post = client.post(
-        reverse("website:ctf_discovery_modal"),
+        reverse("ctf:ctf_discovery_modal"),
         {
             "case": case.pk,
             "plugin": "windows.netscan.NetScan",

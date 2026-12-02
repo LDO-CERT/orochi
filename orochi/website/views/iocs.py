@@ -54,15 +54,23 @@ def dump_iocs(request, index):
         if not dump.iocs.exists():
             _views_pkg().extract_dump_iocs(dump)
 
-    iocs = dump.iocs.all()
+    iocs = list(dump.iocs.select_related("indicator").all())
+    from orochi.website.ioc import compute_ioc_cross_correlations
+
+    correlations = compute_ioc_cross_correlations(request.user, iocs)
+    for ioc in iocs:
+        corr = correlations.get(ioc.pk, {})
+        ioc.corr_dumps = corr.get("dump_count", 1)
+        ioc.corr_cases = corr.get("case_count", 0)
+
     kpi_counts = {
-        "total": iocs.count(),
-        "malicious": iocs.filter(is_malicious=True).count(),
-        "ip": iocs.filter(ioc_type="ip").count(),
-        "hash": iocs.filter(ioc_type__in=["hash_sha256", "hash_md5"]).count(),
-        "domain": iocs.filter(ioc_type="domain").count(),
-        "url": iocs.filter(ioc_type="url").count(),
-        "yara": iocs.filter(ioc_type="yara").count(),
+        "total": len(iocs),
+        "malicious": sum(1 for i in iocs if i.is_malicious),
+        "ip": sum(1 for i in iocs if i.ioc_type == "ip"),
+        "hash": sum(1 for i in iocs if i.ioc_type in ("hash_sha256", "hash_md5")),
+        "domain": sum(1 for i in iocs if i.ioc_type == "domain"),
+        "url": sum(1 for i in iocs if i.ioc_type == "url"),
+        "yara": sum(1 for i in iocs if i.ioc_type == "yara"),
     }
 
     # Available services status

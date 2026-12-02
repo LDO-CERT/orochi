@@ -78,10 +78,15 @@ THIRD_PARTY_APPS = [
     "easyaudit",
 ]
 
+ENABLE_CTF_APP = env.bool("ENABLE_CTF_APP", default=True)
+API_RATE_LIMIT_PER_MINUTE = env.int("API_RATE_LIMIT_PER_MINUTE", default=300)
+CSP_REPORT_ONLY_POLICY = env("CSP_REPORT_ONLY_POLICY", default="")
+
 LOCAL_APPS = [
     "orochi.users.apps.UsersConfig",
     "orochi.website.apps.WebsiteConfig",
     "orochi.ya.apps.YaConfig",
+    "orochi.ctf.apps.CtfConfig",
 ]
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -133,6 +138,8 @@ MIDDLEWARE = [
     # "django.middleware.common.BrokenLinkEmailsMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "orochi.website.middleware.UpdatesMiddleware",
+    "orochi.website.middleware.APIRateLimitMiddleware",
+    "orochi.website.middleware.ContentSecurityPolicyReportOnlyMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
     "easyaudit.middleware.easyaudit.EasyAuditMiddleware",
@@ -467,6 +474,36 @@ EXTRA_SETTINGS_DEFAULTS = [
         "name": "DUMP_RETENTION_DAYS",
         "type": "int",
         "value": env.int("DUMP_RETENTION_DAYS", default=7),
+    },
+    {
+        "description": "Interval (in hours) for automatic recycle bin purge via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_RECYCLE_BIN_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_RECYCLE_BIN_HOURS", default=24),
+    },
+    {
+        "description": "Interval (in hours) for automatic YARA feed sync via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_YARA_SYNC_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_YARA_SYNC_HOURS", default=24),
+    },
+    {
+        "description": "Interval (in hours) for automatic Volatility symbols sync via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_SYMBOLS_SYNC_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_SYMBOLS_SYNC_HOURS", default=168),
+    },
+    {
+        "description": "Interval (in hours) for automatic Volatility plugins sync via run_scheduled_jobs. 0 = disabled.",
+        "name": "PERIODIC_PLUGINS_SYNC_HOURS",
+        "type": "int",
+        "value": env.int("PERIODIC_PLUGINS_SYNC_HOURS", default=168),
+    },
+    {
+        "description": "Hours a global Indicator threat-intel enrichment stays cached before re-querying external APIs.",
+        "name": "IOC_ENRICHMENT_TTL_HOURS",
+        "type": "int",
+        "value": env.int("IOC_ENRICHMENT_TTL_HOURS", default=24),
     },
     {
         "description": "Path for custom login logo",
