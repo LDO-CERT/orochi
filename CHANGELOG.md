@@ -4,59 +4,56 @@
 
   ### New Features
 
-  #### Cases & investigation
-  * **Case Bundle export & import** [[#1539](https://github.com/LDO-CERT/orochi/issues/1539)]: move a whole case to another Orochi as a `.orochi.zip` (evidence, findings, notes, timeline, plugin results and extracted files, with a SHA-256 manifest). **Export** on the case page, **Import** in the sidebar; edited bundles are refused.
-  * **Investigation timeline** [[#1538](https://github.com/LDO-CERT/orochi/issues/1538)]: add manual events to a case; forensic artefact times and manual events are shown apart from analyst activity.
-  * **Complete case reports** [[#1540](https://github.com/LDO-CERT/orochi/issues/1540)]: Markdown, HTML and PDF reports now include scope (dump hashes, OS), IOCs, the forensic timeline and a technical appendix (plugins, parameters, Volatility version).
-  * **Threaded row annotations** [[#1669](https://github.com/LDO-CERT/orochi/issues/1669)]: reply to a note on a plugin row.
+  #### Cases & Investigation
+  * **Case Bundle export & import** [[#1539](https://github.com/LDO-CERT/orochi/issues/1539)]: move a whole case to another Orochi instance as a `.orochi.zip` (evidence, findings, notes, timeline, plugin results, and extracted files, verified with a SHA-256 manifest).
+  * **Case dump sharing**: optionally share all dumps linked to a case with its collaborators in one click.
+  * **Investigation timeline** [[#1538](https://github.com/LDO-CERT/orochi/issues/1538)]: add manual events to a case; forensic artefact times and manual events are shown separately from analyst activity.
+  * **Complete case reports** [[#1540](https://github.com/LDO-CERT/orochi/issues/1540)]: Markdown, HTML, and PDF reports now include scope (dump hashes, OS), IOCs, forensic timeline, and a technical appendix.
+  * **Threaded row annotations** [[#1669](https://github.com/LDO-CERT/orochi/issues/1669)]: reply to notes on plugin rows.
   * **MITRE ATT&CK for ICS** [[#1667](https://github.com/LDO-CERT/orochi/issues/1667)]: ICS techniques (`T08xx`) and an `ics-attack` Navigator layer.
-  * **Recycle bin**: deleting a dump moves it to the recycle bin for `DUMP_RETENTION_DAYS` days (default 7) with **Restore** and **Delete permanently**.
+  * **Recycle bin**: deleted dumps stay restorable for `DUMP_RETENTION_DAYS` days (default 7) with **Restore** and **Delete permanently**.
 
-  #### CTF mode [[#1542](https://github.com/LDO-CERT/orochi/issues/1542)]
-  * Publish a challenge: every participant gets a private case and the challenge dumps (**CTF** in the top bar).
-  * Hints with a point cost, a full-page live scoreboard with the solve timeline, ATT&CK progress in the CTF panel.
+  #### Analysis & Triage
+  * **Forensic integrity & run diff** [[#1674](https://github.com/LDO-CERT/orochi/issues/1674)]: every plugin run records who ran it, when, versions, symbols, and parameters; previous runs are kept in **History** with a side-by-side visual **Diff** view; uploads are hashed on arrival and verifiable on demand.
+  * **Triage dispositions & suppression rules**: mark findings as *False Positive*, *Accepted*, or *Escalated*, or create scoped suppression rules (Global, Host, or Case, with optional expiry); risk scores recalculate automatically.
+  * **Global IOC archive & cross-dump correlation**: indicators are enriched with a shared TTL cache and display cross-dump / cross-case sighting badges in the IOC Hub.
+  * **Background hub scans**: Triage, Secrets, and IOC enrichment run asynchronously in the background without blocking the UI.
+  * **Full-result export** [[#1559](https://github.com/LDO-CERT/orochi/issues/1559)]: CSV, JSON, Excel, and XML export all rows of a plugin, not only the current page.
+  * **Playbooks** [[#1544](https://github.com/LDO-CERT/orochi/issues/1544)]: versioned custom playbooks, personal **Auto-run** on new uploads, and per-plugin status on each dump.
+  * **Hunting rules** [[#1545](https://github.com/LDO-CERT/orochi/issues/1545)]: Sigma-style YAML rules (*Admin › Hunting rules*) evaluated during triage.
+  * **Automatic Linux symbols** [[#167](https://github.com/LDO-CERT/orochi/issues/167)]: automatic debug symbol resolution, improved **Symbol Assistant** (ISF build from uploaded `vmlinux`), and **Retry Unsatisfied Plugins** [[#1553](https://github.com/LDO-CERT/orochi/issues/1553), [#1554](https://github.com/LDO-CERT/orochi/issues/1554)].
+  * **Cortex analyzers** [[#1550](https://github.com/LDO-CERT/orochi/issues/1550)]: run Cortex analyzers directly on extracted case evidence files.
+  * **Command Palette & keyboard shortcuts**: press `Ctrl+K` (or `/`) and type `>` for quick navigation commands; use `j`/`k`/`d`/`a`/`p` in plugin tables to navigate rows and open Dossier, Annotations, or Add to Case.
 
-  #### Analysis
-  * **Forensic integrity** [[#1674](https://github.com/LDO-CERT/orochi/issues/1674)]: every plugin run records who ran it, when, Volatility/plugin versions, symbols and parameters; rows replaced by a re-run are kept and listed in **History**; uploads are hashed as received and **Verify Integrity** re-hashes on demand.
-  * **Full-result export** [[#1559](https://github.com/LDO-CERT/orochi/issues/1559)]: CSV, JSON, Excel and XML export all the rows of a plugin, not only the visible page.
-  * **Playbooks** [[#1544](https://github.com/LDO-CERT/orochi/issues/1544)]: custom playbooks are versioned, a personal **Auto-run** runs a playbook on your new uploads, and the dump's Playbooks page shows the status of each plugin.
-  * **Hunting rules** [[#1545](https://github.com/LDO-CERT/orochi/issues/1545)]: Sigma-style YAML rules (*Admin › Hunting rules*) evaluated by triage.
-  * **Automatic Linux symbols** [[#167](https://github.com/LDO-CERT/orochi/issues/167)]: Linux debug symbols are resolved automatically; the **Symbol Assistant** explains missing or wrong symbols, builds an ISF from an uploaded `vmlinux` and offers **Retry Unsatisfied Plugins** [[#1553](https://github.com/LDO-CERT/orochi/issues/1553), [#1554](https://github.com/LDO-CERT/orochi/issues/1554)].
-  * **Cortex analyzers** [[#1550](https://github.com/LDO-CERT/orochi/issues/1550)]: run a Cortex analyzer on an extracted file from the **Cortex** button of a case evidence.
+  #### CTF Mode [[#1542](https://github.com/LDO-CERT/orochi/issues/1542)]
+  * Publish challenges where each participant automatically receives a private case and challenge dumps (**CTF** in the top bar).
+  * Hints with point costs, live full-page scoreboard with solve timeline, and ATT&CK progress tracking.
 
-  #### Automation
-  * **Python client & CLI (`orochi-client`)** [[#1574](https://github.com/LDO-CERT/orochi/issues/1574)]: upload, launch playbooks, follow progress and export reports or bundles from scripts (`clients/python/`).
-  * **Unified notifications** [[#167](https://github.com/LDO-CERT/orochi/issues/167), [#1671](https://github.com/LDO-CERT/orochi/issues/1671)]: in-app toasts; new High/Critical triage and case findings are sent to the users who can see the dump, by e-mail, webhook or Slack according to their preferences.
+  #### Automation & API
+  * **Self-Service API Tokens (`/users/tokens/`)**: generate, inspect, and revoke personal Bearer tokens from *Account Settings › API Tokens* (or `POST /api/auth/tokens/`) with optional scopes (`read`, `write`, `admin`) and expiration dates.
+  * **Python client & CLI (`orochi-client`)** [[#1574](https://github.com/LDO-CERT/orochi/issues/1574)]: upload dumps, launch playbooks, monitor progress, and export reports or bundles from scripts.
+  * **Unified notifications & reliable webhooks** [[#167](https://github.com/LDO-CERT/orochi/issues/167), [#1671](https://github.com/LDO-CERT/orochi/issues/1671)]: in-app toasts plus email, Slack, and HMAC-signed webhooks (with automatic retries) for High/Critical triage and case findings.
+  * **API pagination & rate limiting**: optional `limit`/`offset` pagination on `/api/dumps/` and `/api/cases/`, plus per-minute rate limiting with standard `X-RateLimit-*` headers.
 
   ### Improvements & Fixes
-  * **More accurate triage** [[#1662](https://github.com/LDO-CERT/orochi/issues/1662), [#1543](https://github.com/LDO-CERT/orochi/issues/1543)]: fewer false positives (Linux zombie tasks and threads, Windows XP parents, processes re-listed during a re-run); new signals for kernel drivers loaded from unexpected paths or hidden from the module list, unbacked executable images, DLLs from user-writable folders, YARA and ClamAV hits.
-  * **Timeliner** [[#1556](https://github.com/LDO-CERT/orochi/issues/1556), [#1666](https://github.com/LDO-CERT/orochi/issues/1666)]: the stored timeline now matches the Volatility CLI row for row.
-  * **Threat-intel enrichment** [[#1548](https://github.com/LDO-CERT/orochi/issues/1548)]: unknown indicators are shown as *not found* instead of errors; *Enrich all* reports found / unknown / failed.
-  * **STIX 2.1 export** [[#1549](https://github.com/LDO-CERT/orochi/issues/1549)]: strictly valid bundles (IPv6, escaped patterns, YARA matches as notes).
-  * **Tasks** [[#1564](https://github.com/LDO-CERT/orochi/issues/1564), [#1663](https://github.com/LDO-CERT/orochi/issues/1663)]: retry and restart really re-run the plugin and report what they scheduled; dumps no longer stay *Processing* or *Unzipping* forever; a cancelled YARA feed sync stops.
-  * **Plugin parameters** (e.g. `pid`, `dump`) are no longer lost on dumps with a cached Volatility configuration.
-  * **Network view** [[#1557](https://github.com/LDO-CERT/orochi/issues/1557)] shows DNS records and tells when GeoIP data is missing.
-  * **AI narrative** [[#1668](https://github.com/LDO-CERT/orochi/issues/1668)]: uses local LLM endpoints only (unless allowed) and never states PIDs, offsets or hashes outside its citations.
-  * **Roles**: Reviewers and ReadOnly users no longer see buttons they cannot use (upload, edit, delete, add to case).
-  * **Cases**: adding evidence or promoting a finding to a case shared with several collaborators no longer fails; manual timeline events are no longer listed twice.
-  * **Messages**: confirmations (sign-in, timeline, …) appear on the page you land on.
-  * **Responsiveness**: the site no longer slows down when the Dask scheduler is unreachable.
-  * **Password reset by API** works again (`POST /api/auth/request_password_reset`).
-  * **Security**: the VirusTotal report endpoint could read files outside the dump folder; the Cortex endpoint no longer accepts a caller-supplied URL; bundle import cannot link dumps the importer cannot see; CSV exports neutralize formula cells; secrets with control characters are cleaned before storage [[#1567](https://github.com/LDO-CERT/orochi/issues/1567)].
-  * **API**: consistent errors (`401` not signed in, `403` not allowed, `404` not found, `400` failed), no more `500` on several endpoints, dump status and per-plugin progress in the responses [[#1661](https://github.com/LDO-CERT/orochi/issues/1661)].
+  * **More accurate triage** [[#1662](https://github.com/LDO-CERT/orochi/issues/1662), [#1543](https://github.com/LDO-CERT/orochi/issues/1543)]: fewer false positives and new detections for suspicious kernel drivers, unbacked executables, DLLs in user-writable folders, and YARA/ClamAV hits.
+  * **Timeliner** [[#1556](https://github.com/LDO-CERT/orochi/issues/1556), [#1666](https://github.com/LDO-CERT/orochi/issues/1666)]: stored timelines now match the Volatility CLI row for row.
+  * **Threat-intel & STIX 2.1** [[#1548](https://github.com/LDO-CERT/orochi/issues/1548), [#1549](https://github.com/LDO-CERT/orochi/issues/1549)]: unknown indicators are clearly marked as *not found*, and STIX 2.1 bundles are strictly valid (IPv6, escaped patterns, YARA notes).
+  * **Tasks & responsiveness** [[#1564](https://github.com/LDO-CERT/orochi/issues/1564), [#1663](https://github.com/LDO-CERT/orochi/issues/1663)]: reliable retry/restart, dumps no longer get stuck in *Processing*/*Unzipping*, cancelled YARA syncs stop promptly, and the UI stays responsive when Dask is unreachable.
+  * **Workbench & UI**: desktop sidebar pushes content cleanly without overlapping tables; faster Global Search and dump listing; Network view shows DNS records and missing GeoIP notices [[#1557](https://github.com/LDO-CERT/orochi/issues/1557)]; Hex Viewer shows an inline error when a dump file is unavailable.
+  * **AI narrative** [[#1668](https://github.com/LDO-CERT/orochi/issues/1668)]: restricts to local LLM endpoints by default and grounds all PIDs, offsets, and hashes in citations.
+  * **Roles & security** [[#1567](https://github.com/LDO-CERT/orochi/issues/1567)]: stricter ReadOnly/Reviewer enforcement across UI and API (YARA rules, playbooks, folder deletion, MISP export), CSV formula neutralization, safer file access, and XSS hardening.
+  * **API & email fixes** [[#1661](https://github.com/LDO-CERT/orochi/issues/1661)]: consistent HTTP error codes across endpoints, plugin parameters preserved on cached dumps, working API password reset, and user email preferred for email notifications.
+  * **Dependencies**: updated `volatility3` (fixing Windows 7 x64 kernel base detection), `dask`, `django-allauth`, `gunicorn`, `pymisp`, and `yara-x`.
 
   ### For Administrators
-  * **Offline start** [[#1670](https://github.com/LDO-CERT/orochi/issues/1670)]: the web container starts without Internet access (`TAILWIND_REBUILD=0` by default).
-  * **Safer PostgreSQL upgrade** [[#1575](https://github.com/LDO-CERT/orochi/issues/1575)] with a verified snapshot; build the `value_result_idx` index online before `migrate` on large databases [[#1673](https://github.com/LDO-CERT/orochi/issues/1673)].
-  * **Sandboxed workers** [[#1570](https://github.com/LDO-CERT/orochi/issues/1570)]: optional `docker-compose.sandbox.yml` (read-only filesystem, resource limits, no Internet, optional gVisor).
-  * **Azure Blob storage** [[#1562](https://github.com/LDO-CERT/orochi/issues/1562)] for dumps with `USE_AZURE_STORAGE`.
-  * **Settings** [[#256](https://github.com/LDO-CERT/orochi/issues/256), [#1576](https://github.com/LDO-CERT/orochi/issues/1576)]: separate production and development settings, runtime settings in *Admin › Extra settings*.
-  * **Web workers**: `GUNICORN_WORKERS` (default 2) and `GUNICORN_THREADS` (default 4).
-  * New cron commands: `manage.py purge_recycle_bin` and `manage.py yara_feeds_update`.
-  * Signed release images with SBOM and provenance [[#1672](https://github.com/LDO-CERT/orochi/issues/1672)].
+  * **Operations dashboard (`/operations`)**: monitor disk usage, Dask workers, Recycle Bin, database table sizes, and run or schedule periodic maintenance jobs (`manage.py run_scheduled_jobs`).
+  * **Audit Trail Explorer (`/audit`)**: inspect CRUD, login, download, and case-export activity with filters and CSV export.
+  * **Optional feature & security toggles**: disable CTF mode (`ENABLE_CTF_APP=False`), configure API rate limits (`API_RATE_LIMIT_PER_MINUTE`), and enable optional `Content-Security-Policy-Report-Only` headers (`CSP_REPORT_ONLY_POLICY`).
+  * **Deployment & storage**: offline container start [[#1670](https://github.com/LDO-CERT/orochi/issues/1670)], safer PostgreSQL upgrades [[#1575](https://github.com/LDO-CERT/orochi/issues/1575), [#1673](https://github.com/LDO-CERT/orochi/issues/1673)], optional sandboxed workers [[#1570](https://github.com/LDO-CERT/orochi/issues/1570)], Azure Blob storage [[#1562](https://github.com/LDO-CERT/orochi/issues/1562)], runtime settings in *Admin › Extra settings* [[#256](https://github.com/LDO-CERT/orochi/issues/256), [#1576](https://github.com/LDO-CERT/orochi/issues/1576)], and signed release images with SBOM [[#1672](https://github.com/LDO-CERT/orochi/issues/1672)].
 
   ### Docs
-  * Guides updated for all the features above, with a role table, API error codes and refreshed screenshots.
+  * Updated User, Admin, API, and Cases/CTF guides with refreshed screenshots.
 </details>
 
 <details>

@@ -442,13 +442,18 @@ The **Webhook** service dispatches outbound HTTP POST requests to third-party en
 #### Admin Form Configuration:
 - **Name:** Select `Webhook`
 - **Url:** Target HTTP/HTTPS endpoint (e.g. `https://soar.corp.internal/webhook/orochi-alerts`)
-- **Key:** Optional **Bearer Token**. If populated, Orochi automatically appends the header:  
-  `Authorization: Bearer <key>`
+- **Key:** Optional **Shared Secret / Bearer Token**. If populated, Orochi automatically appends both:
+  - `Authorization: Bearer <key>`
+  - `X-Orochi-Signature: sha256=<hmac-sha256-hex>` (computed over the compact sorted-key UTF-8 JSON request body)
 - **Proxy:** Optional proxy JSON object
 
-#### Outbound JSON Payload Structure:
+#### Outbound Headers, Payload & Reliable Delivery:
+Every webhook request includes `X-Orochi-Event: <event_type>` and `X-Orochi-Schema: 1.0`, and is dispatched asynchronously with exponential backoff retry (up to 3 attempts on `5xx` or network errors; `4xx` responses are not retried). Every delivery attempt and final status is audited in `TaskLog` (`webhook:<event_type>`).
+
 ```json
 {
+  "schema_version": "1.0",
+  "timestamp": "2026-11-30T12:00:00+00:00",
   "event": "dump",
   "title": "Dump Analysis Complete",
   "message": "Memory dump 'WORKSTATION-01' processing completed successfully.",
@@ -487,8 +492,7 @@ Sends notification emails upon completion of memory dumps and tasks to individua
 
 #### Admin Form Configuration:
 - **Name:** Select `Email`
-- **Url:** Central destination email address (e.g. `soc-alerts@corp.internal`).  
-  *(If left blank, Orochi falls back to sending notifications to the individual user's registered account email)*
+- **Url:** Optional fallback destination email address (e.g. `soc-alerts@corp.internal`). Orochi prefers each notified user's registered account email (`user.email`) and falls back to `Url` only when `user.email` is empty.
 - **Key:** Leave blank (not required)
 - **Proxy:** Leave blank
 

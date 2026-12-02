@@ -10,7 +10,7 @@ _Administrative Management and Maintenance Manual_
   - [Table of Contents](#table-of-contents)
   - [Quick Start](#quick-start)
     - [Default Access](#default-access)
-    - [Settings Modules & Environment](#settings-modules--environment)
+    - [Settings Modules \& Environment](#settings-modules--environment)
     - [Runtime Settings (Extra Settings)](#runtime-settings-extra-settings)
   - [Concepts](#concepts)
   - [Login](#login)
@@ -40,6 +40,7 @@ _Administrative Management and Maintenance Manual_
       - [4. UI \& Enforcement Matrix (`role_required` 403 Behavior)](#4-ui--enforcement-matrix-role_required-403-behavior)
   - [Updating and Maintenance](#updating-and-maintenance)
     - [Update Plugins](#update-plugins)
+    - [Verified Downloads](#verified-downloads)
     - [Update Symbols](#update-symbols)
       - [Web Symbols Management Hub (`/list_symbols`)](#web-symbols-management-hub-list_symbols)
       - [Remote ISF Banners \& Linux AArch64](#remote-isf-banners--linux-aarch64)
@@ -60,6 +61,7 @@ _Administrative Management and Maintenance Manual_
     - [Release Gates](#release-gates)
     - [CTF Mode Administration](#ctf-mode-administration)
     - [Remote Object Storage (Experimental)](#remote-object-storage-experimental)
+    - [Sandboxed Workers](#sandboxed-workers)
   - [YARA Rules Management](#yara-rules-management)
     - [Update Rules](#update-rules)
     - [Generate Default Rule](#generate-default-rule)
@@ -71,6 +73,7 @@ _Administrative Management and Maintenance Manual_
     - [Core Forensic Detection Rules](#core-forensic-detection-rules)
     - [Cumulative Risk Scoring \& Severity Thresholds](#cumulative-risk-scoring--severity-thresholds)
     - [Tuning and Extending Rules](#tuning-and-extending-rules)
+    - [Hunting Rules (Sigma-style, no code)](#hunting-rules-sigma-style-no-code)
   - [Dask Monitoring \& Task Management](#dask-monitoring--task-management)
     - [1. Dask Dashboard](#1-dask-dashboard)
     - [2. Integrated Activity Drawer \& Task Queue Management](#2-integrated-activity-drawer--task-queue-management)
@@ -117,25 +120,28 @@ Then access the admin dashboard:
 
 `DJANGO_SETTINGS_MODULE` (in `.envs/.local/.django`) selects one of:
 
-| Module | Use | Notes |
-| --- | --- | --- |
-| `config.settings.production` | Docker images, WSGI/ASGI servers, Dask workers (default) | `DEBUG=False`, cached template loader, Redis cache; with `HTTPS=True` session/CSRF cookies are `Secure` and `SECURE_HSTS_SECONDS` (default `0`) enables HSTS. |
-| `config.settings.development` | Local development | `DEBUG=True`, template debug, Django Debug Toolbar and django-extensions when installed, passkeys over plain HTTP. Never expose it. |
-| `config.settings.test` | `uv run pytest` | In-memory channels/cache, fast hashing; works without env files. |
-| `config.settings.local` | Deprecated alias of `production` | Existing `.envs` files keep working; switch to `production`. |
+| Module                        | Use                                                      | Notes                                                                                                                                                         |
+| ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.settings.production`  | Docker images, WSGI/ASGI servers, Dask workers (default) | `DEBUG=False`, cached template loader, Redis cache; with `HTTPS=True` session/CSRF cookies are `Secure` and `SECURE_HSTS_SECONDS` (default `0`) enables HSTS. |
+| `config.settings.development` | Local development                                        | `DEBUG=True`, template debug, Django Debug Toolbar and django-extensions when installed, passkeys over plain HTTP. Never expose it.                           |
+| `config.settings.test`        | `uv run pytest`                                          | In-memory channels/cache, fast hashing; works without env files.                                                                                              |
+| `config.settings.local`       | Deprecated alias of `production`                         | Existing `.envs` files keep working; switch to `production`.                                                                                                  |
 
 Variables most often changed (all listed, with defaults, in `.envs/.local/.django.example`):
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `DJANGO_SECRET_KEY` | required | Signing and Service-key encryption secret (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)). |
-| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | required / localhost set | Host names and origins served by Orochi. |
-| `HTTPS`, `SECURE_HSTS_SECONDS` | `False`, `0` | HTTPS redirect, secure cookies and HSTS. |
-| `ADMINS_EMAIL` | `ldo-cert@orochi.dev` | Comma separated recipients of error reports. |
-| `DEFAULT_FROM_EMAIL`, `EMAIL_*` | `webmaster@localhost`, Mailpit | Outgoing mail. |
-| `DEBUG_LEVEL`, `OROCHI_LOG_LEVEL` | `WARNING` | Log levels (root / Orochi loggers). |
-| `USE_S3_STORAGE`, `AWS_*`, `STORAGE_CACHE_MAX_GB` | `False` | Remote dump storage (experimental). |
-| `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `DUMP_RETENTION_DAYS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below | **Initial values** of the runtime settings below. |
+| Variable                                                                                                                                                                                                       | Default                        | Meaning                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `DJANGO_SECRET_KEY`                                                                                                                                                                                            | required                       | Signing and Service-key encryption secret (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)). |
+| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`                                                                                                                                                                        | required / localhost set       | Host names and origins served by Orochi.                                                                                   |
+| `HTTPS`, `SECURE_HSTS_SECONDS`                                                                                                                                                                                 | `False`, `0`                   | HTTPS redirect, secure cookies and HSTS.                                                                                   |
+| `ADMINS_EMAIL`                                                                                                                                                                                                 | `ldo-cert@orochi.dev`          | Comma separated recipients of error reports.                                                                               |
+| `DEFAULT_FROM_EMAIL`, `EMAIL_*`                                                                                                                                                                                | `webmaster@localhost`, Mailpit | Outgoing mail.                                                                                                             |
+| `DEBUG_LEVEL`, `OROCHI_LOG_LEVEL`                                                                                                                                                                              | `WARNING`                      | Log levels (root / Orochi loggers).                                                                                        |
+| `USE_S3_STORAGE`, `AWS_*`, `STORAGE_CACHE_MAX_GB`                                                                                                                                                              | `False`                        | Remote dump storage (experimental).                                                                                        |
+| `ENABLE_CTF_APP`                                                                                                                                                                                               | `True`                         | Enables or disables the dedicated `orochi.ctf` Django app (CTF UI, admin, and `/api/cases/*/ctf/*` routes).                |
+| `API_RATE_LIMIT_PER_MINUTE`                                                                                                                                                                                    | `300`                          | Fixed-window Redis rate limit per minute for `/api/*` requests (`0` = disabled); sets `X-RateLimit-*` headers and HTTP `429`. |
+| `CSP_REPORT_ONLY_POLICY`                                                                                                                                                                                       | `""` (disabled)                | Optional `Content-Security-Policy-Report-Only` header value attached to HTTP responses for safe CSP rollout monitoring.    |
+| `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `DUMP_RETENTION_DAYS`, `IOC_ENRICHMENT_TTL_HOURS`, `PERIODIC_*_HOURS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below                      | **Initial values** of the runtime settings below.                                                                          |
 
 ### Runtime Settings (Extra Settings)
 
@@ -144,19 +150,24 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 > [!IMPORTANT]
 > The environment variable with the same name is only the **initial value**: the row is created on the first `migrate` and from then on the database value wins. Changing the variable in `.envs/.local/.django` later has no effect on an existing installation: edit the setting in the admin instead.
 
-| Setting | Type | Takes effect | Meaning |
-| --- | --- | --- | --- |
-| `VOLATILITY_REMOTE_ISF_URL` | string | next plugin run / symbol check | Remote banners index used by Volatility to download Linux/Mac ISF on demand. Empty disables it (air-gapped). |
-| `AUTO_RESOLVE_SYMBOLS` | bool | next upload with missing symbols | Download the debug package of an unknown Linux kernel, build its ISF and run the automatic plugins (see the Users Guide). Off by default. |
-| `REGIPY_PLUGINS` | string | next HiveList run | Comma separated regipy plugins run on the registry hives of Windows dumps (e.g. `computer_name,host_domain_name,network_drives_plugin`). |
-| `STORAGE_CACHE_MAX_GB` | int | next cache eviction | Local cache of remote (S3/MinIO) dumps; least recently used copies are evicted above it. `0` = never. |
-| `KEEP_ORIGINAL_UPLOAD` | bool | next upload | Keep an uploaded archive as received next to the extracted image (evidence preservation). Off: the archive is deleted once extracted; its SHA-256 is still recorded. Default on. |
-| `DUMP_RETENTION_DAYS` | int | next purge | Days a deleted dump stays in the recycle bin (restorable, files kept) before it is purged. `0` = delete immediately, no recycle bin. Default `7`. |
-| `THREAD_NO` | int | next YARA sync | Threads used to download and index YARA rulesets. |
-| `AWESOME_PATH` | string | next YARA sync | URL of the awesome-yara README listing the public rulesets. |
-| `DEFAULT_YARA_RULE_PATH` | string | next scan | Path of the compiled default YARA rule; after changing it, rebuild the rule (`python manage.py generate_default_rule`). |
-| `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | string | next symbol sync | Online folder of the Volatility symbol packs. |
-| `CUSTOM_LOGO` | image | next page | Logo shown on the login page. |
+| Setting                           | Type   | Takes effect                     | Meaning                                                                                                                                                                          |
+| --------------------------------- | ------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VOLATILITY_REMOTE_ISF_URL`       | string | next plugin run / symbol check   | Remote banners index used by Volatility to download Linux/Mac ISF on demand. Empty disables it (air-gapped).                                                                     |
+| `AUTO_RESOLVE_SYMBOLS`            | bool   | next upload with missing symbols | Download the debug package of an unknown Linux kernel, build its ISF and run the automatic plugins (see the Users Guide). Off by default.                                        |
+| `REGIPY_PLUGINS`                  | string | next HiveList run                | Comma separated regipy plugins run on the registry hives of Windows dumps (e.g. `computer_name,host_domain_name,network_drives_plugin`).                                         |
+| `STORAGE_CACHE_MAX_GB`            | int    | next cache eviction              | Local cache of remote (S3/MinIO) dumps; least recently used copies are evicted above it. `0` = never.                                                                            |
+| `KEEP_ORIGINAL_UPLOAD`            | bool   | next upload                      | Keep an uploaded archive as received next to the extracted image (evidence preservation). Off: the archive is deleted once extracted; its SHA-256 is still recorded. Default on. |
+| `DUMP_RETENTION_DAYS`             | int    | next purge                       | Days a deleted dump stays in the recycle bin (restorable, files kept) before it is purged. `0` = delete immediately, no recycle bin. Default `7`.                                |
+| `IOC_ENRICHMENT_TTL_HOURS`        | int    | next IOC enrichment              | Hours cached Threat Intelligence enrichment results in the global `Indicator` archive remain fresh before re-querying external providers. Default `24`.                          |
+| `PERIODIC_RECYCLE_BIN_HOURS`      | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Recycle Bin purge via `run_scheduled_jobs`. `0` = disabled. Default `24`.                                                                      |
+| `PERIODIC_YARA_SYNC_HOURS`        | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic YARA feed sync via `run_scheduled_jobs`. `0` = disabled. Default `24`.                                                                         |
+| `PERIODIC_SYMBOLS_SYNC_HOURS`     | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Volatility symbols sync via `run_scheduled_jobs`. `0` = disabled. Default `168` (7 days).                                                      |
+| `PERIODIC_PLUGINS_SYNC_HOURS`     | int    | next `run_scheduled_jobs`        | Interval (in hours) for automatic Volatility plugins sync via `run_scheduled_jobs`. `0` = disabled. Default `168` (7 days).                                                      |
+| `THREAD_NO`                       | int    | next YARA sync                   | Threads used to download and index YARA rulesets.                                                                                                                                |
+| `AWESOME_PATH`                    | string | next YARA sync                   | URL of the awesome-yara README listing the public rulesets.                                                                                                                      |
+| `DEFAULT_YARA_RULE_PATH`          | string | next scan                        | Path of the compiled default YARA rule; after changing it, rebuild the rule (`python manage.py generate_default_rule`).                                                          |
+| `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | string | next symbol sync                 | Online folder of the Volatility symbol packs.                                                                                                                                    |
+| `CUSTOM_LOGO`                     | image  | next page                        | Logo shown on the login page.                                                                                                                                                    |
 
 Expired dumps are purged in the background after every deletion and whenever someone opens the Recycle Bin. To purge them also when nobody uses the UI (and free disk space on time), run the command from cron:
 
@@ -414,12 +425,12 @@ Orochi introduces a standardized **Role-Based Access Control (RBAC)** architectu
 #### 1. Standard User Roles & Hierarchy
 Orochi defines four distinct operational roles with cascading capability levels (`orochi/website/roles.py`):
 
-| Role         | Hierarchy Weight | Capabilities & Boundaries                                                                                                                                                                                                                                        |
-| :----------- | :--------------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Admin**    |       `40`       | Full administrative authority (`is_superuser` / `is_staff` or `Admin` group). Unrestricted plugin execution (including disk-heavy memory dumpers and VAD scanners), symbol management, plugin installation, dump deletion, and user role administration.         |
-| **Analyst**  |       `30`       | Standard forensic investigator (default for users without an explicit role group). Can upload dumps, execute default and analyst-tier plugins (`PsList`, `NetScan`, `Malfind`, etc.), manage cases/playbooks, add row annotations, and evaluate triage findings. |
-| **Reviewer** |       `20`       | Auditor / Junior investigator. Read-only dump inspection with authorization to run safe, non-invasive informational plugins (e.g., `windows.info.Info`). Blocked from running heavy or dumping plugins.                                                          |
-| **ReadOnly** |       `10`       | Pure audit access. Can view plugin results, cases, and timelines, and participate as a **CTF Solver** in CTF-enabled cases, but strictly forbidden from triggering any plugin execution, uploading dumps, or editing data.                                       |
+| Role         | Hierarchy Weight | Capabilities & Boundaries                                                                                                                                                                                                                                                                                         |
+| :----------- | :--------------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Admin**    |       `40`       | Full administrative authority (`is_superuser` / `is_staff` or `Admin` group). Unrestricted plugin execution (including disk-heavy memory dumpers and VAD scanners), symbol management, plugin installation, dump deletion, and user role administration.                                                          |
+| **Analyst**  |       `30`       | Standard forensic investigator (default for users without an explicit role group). Can upload dumps, execute default and analyst-tier plugins (`PsList`, `NetScan`, `Malfind`, etc.), manage cases/playbooks, add row annotations, and evaluate triage findings.                                                  |
+| **Reviewer** |       `20`       | Auditor / Junior investigator. Read-only dump inspection with authorization to run safe, non-invasive informational plugins (e.g., `windows.info.Info`). Blocked from running heavy or dumping plugins.                                                                                                           |
+| **ReadOnly** |       `10`       | Pure audit access. Can view plugin results, cases, and timelines, view `/playbooks` in Read-Only Mode, and participate as a **CTF Solver** in CTF-enabled cases, but strictly forbidden from triggering any plugin execution, uploading dumps, managing YARA rules (`/users/<username>/rules/`), or editing data. |
 
 #### 2. Per-Plugin Minimum Role (`min_role`)
 Each Volatility plugin in Orochi defines a `min_role` attribute:
@@ -436,7 +447,7 @@ Organizations frequently have senior analysts who require temporary or selective
 - **`False` (Explicitly Denied)**: Revokes execution authorization from this specific user even if their role would otherwise permit it.
 
 #### 4. UI & Enforcement Matrix (`role_required` 403 Behavior)
-- **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop.
+- **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view, YARA Rules management at `/users/<username>/rules/`, `/ya/detail`, `/ya/upload`, or rules/customrules mutation APIs) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop. `/playbooks` renders in Read-Only Mode for `ReadOnly` users without the Create/Edit modal.
 - **Sidebar Plugin Component (`<orochi-plugin>`)**: Restricted plugins display a lock badge (`fa-lock`) with tooltip indicating minimum role required. Clicking a restricted plugin shows an informative alert.
 - **Action Buttons (`partial_note.html`)**: The "Rerun" button is replaced with a locked badge if the user lacks execution permission.
 - **Parameter Modal (`/parameters`)**: Returns HTTP 403 Forbidden if accessed without proper role or override.
@@ -681,13 +692,13 @@ Orochi provides automated host-level scripts under `scripts/postgres/`:
 
 The `django_wsgi` entrypoint (`compose/local/django/start`) exposes three environment flags to optimize container boot time:
 
-| Variable                 | Default | Behavior                                                                                                                                                          |
-| :----------------------- | :-----: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GUNICORN_WORKERS`       |   `2`   | Gunicorn worker processes of `django_wsgi`. |
+| Variable                 | Default | Behavior                                                                                                                                                                                                                       |
+| :----------------------- | :-----: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GUNICORN_WORKERS`       |   `2`   | Gunicorn worker processes of `django_wsgi`.                                                                                                                                                                                    |
 | `GUNICORN_THREADS`       |   `4`   | Threads per worker (`gthread`): requests waiting on uploads, Dask or external services no longer block the whole site. Each thread may hold a PostgreSQL connection, so keep `workers × threads` well below `max_connections`. |
-| `TAILWIND_REBUILD`       |   `0`   | Set to `1` to rebuild `orochi/static/css/tailwind_dist.css` on start. Defaults to `0` so production/air-gapped containers start offline using the baked CSS. |
-| `COLLECTSTATIC_ON_START` |   `0`   | Only runs `collectstatic` when set to `1`, on first boot (missing `/app/staticfiles/.collectstatic.stamp`), or when static source files are newer than the stamp. |
-| `TAILWIND_WATCH`         |   `0`   | Set to `1` during local UI development to spawn `python manage.py tailwind watch` in the background.                                                              |
+| `TAILWIND_REBUILD`       |   `0`   | Set to `1` to rebuild `orochi/static/css/tailwind_dist.css` on start. Defaults to `0` so production/air-gapped containers start offline using the baked CSS.                                                                   |
+| `COLLECTSTATIC_ON_START` |   `0`   | Only runs `collectstatic` when set to `1`, on first boot (missing `/app/staticfiles/.collectstatic.stamp`), or when static source files are newer than the stamp.                                                              |
+| `TAILWIND_WATCH`         |   `0`   | Set to `1` during local UI development to spawn `python manage.py tailwind watch` in the background.                                                                                                                           |
 
 > 💡 `docker-compose-swarm.yml` pre-configures `TAILWIND_WATCH=0` and `COLLECTSTATIC_ON_START=0` on `django_wsgi`.
 
@@ -796,27 +807,27 @@ Unlike raw string scanning, the detection engine processes normalized relational
 
 ### Core Forensic Detection Rules
 
-| Rule ID | Rule Name | Category | Severity | Score | MITRE ATT&CK | Triggers when |
-| --- | --- | --- | --- | --- | --- | --- |
-| `PROC_INCOHERENT_PARENT_SVCHOST` | Abnormal Parent Process for svchost.exe | Process Tree | Critical | +40 | T1036.005 | `svchost.exe` was not started by `services.exe`. |
-| `PROC_INCOHERENT_PARENT_LSASS` | Abnormal Parent Process for lsass.exe | Process Tree | Critical | +45 | T1003.001 | `lsass.exe` was not started by `wininit.exe` (or by `winlogon.exe` on systems without `wininit.exe`, i.e. Windows XP / 2003). |
-| `PROC_INCOHERENT_PARENT_SERVICES` | Abnormal Parent Process for services.exe | Process Tree | High | +30 | T1036.005 | Same parent check as lsass.exe, for `services.exe`. |
-| `PROC_INCOHERENT_PARENT_SMSS` | Abnormal Parent Process for smss.exe | Process Tree | High | +30 | T1036.005 | `smss.exe` parent is neither System (PID 4) nor `smss.exe`. |
-| `PROC_TYPOSQUAT_MASQUERADE` | Typosquatted / Masqueraded Process Name | Masquerading & Path Anomaly | Critical | +45 | T1036.005 | Image name imitates a system binary (e.g. `scvhost.exe`). |
-| `PROC_SUSPICIOUS_PATH` | System Critical Binary Executing from User/Temp Path | Masquerading & Path Anomaly | Critical | +40 | T1036.005 | A system binary name runs from a user or temporary folder. |
-| `STEALTH_DKOM_UNLINKED` | Hidden Process Unlinked via DKOM | Stealth / DKOM | Critical | +50 | T1014 | A live process found by `psscan` is missing from `pslist`. Exited processes and processes created before the current boot (stale structures of a previous session) are ignored. |
-| `CMD_POWERSHELL_OBFUSCATED` | Suspicious Obfuscated PowerShell Execution | Command Line & LOLBins | High | +30 | T1059.001 | PowerShell with encoded / hidden / bypass switches. |
-| `CMD_LOLBIN_EXECUTION` | LOLBin Abuse: *binary* | Command Line & LOLBins | High | +30 | per binary | Known living-off-the-land binary used with abusive arguments. |
-| `NET_INCONGRUOUS_PROCESS` | Incongruous Network Connection from Non-Network Binary | Network & C2 | Critical | +40 | T1071 | A process that should not talk to the network owns an external connection. |
-| `NET_SUSPICIOUS_C2_PORT` | Network Connection on Suspicious C2 Port | Network & C2 | High | +35 | T1071 | Connection to a port commonly used by C2 frameworks. |
-| `INJ_MALFIND_EXEC_REGION` | Injected Executable Image (PE / ELF header) | Code Injection | Critical | +40 | T1055 | `malfind` region starting with an `MZ` or ELF header. |
-| `INJ_MALFIND_EXEC_REGION` | Executable Private Memory (RWX) | Code Injection | High | +25 | T1055 | `malfind` region that is writable and executable, without executable header. |
-| `INJ_MALFIND_EXEC_REGION` | Executable Private Memory | Code Injection | Medium | +10 | T1055 | Other `malfind` executable regions (heaps and shared sections often look like this). |
-| `MEM_UNBACKED_EXEC_IMAGE` | Unbacked Executable Image in Writable Memory | Code Injection | Critical | +40 | T1055.001 | `malfind` region starting with an `MZ` header, executable and writable (`PAGE_EXECUTE_READWRITE` / `WRITECOPY`), with no mapped file in `windows.vadinfo.VadInfo` for the same PID and start address (malfind alone when VadInfo was not run). Replaces the `INJ_MALFIND_EXEC_REGION` finding of that region. |
-| `LINUX_HOOKED_SYSCALL` | Kernel Rootkit Syscall Table Hook | Linux Threats | Critical | +45 | T1014 | `linux.check_syscall` reports a hooked entry. |
-| `LINUX_BASH_ANOMALY` | Suspicious Linux Shell Command | Linux Threats | High | +30 | T1059.004 | Bash history with reverse shells, downloads piped to a shell, etc. |
-| `DRIVER_UNEXPECTED_PATH` | Kernel Driver from Unexpected Location | Rootkit / Kernel | High | +30 | T1543.003 | A `windows.modules.Modules` entry has no path, or a path outside the Windows directory (`\SystemRoot\...`, `\??\C:\Windows\...`, `\WINDOWS\system32\...`) or in a writable folder of it (`\Windows\Temp\`). Bare file names (the boot loader's spelling for boot-start drivers such as `ACPI.sys`) and Microsoft Defender's ProgramData driver are accepted. |
-| `DRIVER_UNLINKED` | Kernel Driver Hidden from Module List | Rootkit / Kernel | High | +35 | T1014 | A `windows.driverscan.DriverScan` driver object starts outside every module of `windows.modules.Modules` and its name matches none of them. Needs both plugins; driver objects without a start address (built-in pseudo drivers) or without a readable `\Driver\` / `\FileSystem\` name (stale pool-scan hits) are ignored. |
+| Rule ID                           | Rule Name                                              | Category                    | Severity | Score | MITRE ATT&CK | Triggers when                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------- | ------------------------------------------------------ | --------------------------- | -------- | ----- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PROC_INCOHERENT_PARENT_SVCHOST`  | Abnormal Parent Process for svchost.exe                | Process Tree                | Critical | +40   | T1036.005    | `svchost.exe` was not started by `services.exe`.                                                                                                                                                                                                                                                                                                             |
+| `PROC_INCOHERENT_PARENT_LSASS`    | Abnormal Parent Process for lsass.exe                  | Process Tree                | Critical | +45   | T1003.001    | `lsass.exe` was not started by `wininit.exe` (or by `winlogon.exe` on systems without `wininit.exe`, i.e. Windows XP / 2003).                                                                                                                                                                                                                                |
+| `PROC_INCOHERENT_PARENT_SERVICES` | Abnormal Parent Process for services.exe               | Process Tree                | High     | +30   | T1036.005    | Same parent check as lsass.exe, for `services.exe`.                                                                                                                                                                                                                                                                                                          |
+| `PROC_INCOHERENT_PARENT_SMSS`     | Abnormal Parent Process for smss.exe                   | Process Tree                | High     | +30   | T1036.005    | `smss.exe` parent is neither System (PID 4) nor `smss.exe`.                                                                                                                                                                                                                                                                                                  |
+| `PROC_TYPOSQUAT_MASQUERADE`       | Typosquatted / Masqueraded Process Name                | Masquerading & Path Anomaly | Critical | +45   | T1036.005    | Image name imitates a system binary (e.g. `scvhost.exe`).                                                                                                                                                                                                                                                                                                    |
+| `PROC_SUSPICIOUS_PATH`            | System Critical Binary Executing from User/Temp Path   | Masquerading & Path Anomaly | Critical | +40   | T1036.005    | A system binary name runs from a user or temporary folder.                                                                                                                                                                                                                                                                                                   |
+| `STEALTH_DKOM_UNLINKED`           | Hidden Process Unlinked via DKOM                       | Stealth / DKOM              | Critical | +50   | T1014        | A live process found by `psscan` is missing from `pslist`. Exited processes and processes created before the current boot (stale structures of a previous session) are ignored.                                                                                                                                                                              |
+| `CMD_POWERSHELL_OBFUSCATED`       | Suspicious Obfuscated PowerShell Execution             | Command Line & LOLBins      | High     | +30   | T1059.001    | PowerShell with encoded / hidden / bypass switches.                                                                                                                                                                                                                                                                                                          |
+| `CMD_LOLBIN_EXECUTION`            | LOLBin Abuse: *binary*                                 | Command Line & LOLBins      | High     | +30   | per binary   | Known living-off-the-land binary used with abusive arguments.                                                                                                                                                                                                                                                                                                |
+| `NET_INCONGRUOUS_PROCESS`         | Incongruous Network Connection from Non-Network Binary | Network & C2                | Critical | +40   | T1071        | A process that should not talk to the network owns an external connection.                                                                                                                                                                                                                                                                                   |
+| `NET_SUSPICIOUS_C2_PORT`          | Network Connection on Suspicious C2 Port               | Network & C2                | High     | +35   | T1071        | Connection to a port commonly used by C2 frameworks.                                                                                                                                                                                                                                                                                                         |
+| `INJ_MALFIND_EXEC_REGION`         | Injected Executable Image (PE / ELF header)            | Code Injection              | Critical | +40   | T1055        | `malfind` region starting with an `MZ` or ELF header.                                                                                                                                                                                                                                                                                                        |
+| `INJ_MALFIND_EXEC_REGION`         | Executable Private Memory (RWX)                        | Code Injection              | High     | +25   | T1055        | `malfind` region that is writable and executable, without executable header.                                                                                                                                                                                                                                                                                 |
+| `INJ_MALFIND_EXEC_REGION`         | Executable Private Memory                              | Code Injection              | Medium   | +10   | T1055        | Other `malfind` executable regions (heaps and shared sections often look like this).                                                                                                                                                                                                                                                                         |
+| `MEM_UNBACKED_EXEC_IMAGE`         | Unbacked Executable Image in Writable Memory           | Code Injection              | Critical | +40   | T1055.001    | `malfind` region starting with an `MZ` header, executable and writable (`PAGE_EXECUTE_READWRITE` / `WRITECOPY`), with no mapped file in `windows.vadinfo.VadInfo` for the same PID and start address (malfind alone when VadInfo was not run). Replaces the `INJ_MALFIND_EXEC_REGION` finding of that region.                                                |
+| `LINUX_HOOKED_SYSCALL`            | Kernel Rootkit Syscall Table Hook                      | Linux Threats               | Critical | +45   | T1014        | `linux.check_syscall` reports a hooked entry.                                                                                                                                                                                                                                                                                                                |
+| `LINUX_BASH_ANOMALY`              | Suspicious Linux Shell Command                         | Linux Threats               | High     | +30   | T1059.004    | Bash history with reverse shells, downloads piped to a shell, etc.                                                                                                                                                                                                                                                                                           |
+| `DRIVER_UNEXPECTED_PATH`          | Kernel Driver from Unexpected Location                 | Rootkit / Kernel            | High     | +30   | T1543.003    | A `windows.modules.Modules` entry has no path, or a path outside the Windows directory (`\SystemRoot\...`, `\??\C:\Windows\...`, `\WINDOWS\system32\...`) or in a writable folder of it (`\Windows\Temp\`). Bare file names (the boot loader's spelling for boot-start drivers such as `ACPI.sys`) and Microsoft Defender's ProgramData driver are accepted. |
+| `DRIVER_UNLINKED`                 | Kernel Driver Hidden from Module List                  | Rootkit / Kernel            | High     | +35   | T1014        | A `windows.driverscan.DriverScan` driver object starts outside every module of `windows.modules.Modules` and its name matches none of them. Needs both plugins; driver objects without a start address (built-in pseudo drivers) or without a readable `\Driver\` / `\FileSystem\` name (stale pool-scan hits) are ignored.                                  |
 
 ### Cumulative Risk Scoring & Severity Thresholds
 When detection rules trigger on a dump, Orochi calculates a cumulative risk score:
@@ -872,6 +883,14 @@ detection:
 - Each matching row becomes a triage finding named after the rule, so prefer specific conditions.
 
 ![Add hunting rule in the admin](images/114_hunting_rule_admin.png)
+
+### Triage Dispositions & Suppression Rules
+
+Analysts can mark individual triage findings as **Open**, **False Positive**, **Accepted**, or **Escalated** directly from the Triage Risk Dashboard or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`. When a finding is marked as a false positive, a **Suppression Rule** (`TriageSuppressionRule`) can be created automatically and managed under **Admin › Triage Suppression Rules**:
+
+- **Scopes**: `Global` (all dumps), `Host` (specific host entity), or `Case` (dumps linked to a specific investigation case).
+- **Matching**: matches `rule_id` and an optional substring/pattern on `entity_pattern`, with an optional `expires_at` timestamp and `is_active` toggle.
+- **Risk Score Recalculation**: active, non-expired suppression rules automatically mark matching findings as `false_positive` and exclude them from the dump's cumulative `risk_score`.
 
 ---
 
@@ -972,6 +991,33 @@ Administrators can also run specialized management commands via `docker compose 
   ```
 
 - **`reencrypt_service_keys`**: re-encrypt the service API keys with the current `DJANGO_SECRET_KEY` after a key rotation (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)).
+- **`run_scheduled_jobs`**: Run due periodic maintenance jobs (recycle bin purge, YARA feed sync, Volatility symbols & plugins sync) using Redis locks to prevent duplicate runs across multiple replicas:
+  ```bash
+  python manage.py run_scheduled_jobs
+  python manage.py run_scheduled_jobs --force recycle_bin
+  python manage.py run_scheduled_jobs --loop --interval 300
+  ```
+
+### Operations & Periodic Maintenance Dashboard (`/operations`)
+
+Superusers and staff can monitor system health and trigger periodic maintenance from **User Menu › Operations** (`/operations`):
+
+- **Media Storage (`MEDIA_ROOT`)**: total, used, and free disk space with visual utilization bar.
+- **Dask Workers**: live scheduler connectivity and active worker count.
+- **Recycle Bin & Snapshots**: count of soft-deleted dumps awaiting retention purge and stored `ResultRun` history snapshots.
+- **Periodic Maintenance Jobs**: status of `recycle_bin`, `yara_sync`, `symbols_sync`, and `plugins_sync` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers.
+- **PostgreSQL Table Footprint**: `pg_total_relation_size` for `website_value`, `website_resultrun`, `website_dump`, `website_tasklog`, and `easyaudit_crudevent` (cached in Redis for 60 seconds).
+
+![Operations and Periodic Maintenance Dashboard](images/122_admin_operations.png)
+
+### Audit Trail Explorer (`/audit`)
+
+Superusers and staff can inspect recent EasyAudit **CRUD** and **Login** events alongside semantic download/export audit entries from **User Menu › Audit Trail** (`/audit`):
+
+- Filter by source (`All`, `CRUD`, `Login`, `Semantic`), time window (`7` / `30` / `90` days), username, or keyword search.
+- Server-side paginated (50 rows/page) with 1-click formula-safe **Export CSV** (`?export=csv`).
+
+![Admin Audit Trail Explorer](images/123_admin_audit_trail.png)
 
 ### Continuous Verification
 The `tests` GitHub Actions workflow runs `ruff`, `manage.py check`, the missing migrations check and the whole pytest suite against PostgreSQL on every pull request. Docker images (`push.yml`, `push-dev.yml`) are built and published only if that workflow passes. CodeQL runs separately.

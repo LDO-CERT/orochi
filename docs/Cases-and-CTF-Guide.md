@@ -56,8 +56,8 @@ flowchart LR
 Cases are listed in the left sidebar under **Cases** and opened at `/case/<pk>`:
 
 1. Click the **➕** button next to **Cases** (`/case_create`) to open the creation modal.
-2. Enter a **Name**, optional **Folder**, **Description**, **Status** (`Open`, `In Progress`, `Closed`), **Collaborators**, and optionally enable the **CTF** flag.
-3. From the case header (`/case/<pk>`), click **Edit** (`/case_edit`) to update metadata or collaborators, use the status badge dropdown (`/case_change_status/<pk>`) to transition status, or click **Delete** (`/case_delete/<pk>`) to remove the case.
+2. Enter a **Name**, optional **Folder**, **Description**, **Status** (`Open`, `In Progress`, `Closed`), **Collaborators**, and optionally enable the **CTF** flag or tick **Share case dumps with collaborators** (also available via `share_dumps: true` on `PATCH /api/cases/{id}`), which grants collaborators `website.can_see` on actor-visible dumps in the case's folder and evidences.
+3. From the case header (`/case/<pk>`), click **Edit** (`/case_edit`) to update metadata, collaborators, or dump sharing, use the status badge dropdown (`/case_change_status/<pk>`) to transition status, or click **Delete** (`/case_delete/<pk>`) to remove the case.
 
 ![Case Detail View](images/084_case_detail.png)
 
@@ -188,6 +188,8 @@ When a **CAPE / Cuckoo Sandbox** service is configured in **Admin -> Services**:
 
 **CTF Mode** (`is_ctf=True`) transforms any Orochi case into an interactive, graded memory forensics exercise with questions, point-cost hints, answer hashing, brute-force throttling, and a live leaderboard.
 
+> **Dedicated App & Toggle (`ENABLE_CTF_APP`)**: CTF logic (models, scoring engine, canonical matcher, views, admin, templates, and `/api/cases/*/ctf/*` endpoints) lives in the dedicated `orochi.ctf` Django app. Production IR teams that do not use CTF training can set `ENABLE_CTF_APP=False` in `.envs/.local/.django` to hide CTF navigation links, case panels, row-action buttons, and CTF routes.
+
 ### Roles & Permissions in CTF Mode
 
 - **Instructor** (`can_manage`): The **Case Owner** (`case.user`) or any **Superuser**. Can create and delete questions, sees all hint texts automatically, and monitors the live leaderboard.
@@ -291,7 +293,7 @@ Connected analysts receive live leaderboard updates over WebSockets at `wss://<h
 
 ### Managing CTF Challenges via Django Admin & REST API
 
-- **Django Admin**: Superusers can manage questions, hints, discovery objectives, and audit read-only submissions under **WEBSITE -> CTF questions / CTF objectives / CTF submissions / CTF discovery submissions**.
+- **Django Admin**: Superusers can manage questions, hints, discovery objectives, and audit read-only submissions under **CTF -> CTF questions / CTF objectives / CTF submissions / CTF discovery submissions** (served by the dedicated `orochi.ctf` app, which can be toggled via `ENABLE_CTF_APP` in settings/environment).
 - **REST API** (supports both Session auth and `Authorization: Bearer oro_...`):
 
 | Method   | Endpoint                                             | Who               | Description                                                                                         |
