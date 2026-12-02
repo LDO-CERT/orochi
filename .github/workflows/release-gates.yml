@@ -153,7 +153,7 @@ jobs:
             scheduler:
               image: ${CANDIDATE_IMAGE}
               pull_policy: never
-              command: ["dask", "scheduler"]
+              command: ["dask", "scheduler", "--preload", "/app/compose/local/dask/daskworkerinit.py"]
           EOF
 
       - name: docker compose up
