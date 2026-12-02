@@ -222,7 +222,7 @@ def dump_playbooks(request, index):
                 "playbook": pb,
                 "plugins": resolved_plugins,
                 "plugin_names": [p.name for p in resolved_plugins],
-                "is_ready": len(resolved_plugins) > 0,
+                "is_ready": len(resolved_plugins) > 0 or bool(pb.get("workflow")),
                 # State and stored rows of each chained plugin on this dump (#1544)
                 "run_status": get_playbook_run_status(dump, pb["id"]),
             }

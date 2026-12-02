@@ -308,13 +308,15 @@ def create_custom_playbook(
     os_map = {"windows": "Windows", "linux": "Linux", "mac": "Mac"}
     normalized_os = os_map.get(operating_system.lower(), operating_system)
 
+    has_valid_workflow = False
     if workflow:
         from orochi.website.workflows import validate_workflow, workflow_plugin_names
 
         if errors := validate_workflow(workflow, normalized_os):
             raise ValueError(" ".join(errors))
+        has_valid_workflow = True
         plugin_names = plugin_names or workflow_plugin_names(workflow)
-    if not plugin_names:
+    if not plugin_names and not has_valid_workflow:
         raise ValueError("At least one plugin must be selected for the playbook.")
 
     matched_plugins = []
@@ -340,7 +342,7 @@ def create_custom_playbook(
         if plugin and plugin not in matched_plugins:
             matched_plugins.append(plugin)
 
-    if not matched_plugins:
+    if (plugin_names or not has_valid_workflow) and not matched_plugins:
         raise ValueError(f"None of the selected plugins match operating system '{normalized_os}'.")
 
     base_slug = slugify(name).replace("-", "_")[:50] or "custom_playbook"
@@ -453,6 +455,7 @@ def update_custom_playbook(
             user=user, playbook_id=db_pb.playbook_id, defaults={"auto_run": bool(auto_run_on_upload)}
         )
 
+    has_valid_workflow = bool(db_pb.workflow)
     if workflow is not None:
         if workflow:
             from orochi.website.workflows import validate_workflow, workflow_plugin_names
@@ -460,13 +463,15 @@ def update_custom_playbook(
             if errors := validate_workflow(workflow, db_pb.operating_system):
                 raise ValueError(" ".join(errors))
             db_pb.workflow = workflow
+            has_valid_workflow = True
             if plugin_names is None:
                 plugin_names = workflow_plugin_names(workflow)
         else:
             db_pb.workflow = None
+            has_valid_workflow = False
 
     if plugin_names is not None:
-        if not plugin_names:
+        if not plugin_names and not has_valid_workflow:
             raise ValueError("At least one plugin must be selected for the playbook.")
         matched_plugins = []
         for p_name in plugin_names:
@@ -491,9 +496,11 @@ def update_custom_playbook(
             if plugin and plugin not in matched_plugins:
                 matched_plugins.append(plugin)
 
-        if not matched_plugins:
+        if (plugin_names or not has_valid_workflow) and not matched_plugins:
             raise ValueError(f"None of the selected plugins match operating system '{db_pb.operating_system}'.")
         db_pb.plugins.set(matched_plugins)
+    elif workflow is not None and not has_valid_workflow and not db_pb.plugins.exists():
+        raise ValueError("At least one plugin must be selected for the playbook.")
 
     db_pb.version = (db_pb.version or 1) + 1
     db_pb.save()

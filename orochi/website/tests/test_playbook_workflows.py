@@ -345,3 +345,34 @@ def test_private_custom_playbook_isolated_across_endpoints(client, admin, analys
     client.force_login(admin)
     assert client.get(f"/api/playbooks/{pb['id']}").status_code == 200
     assert client.get(f"/api/playbooks/{pb['id']}/status/{dump.index}").status_code == 200
+
+
+def test_pluginless_triage_workflow_validates_and_saves(client, admin):
+    graph = {
+        "version": 1,
+        "nodes": [
+            {"id": "start", "type": "start", "position": {"x": 60, "y": 160}},
+            {"id": "triage", "type": "triage", "position": {"x": 320, "y": 160}},
+        ],
+        "edges": [{"from": "start", "port": "out", "to": "triage"}],
+    }
+    assert validate_workflow(graph, "Windows") == []
+
+    client.force_login(admin)
+    resp = client.post(
+        "/api/playbooks/",
+        data=json.dumps({"name": "Triage Only Flow", "operating_system": "Windows", "workflow": graph}),
+        content_type="application/json",
+    )
+    assert resp.status_code == 200, resp.content
+    body = resp.json()
+    assert body["plugins"] == []
+    assert body["workflow"] == graph
+
+    upd = client.put(
+        f"/api/playbooks/{body['id']}",
+        data=json.dumps({"name": "Triage Only Flow V2", "plugin_names": [], "workflow": graph}),
+        content_type="application/json",
+    )
+    assert upd.status_code == 200, upd.content
+    assert upd.json()["name"] == "Triage Only Flow V2"

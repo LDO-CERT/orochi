@@ -283,8 +283,10 @@
         if (!self.editable) return;
         var canvas = root.querySelector("#drawflow").getBoundingClientRect();
         var zoom = self.editor.zoom || 1;
-        var x = (canvas.width / 2 - self.editor.canvas_x) / zoom - 90 + Math.random() * 40;
-        var y = (canvas.height / 2 - self.editor.canvas_y) / zoom - 40 + Math.random() * 40;
+        var count = Object.keys((self.editor.drawflow.drawflow.Home || {}).data || {}).length;
+        var offset = (count % 6) * 28;
+        var x = (canvas.width / 2 - self.editor.canvas_x) / zoom - 90 + offset;
+        var y = (canvas.height / 2 - self.editor.canvas_y) / zoom - 40 + offset;
         self.addBlock(btn.getAttribute("data-block"), x, y);
       });
       btn.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", btn.getAttribute("data-block")); });

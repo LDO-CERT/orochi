@@ -47,21 +47,21 @@
 <li>
   <a href="{% url 'website:index' %}?tab=cases"
      onclick="if (typeof window.showSidebarTab === 'function') { event.preventDefault(); window.showSidebarTab('cases', true); }"
-     class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'case_detail' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+     class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'case_detail' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fas fa-briefcase text-sm transition-colors {% if request.resolver_match.url_name == 'case_detail' %}text-purple-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-purple-500{% endif %}"></i>
     <span>{% trans "Cases" %}</span>
   </a>
 </li>
 {% if not request.user|has_group:"ReadOnly" %}
 <li>
-  <a href="{% url 'users:plugins' username=request.user.username %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'plugins' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+  <a href="{% url 'users:plugins' username=request.user.username %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'plugins' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fa fa-dice-d20 text-sm transition-colors {% if request.resolver_match.url_name == 'plugins' %}text-emerald-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-emerald-500{% endif %}"></i>
     <span>{% trans "Plugins" %}</span>
   </a>
 </li>
 {% if request.user|has_role:"Admin" %}
 <li>
-  <a href="{% url 'website:list_symbols' %}" class="group inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'list_symbols' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+  <a href="{% url 'website:list_symbols' %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'list_symbols' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fas fa-shapes text-sm transition-colors {% if request.resolver_match.url_name == 'list_symbols' %}text-amber-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-amber-500{% endif %}"></i>
     <span>{% trans "Symbols" %}</span>
   </a>
@@ -69,26 +69,26 @@
 {% endif %}
 {% if settings.ENABLE_CTF_APP %}
 <li>
-  <a href="{% url 'ctf:ctf_challenges' %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'ctf_challenges' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+  <a href="{% url 'ctf:ctf_challenges' %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'ctf_challenges' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fa-solid fa-flag-checkered text-sm transition-colors {% if request.resolver_match.url_name == 'ctf_challenges' %}text-fuchsia-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-fuchsia-500{% endif %}"></i>
     <span>{% trans "CTF" %}</span>
   </a>
 </li>
 {% endif %}
 <li>
-  <a href="{% url 'website:list_playbooks' %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'list_playbooks' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+  <a href="{% url 'website:list_playbooks' %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'list_playbooks' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fa-solid fa-wand-magic-sparkles text-sm transition-colors {% if request.resolver_match.url_name == 'list_playbooks' %}text-indigo-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-indigo-500{% endif %}"></i>
     <span>{% trans "Playbooks" %}</span>
   </a>
 </li>
 <li>
-  <a href="{% url 'users:rules' username=request.user.username %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'rules' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+  <a href="{% url 'users:rules' username=request.user.username %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'rules' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fas fa-shield-halved text-sm transition-colors {% if request.resolver_match.url_name == 'rules' %}text-rose-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-rose-500{% endif %}"></i>
     <span>{% trans "Rules" %}</span>
   </a>
 </li>
 <li>
-  <a href="{% url 'website:watchlists' %}" class="group inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all{% if request.resolver_match.url_name == 'watchlists' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+  <a href="{% url 'website:watchlists' %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'watchlists' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fas fa-binoculars text-sm transition-colors {% if request.resolver_match.url_name == 'watchlists' %}text-cyan-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-cyan-500{% endif %}"></i>
     <span>{% trans "Watchlists" %}</span>
   </a>

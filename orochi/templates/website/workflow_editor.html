@@ -29,8 +29,10 @@
   #drawflow .wf-start .wf-title { color: #10b981; }
   #drawflow .wf-has-result .wf-title, #drawflow .wf-filter .wf-title, #drawflow .wf-if .wf-title { color: #d97706; }
   #drawflow .wf-run-plugins .wf-title { color: #4f46e5; }
+  #drawflow .drawflow-node svg { position: static; flex-shrink: 0; }
   #drawflow .drawflow-delete { background: #f43f5e; border: 0; }
   .wf-readonly [data-block] { opacity: .45; cursor: not-allowed; }
+  @media (min-width: 1024px) { .wf-layout { grid-template-columns: 180px minmax(0, 1fr) 280px; } }
 </style>
 {% endblock css %}
 
@@ -67,7 +69,7 @@
 
   <div id="wf-errors" class="hidden"></div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-[180px_1fr_280px] gap-3">
+  <div class="grid grid-cols-1 lg:grid-cols-[180px_1fr_280px] wf-layout gap-3">
     <div class="space-y-1.5" id="wf-palette">
       <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Blocks</p>
       {% for type, label, icon in palette %}
@@ -93,5 +95,5 @@
 {% block javascript %}
 {{ block.super }}
 <script src="{% static 'js/drawflow/drawflow.min.js' %}"></script>
-<script src="{% static 'js/orochi_workflow_editor.js' %}?v=20261202_1"></script>
+<script src="{% static 'js/orochi_workflow_editor.js' %}?v=20261202_2"></script>
 {% endblock javascript %}

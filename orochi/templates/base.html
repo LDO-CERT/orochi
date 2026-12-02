@@ -57,7 +57,7 @@
 
       <!-- Center: Global Vector Search Bar Trigger -->
       {% if request.user.is_authenticated %}
-      <div class="flex-1 min-w-0 max-w-xs xl:max-w-md mx-2 xl:mx-4 hidden sm:block">
+      <div class="flex-1 min-w-[160px] max-w-[240px] 2xl:max-w-sm mx-2 xl:mx-3 hidden sm:block">
         <button type="button" id="global_search_trigger" class="w-full flex items-center justify-between px-3 py-1.5 text-xs text-zinc-400 bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 border border-zinc-200 dark:border-zinc-700/80 rounded-xl transition-all shadow-2xs group cursor-pointer" title="Global Vector Search (Ctrl+K)">
           <span class="flex items-center gap-2 min-w-0 truncate">
             <i class="fas fa-magnifying-glass text-zinc-400 group-hover:text-blue-500 transition-colors shrink-0"></i>
@@ -90,7 +90,7 @@
         </button>
         {% endif %}
         <!-- Navigation Links (Desktop) -->
-        <ul class="hidden md:flex items-center space-x-1 md:space-x-2 font-medium">
+        <ul class="hidden md:flex items-center space-x-0.5 xl:space-x-1 font-medium">
           {% include "includes/_nav_links.html" with mobile=False %}
         </ul>
 

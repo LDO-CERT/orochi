@@ -301,3 +301,4 @@ tailwindcss/
 # Dumps staged for "From server folder"
 /uploads/*
 !/uploads/.gitkeep
+AUDIT_AND_ROADMAP.md

@@ -140,17 +140,21 @@ def test_changing_case_folder_revokes_old_folder_shares(owner, collab, shared):
 
 
 def test_api_edit_dump_folder_preserves_authorized_users_and_enforces_role(
-    client, owner, collab, readonly_user, reviewer_user
+    client, owner, collab, readonly_user, reviewer_user, django_user_model
 ):
     import json
 
     from orochi.website.models import CaseDumpShare
 
+    direct_user = django_user_model.objects.create_user("n_direct", password="pw")
     dump = _dump(owner)
+    assign_perm("can_see", direct_user, dump)
     assign_perm("can_see", collab, dump)
     assign_perm("can_see", readonly_user, dump)
     assign_perm("can_see", reviewer_user, dump)
     case = Case.objects.create(name=f"C_{uuid4().hex[:4]}", user=owner)
+    case.collaborators.add(collab)
+    Evidence.objects.create(case=case, dump=dump, plugin="windows.pslist.PsList")
     CaseDumpShare.objects.create(case=case, user=collab, dump=dump)
 
     # ReadOnly and Reviewer cannot PATCH dump metadata
@@ -171,12 +175,13 @@ def test_api_edit_dump_folder_preserves_authorized_users_and_enforces_role(
         content_type="application/json",
     )
     assert resp.status_code == 200, resp.content
+    assert user_can_see_dump(direct_user, dump)
     assert user_can_see_dump(collab, dump)
 
     # Explicitly keeping a case-shared user in authorized_users turns the share into a direct one
     resp = client.patch(
         f"/api/dumps/{dump.index}",
-        data=json.dumps({"authorized_users": [collab.pk]}),
+        data=json.dumps({"authorized_users": [direct_user.pk, collab.pk]}),
         content_type="application/json",
     )
     assert resp.status_code == 200, resp.content
