@@ -4,9 +4,11 @@ The middleware runs on every template response, so its cost must not grow with t
 results a user can see; task state changes reach the page over the notification WebSocket.
 """
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.template.response import TemplateResponse
@@ -102,15 +104,18 @@ def test_base_page_pushes_task_updates_and_polls_slowly(client, admin):
     client.force_login(admin)
     html = client.get(reverse("website:index")).content.decode()
 
-    # one notification socket per page, opened by base.html
-    assert html.count(f"/ws/notify/{admin.pk}/") == 1
-    assert "connectNotifySocket" in html and "TASK_EVENT_KINDS" in html
+    # one notification socket per page, opened by orochi_base.js (loaded once by base.html) for the user on <body>
+    assert html.count("js/orochi_base.js") == 1
+    assert f'data-authenticated="1" data-user-pk="{admin.pk}"' in html
+    js = (Path(settings.APPS_DIR) / "static" / "js" / "orochi_base.js").read_text()
+    assert js.count("/ws/notify/") == 1
+    assert "connectNotifySocket" in js and "TASK_EVENT_KINDS" in js
     # the fixed 5 s interval is gone: the poll is adaptive and pauses on hidden tabs
-    assert "}, 5000);" not in html
-    assert "POLL_WITH_SOCKET_MS = 30000" in html and "document.hidden" in html
+    assert "}, 5000);" not in js
+    assert "POLL_WITH_SOCKET_MS = 30000" in js and "document.hidden" in js
 
 
 def test_notification_socket_is_on_pages_other_than_the_workbench(client, admin):
     client.force_login(admin)
     html = client.get(reverse("website:list_playbooks")).content.decode()
-    assert f"/ws/notify/{admin.pk}/" in html
+    assert "js/orochi_base.js" in html and f'data-user-pk="{admin.pk}"' in html

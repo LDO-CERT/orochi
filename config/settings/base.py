@@ -80,7 +80,15 @@ THIRD_PARTY_APPS = [
 
 ENABLE_CTF_APP = env.bool("ENABLE_CTF_APP", default=True)
 API_RATE_LIMIT_PER_MINUTE = env.int("API_RATE_LIMIT_PER_MINUTE", default=300)
-CSP_REPORT_ONLY_POLICY = env("CSP_REPORT_ONLY_POLICY", default="")
+# Content-Security-Policy (D3/D6). CSP_POLICY is the header value; CSP_MODE picks how it is sent:
+#   "report-only" (default) -> Content-Security-Policy-Report-Only: violations are only reported
+#   "enforce"               -> Content-Security-Policy: violations are blocked
+#   "off"                   -> no header
+# Switch to "enforce" only after the pages you use show no violations in report-only mode.
+# CSP_REPORT_ONLY_POLICY is the pre-2.8.2 name of CSP_POLICY and is still read as a fallback.
+CSP_DEFAULT_POLICY = "script-src 'self'; object-src 'none'; base-uri 'self'"
+CSP_POLICY = env("CSP_POLICY", default=env("CSP_REPORT_ONLY_POLICY", default=CSP_DEFAULT_POLICY))
+CSP_MODE = env("CSP_MODE", default="report-only")
 
 LOCAL_APPS = [
     "orochi.users.apps.UsersConfig",
@@ -139,7 +147,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "orochi.website.middleware.UpdatesMiddleware",
     "orochi.website.middleware.APIRateLimitMiddleware",
-    "orochi.website.middleware.ContentSecurityPolicyReportOnlyMiddleware",
+    "orochi.website.middleware.ContentSecurityPolicyMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
     "easyaudit.middleware.easyaudit.EasyAuditMiddleware",

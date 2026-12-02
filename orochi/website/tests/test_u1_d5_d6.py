@@ -126,14 +126,15 @@ def test_d5_1_global_search_constant_query_count(admin):
 
 def test_d6_csp_report_only_middleware_and_palette_loading(client, admin, settings):
     """D6: CSP-Report-Only header is emitted only when configured; palette JS loads only for authenticated users."""
-    settings.CSP_REPORT_ONLY_POLICY = ""
+    settings.CSP_POLICY = ""
+    settings.CSP_MODE = "report-only"
     anon_resp = client.get("/accounts/login/")
     assert anon_resp.status_code == 200
     assert "Content-Security-Policy-Report-Only" not in anon_resp
     assert "orochi_search_palette.js" not in anon_resp.content.decode("utf-8")
 
     policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; object-src 'none'"
-    settings.CSP_REPORT_ONLY_POLICY = policy
+    settings.CSP_POLICY = policy
     client.force_login(admin)
     auth_resp = client.get(reverse("website:index"))
     assert auth_resp.status_code == 200

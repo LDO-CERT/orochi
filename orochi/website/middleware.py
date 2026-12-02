@@ -127,8 +127,21 @@ class APIRateLimitMiddleware:
         return response
 
 
-class ContentSecurityPolicyReportOnlyMiddleware:
-    """Optionally attach ``Content-Security-Policy-Report-Only`` when ``CSP_REPORT_ONLY_POLICY`` is configured (D6)."""
+CSP_MODE_REPORT_ONLY = "report-only"
+CSP_MODE_ENFORCE = "enforce"
+CSP_MODE_OFF = "off"
+CSP_HEADERS = {
+    CSP_MODE_REPORT_ONLY: "Content-Security-Policy-Report-Only",
+    CSP_MODE_ENFORCE: "Content-Security-Policy",
+}
+
+
+class ContentSecurityPolicyMiddleware:
+    """Attach ``CSP_POLICY`` as an enforcing or report-only Content-Security-Policy, as ``CSP_MODE`` says (D3/D6).
+
+    An unknown ``CSP_MODE`` falls back to report-only, so a typo never starts blocking scripts.
+    A header already set by the view is left alone.
+    """
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -137,7 +150,15 @@ class ContentSecurityPolicyReportOnlyMiddleware:
         response = self.get_response(request)
         from django.conf import settings
 
-        policy = (getattr(settings, "CSP_REPORT_ONLY_POLICY", "") or "").strip()
-        if policy and "Content-Security-Policy-Report-Only" not in response:
-            response["Content-Security-Policy-Report-Only"] = policy
+        policy = (getattr(settings, "CSP_POLICY", "") or "").strip()
+        mode = (getattr(settings, "CSP_MODE", CSP_MODE_REPORT_ONLY) or "").strip().lower()
+        if not policy or mode == CSP_MODE_OFF:
+            return response
+        header = CSP_HEADERS.get(mode, CSP_HEADERS[CSP_MODE_REPORT_ONLY])
+        if header not in response:
+            response[header] = policy
         return response
+
+
+# Pre-2.8.2 name, kept for settings files that still list it
+ContentSecurityPolicyReportOnlyMiddleware = ContentSecurityPolicyMiddleware

@@ -47,8 +47,8 @@
                     <button class="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-600" title="{% if w.enabled %}Disable{% else %}Enable{% endif %}"><i class="fas {% if w.enabled %}fa-pause{% else %}fa-play{% endif %}"></i></button></form>
                   <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ w.pk }}"><input type="hidden" name="action" value="retro">
                     <button class="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-600" title="Run on existing dumps"><i class="fas fa-clock-rotate-left"></i></button></form>
-                  <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ w.pk }}"><input type="hidden" name="action" value="delete">
-                    <button class="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100" title="Delete" onclick="return confirm('Delete watchlist {{ w.name|escapejs }} and its hits?')"><i class="fas fa-trash"></i></button></form>
+                  <form method="post" data-confirm="Delete watchlist {{ w.name }} and its hits?">{% csrf_token %}<input type="hidden" name="id" value="{{ w.pk }}"><input type="hidden" name="action" value="delete">
+                    <button class="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100" title="Delete"><i class="fas fa-trash"></i></button></form>
                 </div>
                 {% endif %}
               </td>
@@ -124,20 +124,5 @@
 
 {% block javascript %}
 {{ block.super }}
-<script>
-  (function () {
-    // Show the fields of the selected kind only
-    var kind = document.getElementById("id_kind");
-    if (!kind) return;
-    function sync() {
-      var yara = kind.value === "yara";
-      document.querySelector('[data-field="query"]').classList.toggle("hidden", yara);
-      ["yara_source", "custom_rule"].forEach(function (name) {
-        document.querySelector('[data-field="' + name + '"]').classList.toggle("hidden", !yara);
-      });
-    }
-    kind.addEventListener("change", sync);
-    sync();
-  })();
-</script>
+<script src="{% static 'js/orochi_watchlists.js' %}"></script>
 {% endblock javascript %}
