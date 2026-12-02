@@ -2,7 +2,7 @@
 {% if mobile %}
 <li>
   <a href="{% url 'website:index' %}?tab=cases"
-     onclick="if (typeof window.showSidebarTab === 'function') { event.preventDefault(); document.getElementById('mobile-nav-menu').classList.add('hidden'); window.showSidebarTab('cases', true); }"
+     data-sidebar-tab="cases" data-close-mobile-nav
      class="flex items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
     <i class="fas fa-briefcase w-4 text-purple-500"></i> {% trans "Cases" %}
   </a>
@@ -46,7 +46,7 @@
 {% else %}
 <li>
   <a href="{% url 'website:index' %}?tab=cases"
-     onclick="if (typeof window.showSidebarTab === 'function') { event.preventDefault(); window.showSidebarTab('cases', true); }"
+     data-sidebar-tab="cases"
      class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'case_detail' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
     <i class="fas fa-briefcase text-sm transition-colors {% if request.resolver_match.url_name == 'case_detail' %}text-purple-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-purple-500{% endif %}"></i>
     <span>{% trans "Cases" %}</span>

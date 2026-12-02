@@ -56,7 +56,7 @@
     <div class="flex items-center justify-between mb-3">
       <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100">Changes between consecutive dumps</h2>
       {% if dumps|length > 1 %}
-      <form class="flex items-center gap-2 text-xs" onsubmit="event.preventDefault(); var a=this.a.value, b=this.b.value; if (a && b && a !== b) { window.location = '{% url 'website:temporal_diff' index_a='AAA' index_b='BBB' %}'.replace('AAA', encodeURIComponent(a)).replace('BBB', encodeURIComponent(b)); }">
+      <form id="host-diff-form" class="flex items-center gap-2 text-xs" data-diff-url="{% url 'website:temporal_diff' index_a='AAA' index_b='BBB' %}">
         <span class="text-zinc-500">Compare</span>
         <select name="a" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
           {% for d in dumps %}<option value="{{ d.index }}">{{ d.name }}</option>{% endfor %}
@@ -130,21 +130,6 @@
 {{ block.super }}
 {% if chart %}
 <script src="{% static 'js/plotly/plotly-2.34.0.min.js' %}"></script>
-<script>
-  (function () {
-    var data = JSON.parse(document.getElementById("host-risk-data").textContent);
-    var dark = document.documentElement.classList.contains("dark");
-    Plotly.newPlot("host-risk-chart", [{
-      x: data.x, y: data.y, text: data.text, mode: "lines+markers", type: "scatter",
-      hovertemplate: "%{text}<br>Risk %{y}<extra></extra>", line: { color: "#2563eb" }
-    }], {
-      margin: { l: 40, r: 10, t: 10, b: 40 },
-      paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
-      font: { color: dark ? "#d4d4d8" : "#3f3f46", size: 11 },
-      yaxis: { title: "Risk score", rangemode: "tozero", gridcolor: dark ? "#3f3f46" : "#e4e4e7" },
-      xaxis: { gridcolor: dark ? "#3f3f46" : "#e4e4e7" }
-    }, { displayModeBar: false, responsive: true });
-  })();
-</script>
 {% endif %}
+<script src="{% static 'js/orochi_host_detail.js' %}"></script>
 {% endblock javascript %}

@@ -358,11 +358,7 @@
     function initializeDataTable(columns) {
       const notFilter = ["orochi_color", "__children", "actions", "Loading", "Empty", "Disabled", "Not started"];
       const pluginLower = String(window.selectedPlugin || "").toLowerCase();
-      const escapeHtmlCell = (v) => String(v ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+      const escapeHtmlCell = window.OrochiSafe.escapeHtml;
 
       const extraColumnDefs = [];
       columns.forEach(function (colName, idx) {
@@ -417,7 +413,7 @@
               const rawPid = String(data).trim();
               const singleDump = (window.selectedIndexes && window.selectedIndexes.length === 1) ? window.selectedIndexes[0] : "";
               if (singleDump && /^\d+$/.test(rawPid) && parseInt(rawPid, 10) > 0) {
-                return '<button type="button" onclick="window.openProcessDossierModal(\'' + escapeHtmlCell(singleDump) + '\', ' + parseInt(rawPid, 10) + ')" class="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 transition cursor-pointer" title="Open Process 360° Dossier (PID ' + escapeHtmlCell(rawPid) + ')"><i class="fa-solid fa-address-card text-[9px]"></i><span>' + escapeHtmlCell(rawPid) + '</span></button>';
+                return '<button type="button" data-action="openProcessDossier" data-dump="' + escapeHtmlCell(singleDump) + '" data-pid="' + parseInt(rawPid, 10) + '" class="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 transition cursor-pointer" title="Open Process 360° Dossier (PID ' + escapeHtmlCell(rawPid) + ')"><i class="fa-solid fa-address-card text-[9px]"></i><span>' + escapeHtmlCell(rawPid) + '</span></button>';
               }
               return '<span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700/60 text-zinc-800 dark:text-zinc-200">' + escapeHtmlCell(data) + '</span>';
             }
@@ -447,6 +443,9 @@
           });
         }
       };
+      window.OrochiActions.register("openProcessDossier", function (el) {
+        window.openProcessDossierModal(el.dataset.dump, el.dataset.pid);
+      });
 
       const triggerServerExport = function (fmt, dt) {
         const params = new URLSearchParams();
@@ -561,18 +560,8 @@
         "columnDefs": [
           {
             "targets": "maxmind",
-            "render": function (data, type, row, meta) {
-              if (!data) return data;
-              var tmp_data = String(data).replace(/^"(.*)"$/, '$1').trim();
-              if (tmp_data && tmp_data.indexOf(':') !== -1 && !tmp_data.includes('::') && !tmp_data.startsWith('groups:')) {
-                tmp_data = tmp_data.split(':')[0];
-              }
-              if (!(["0.0.0.0", "*", "::", "-", "None", ""].includes(tmp_data)) && !tmp_data.startsWith('groups:') && !tmp_data.startsWith('/')) {
-                return data + ' <a class="text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 focus:ring-2 focus:outline-none focus:ring-blue-500/30 font-medium rounded-lg text-xs px-2 py-1 text-center transition-colors border border-blue-200 dark:border-blue-800/60 inline-flex items-center maxmind-info ml-1" title="GeoIP / MaxMind lookup" data-ip="' + tmp_data + '" href="#"><i class="fa-solid fa-map-location"></i></a>';
-              } else {
-                return data;
-              }
-            }
+            // Escapes the plugin value and the lookup address (orochi_safe_html.js)
+            "render": window.OrochiSafe.maxmindCell
           },
           {
             "targets": "orochi_color",

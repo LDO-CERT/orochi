@@ -1,4 +1,3 @@
-import json
 import logging
 
 from django.contrib import messages
@@ -168,7 +167,6 @@ def list_playbooks(request):
                 "custom": custom_count,
             },
             "plugins_by_os": plugins_by_os,
-            "plugins_by_os_json": json.dumps(plugins_by_os),
             "readonly": not is_not_readonly(request.user),
         },
     )
