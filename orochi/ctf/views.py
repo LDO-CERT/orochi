@@ -596,8 +596,9 @@ def ctf_challenge_start(request, pk):
         private_case = ctf.start_challenge(challenge, request.user)
     except PermissionError as exc:
         raise PermissionDenied(str(exc)) from exc
-    except ValueError as exc:
-        return HttpResponseBadRequest(str(exc))
+    except ValueError:
+        logger.warning("ctf_challenge_start: invalid challenge %s", pk, exc_info=True)
+        return HttpResponseBadRequest("This case is not a CTF challenge.", content_type="text/plain")
     url = reverse("website:case_detail", args=[private_case.pk])
     if getattr(request, "htmx", False):
         response = HttpResponse(status=204)

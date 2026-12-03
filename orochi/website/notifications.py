@@ -1,6 +1,5 @@
-import html
 import logging
-import re
+from html.parser import HTMLParser
 
 import requests
 from django.conf import settings
@@ -16,32 +15,59 @@ from orochi.website.models import Service
 
 logger = logging.getLogger(__name__)
 
-_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
-_BOLD_RE = re.compile(r"<(?:b|strong)(?:\s[^>]*)?>(.*?)</(?:b|strong)>", re.IGNORECASE | re.DOTALL)
-_ITALIC_RE = re.compile(r"<(?:i|em)(?:\s[^>]*)?>(.*?)</(?:i|em)>", re.IGNORECASE | re.DOTALL)
-_CODE_RE = re.compile(r"<code(?:\s[^>]*)?>(.*?)</code>", re.IGNORECASE | re.DOTALL)
-_TAG_RE = re.compile(r"<[^>]+>")
+
+class _NotificationHtmlConverter(HTMLParser):
+    """Linear-time HTML stripper/Slack converter avoiding regex backtracking."""
+
+    def __init__(self, *, slack: bool = False):
+        super().__init__(convert_charrefs=True)
+        self._slack = slack
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        if t == "br":
+            self._parts.append("\n")
+        elif self._slack:
+            if t in ("b", "strong"):
+                self._parts.append("*")
+            elif t in ("i", "em"):
+                self._parts.append("_")
+            elif t == "code":
+                self._parts.append("`")
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self._slack:
+            return
+        t = tag.lower()
+        if t in ("b", "strong"):
+            self._parts.append("*")
+        elif t in ("i", "em"):
+            self._parts.append("_")
+        elif t == "code":
+            self._parts.append("`")
+
+    def handle_data(self, data: str) -> None:
+        self._parts.append(data)
+
+
+def _convert_html(text: str, *, slack: bool) -> str:
+    if not text:
+        return ""
+    parser = _NotificationHtmlConverter(slack=slack)
+    parser.feed(str(text))
+    parser.close()
+    return "".join(parser._parts).strip()
 
 
 def html_to_slack_mrkdwn(text: str) -> str:
     """Convert HTML notification text to Slack mrkdwn with no raw HTML tags (Issue #1664)."""
-    if not text:
-        return ""
-    out = _BR_RE.sub("\n", str(text))
-    out = _BOLD_RE.sub(r"*\1*", out)
-    out = _ITALIC_RE.sub(r"_\1_", out)
-    out = _CODE_RE.sub(r"`\1`", out)
-    out = _TAG_RE.sub("", out)
-    return html.unescape(out).strip()
+    return _convert_html(text, slack=True)
 
 
 def html_to_plain_text(text: str) -> str:
     """Strip HTML tags for plain-text email bodies."""
-    if not text:
-        return ""
-    out = _BR_RE.sub("\n", str(text))
-    out = _TAG_RE.sub("", out)
-    return html.unescape(out).strip()
+    return _convert_html(text, slack=False)
 
 
 def sign_webhook_payload(secret: str, body: bytes) -> str:

@@ -48,27 +48,7 @@ window.Swal = Swal.mixin({
 });
 
 function sanitizeToastHtml(raw) {
-  if (raw == null) return '';
-  var doc = new DOMParser().parseFromString(String(raw), 'text/html');
-  var allowed = { B: true, STRONG: true, I: true, EM: true, BR: true, CODE: true };
-  function walk(node) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return '';
-    var tag = node.tagName;
-    var inner = '';
-    for (var i = 0; i < node.childNodes.length; i++) {
-      inner += walk(node.childNodes[i]);
-    }
-    if (tag === 'BR') return '<br>';
-    if (allowed[tag]) return '<' + tag.toLowerCase() + '>' + inner + '</' + tag.toLowerCase() + '>';
-    return inner;
-  }
-  return walk(doc.body);
+  return window.OrochiSafe.sanitizeToastHtml(raw);
 }
 
 function toast(options) {

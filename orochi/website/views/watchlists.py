@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.forms import WatchlistForm
@@ -52,7 +53,7 @@ def watchlists(request):
                 watchlist.save()
                 form.save_m2m()
                 messages.success(request, f"Watchlist '{watchlist.name}' saved.")
-                return redirect(f"{request.path}?watchlist={watchlist.pk}")
+                return redirect(f"{reverse('website:watchlists')}?watchlist={watchlist.pk}")
             editing = instance
         else:
             watchlist = _int_pk_or_404(own, request.POST.get("id"))
@@ -69,7 +70,7 @@ def watchlists(request):
             elif action == "retro":
                 _queue_retro_run(watchlist)
                 messages.success(request, f"Watchlist '{watchlist.name}' is running on the existing dumps.")
-            return redirect(f"{request.path}?watchlist={watchlist.pk}")
+            return redirect(f"{reverse('website:watchlists')}?watchlist={watchlist.pk}")
     else:
         initial = {"query": request.GET.get("query", ""), "name": request.GET.get("query", "")[:150]}
         form = WatchlistForm(instance=editing, initial=None if editing else initial, user=request.user)

@@ -517,7 +517,10 @@ def export_plugin_result(request):
     if not indexes or not plugin_name:
         return HttpResponseBadRequest("Missing required parameters: indexes and plugin.")
     if fmt not in ("csv", "json", "xlsx", "xml"):
-        return HttpResponseBadRequest(f"Unsupported export format: {fmt}")
+        return HttpResponseBadRequest(
+            "Unsupported export format. Allowed formats: csv, json, xlsx, xml.",
+            content_type="text/plain",
+        )
 
     plugin = get_object_or_404(Plugin, name=plugin_name)
     allowed_dumps = get_objects_for_user(request.user, "website.can_see")
@@ -925,8 +928,9 @@ def get_hex(request, index):
         start = int(request.GET.get("start", 0)) * 16
         draw = int(request.GET.get("draw", 0))
         length = int(request.GET.get("length", 50)) * 16
-    except ValueError as e:
-        return JsonResponse({"status_code": 404, "error": str(e)})
+    except ValueError:
+        logger.warning("get_hex: invalid pagination parameters for %s", index, exc_info=True)
+        return JsonResponse({"status_code": 404, "error": "Invalid pagination parameters."})
 
     if length <= 0:
         length = 50 * 16

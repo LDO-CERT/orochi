@@ -33,6 +33,29 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  function safeInternalUrl(url, fallback) {
+    if (window.OrochiSafe && typeof window.OrochiSafe.safeInternalUrl === "function") {
+      return window.OrochiSafe.safeInternalUrl(url, fallback);
+    }
+    var fb = fallback == null ? "" : String(fallback);
+    if (typeof url !== "string") return fb;
+    var trimmed = url.trim();
+    if (!trimmed || trimmed.charAt(0) !== "/" || trimmed.charAt(1) === "/" || trimmed.charAt(1) === "\\") {
+      return fb;
+    }
+    try {
+      var parsed = new URL(trimmed, "https://orochi.invalid");
+      if (parsed.origin !== "https://orochi.invalid") return fb;
+      return parsed.pathname + parsed.search + parsed.hash;
+    } catch (e) {
+      return fb;
+    }
+  }
+
+  function iconClass(type) {
+    return Object.prototype.hasOwnProperty.call(ICONS, type) ? ICONS[type] : "fa-square";
+  }
+
   function shortName(plugin) {
     var parts = String(plugin || "").split(".");
     return parts.length > 1 ? parts.slice(-2).join(".") : String(plugin || "");
@@ -89,7 +112,7 @@
 
   WorkflowEditor.prototype.nodeHtml = function (type, cfg) {
     var label = (this.blocks[type] || {}).label || type;
-    return '<div class="wf-node"><div class="wf-title"><i class="fa-solid ' + (ICONS[type] || "fa-square") + '"></i> ' +
+    return '<div class="wf-node"><div class="wf-title"><i class="fa-solid ' + iconClass(type) + '"></i> ' +
       esc(label) + '</div><div class="wf-summary">' + esc(this.summary(type, cfg)) + "</div></div>";
   };
 
@@ -201,7 +224,7 @@
     var cfg = node.data.config || {};
     var dis = this.editable ? "" : " disabled";
     var html = '<div class="space-y-3"><div class="text-xs font-bold text-zinc-800 dark:text-zinc-100"><i class="fa-solid ' +
-      (ICONS[type] || "") + '"></i> ' + esc((this.blocks[type] || {}).label || type) +
+      iconClass(type) + '"></i> ' + esc((this.blocks[type] || {}).label || type) +
       ' <span class="font-mono font-normal text-zinc-400">' + esc(node.data.nid) + "</span></div>";
     var plugins = this.osPlugins();
     var pluginOptions = function (selected, multiple) {
@@ -212,7 +235,7 @@
     };
     var field = function (label, input, help) {
       return '<label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">' +
-        esc(label) + "</span>" + input + (help ? '<span class="block text-[11px] text-zinc-500 mt-1">' + help + "</span>" : "") + "</label>";
+        esc(label) + "</span>" + input + (help ? '<span class="block text-[11px] text-zinc-500 mt-1">' + esc(help) + "</span>" : "") + "</label>";
     };
     var options = function (values, labels, selected) {
       return values.map(function (v) {
@@ -380,7 +403,15 @@
       return;
     }
     box.className = "text-xs rounded-lg p-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300";
-    box.innerHTML = "<ul class=\"list-disc ps-4 space-y-0.5\">" + errors.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>";
+    box.textContent = "";
+    var list = document.createElement("ul");
+    list.className = "list-disc ps-4 space-y-0.5";
+    errors.forEach(function (e) {
+      var li = document.createElement("li");
+      li.textContent = String(e == null ? "" : e);
+      list.appendChild(li);
+    });
+    box.appendChild(list);
   };
 
   WorkflowEditor.prototype.request = function (method, url, body) {
@@ -427,7 +458,13 @@
     call.then(function (res) {
       if (!res.ok) { self.showErrors([res.json.errors || res.json.detail || "Save failed."]); return; }
       self.showErrors([], "Saved.");
-      if (!id && res.json.id) window.location = root.getAttribute("data-editor-url").replace("__ID__", encodeURIComponent(res.json.id));
+      if (!id && res.json.id) {
+        var nextUrl = safeInternalUrl(
+          (root.getAttribute("data-editor-url") || "").replace("__ID__", encodeURIComponent(res.json.id)),
+          ""
+        );
+        if (nextUrl) window.location.assign(nextUrl);
+      }
     }).catch(function () {
       self.showErrors(["Save request failed."]);
     });
@@ -438,7 +475,11 @@
     var root = document.getElementById("workflow-editor");
     var dataEl = document.getElementById("workflow-editor-data");
     if (root && dataEl && window.Drawflow) {
-      window.orochiWorkflowEditor = new WorkflowEditor(root, JSON.parse(dataEl.textContent));
+      try {
+        window.orochiWorkflowEditor = new WorkflowEditor(root, JSON.parse(dataEl.textContent || "{}"));
+      } catch (e) {
+        /* ignore malformed bootstrap JSON */
+      }
     }
   });
 })();

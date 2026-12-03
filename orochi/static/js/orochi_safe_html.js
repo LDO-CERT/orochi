@@ -85,7 +85,97 @@
     return flattenError(picked) || fallback;
   }
 
-  var api = { escapeHtml: escapeHtml, maxmindCell: maxmindCell, errorMessage: errorMessage };
+  // Validate same-origin root-relative URLs (rejects "//", "/\", and non-relative schemes).
+  function safeInternalUrl(url, fallback) {
+    var fb = fallback == null ? "" : String(fallback);
+    if (typeof url !== "string") return fb;
+    var trimmed = url.trim();
+    if (!trimmed || trimmed.charAt(0) !== "/" || trimmed.charAt(1) === "/" || trimmed.charAt(1) === "\\") {
+      return fb;
+    }
+    try {
+      var parsed = new URL(trimmed, "https://orochi.invalid");
+      if (parsed.origin !== "https://orochi.invalid") return fb;
+      return parsed.pathname + parsed.search + parsed.hash;
+    } catch (e) {
+      return fb;
+    }
+  }
+
+  var ALLOWED_TOAST_TAGS = { b: true, strong: true, i: true, em: true, code: true, br: true };
+
+  /*
+   * Linear-time allowlist HTML sanitizer for toast messages (no DOMParser or innerHTML).
+   * Preserves only <b>, <strong>, <i>, <em>, <code>, <br> (no attributes); strips all
+   * other tags and escapes untrusted angle brackets and quotes.
+   */
+  function sanitizeToastHtml(raw) {
+    if (raw == null) return "";
+    var src = String(raw);
+    var out = "";
+    var stack = [];
+    var pos = 0;
+    while (pos < src.length) {
+      var lt = src.indexOf("<", pos);
+      if (lt === -1) {
+        out += escapeHtml(src.slice(pos));
+        break;
+      }
+      if (lt > pos) {
+        out += escapeHtml(src.slice(pos, lt));
+      }
+      var gt = src.indexOf(">", lt + 1);
+      if (gt === -1) {
+        out += escapeHtml(src.slice(lt));
+        break;
+      }
+      var nextLt = src.indexOf("<", lt + 1);
+      if (nextLt !== -1 && nextLt < gt) {
+        out += escapeHtml(src.slice(lt, nextLt));
+        pos = nextLt;
+        continue;
+      }
+      var token = src.slice(lt + 1, gt).trim();
+      var match = /^(\/?)\s*([a-zA-Z][a-zA-Z0-9]*)(?:\s[^>]*)?\/?$/.exec(token);
+      if (!match) {
+        out += escapeHtml(src.slice(lt, gt + 1));
+        pos = gt + 1;
+        continue;
+      }
+      var isClosing = match[1] === "/";
+      var tag = match[2].toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(ALLOWED_TOAST_TAGS, tag)) {
+        pos = gt + 1;
+        continue;
+      }
+      if (tag === "br") {
+        if (!isClosing) out += "<br>";
+      } else if (!isClosing) {
+        out += "<" + tag + ">";
+        stack.push(tag);
+      } else {
+        var idx = stack.lastIndexOf(tag);
+        if (idx !== -1) {
+          while (stack.length > idx) {
+            out += "</" + stack.pop() + ">";
+          }
+        }
+      }
+      pos = gt + 1;
+    }
+    while (stack.length) {
+      out += "</" + stack.pop() + ">";
+    }
+    return out;
+  }
+
+  var api = {
+    escapeHtml: escapeHtml,
+    maxmindCell: maxmindCell,
+    errorMessage: errorMessage,
+    safeInternalUrl: safeInternalUrl,
+    sanitizeToastHtml: sanitizeToastHtml,
+  };
   root.OrochiSafe = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

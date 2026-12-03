@@ -123,6 +123,15 @@ def test_slack_payload_contains_no_html_tags(admin):
     assert html_to_slack_mrkdwn("<b>hello</b>") == "*hello*"
 
 
+def test_html_notification_converters_linear_on_adversarial_input():
+    from orochi.website.notifications import html_to_plain_text
+
+    assert html_to_slack_mrkdwn("<b>ok</b> <i>x</i> <code>y</code><br>done") == "*ok* _x_ `y`\ndone"
+    assert html_to_plain_text("<b>ok</b><br>next") == "ok\nnext"
+    assert html_to_plain_text("<" * 50000) == "<" * 50000
+    assert html_to_slack_mrkdwn("<b " * 20000) == ""
+
+
 def test_critical_finding_triggers_notification_respecting_preferences(admin):
     """Regression test (#1566): Critical finding notifies enabled channels and skips disabled ones."""
     admin.enable_notifications = True

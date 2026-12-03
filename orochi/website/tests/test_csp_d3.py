@@ -283,3 +283,70 @@ def test_empty_rules_upload_returns_a_readable_error(client, admin):
     resp = client.post("/api/rules/", {})
     assert resp.status_code in (400, 422)
     assert resp.json()["detail"][0]["msg"]
+
+
+def test_safe_internal_url_and_sanitize_toast_html_with_node():
+    script = f"""
+      const s = require({json.dumps(str(SAFE_HTML_JS))});
+      console.log(JSON.stringify({{
+        rel: s.safeInternalUrl("/index?tab=cases#top", ""),
+        protoRel: s.safeInternalUrl("//evil.example/pwn", "fb"),
+        slashBack: s.safeInternalUrl("/\\\\evil.example", "fb"),
+        absUrl: s.safeInternalUrl("https://evil.example/x", "fb"),
+        jsUrl: s.safeInternalUrl("javascript:alert(1)", "fb"),
+        toastAllowed: s.sanitizeToastHtml("Run <b style='x'>OK</b><br><code>pslist</code>"),
+        toastXss: s.sanitizeToastHtml("<img src=x onerror=alert(1)><script>alert(2)</script> a < b"),
+        toastUnclosed: s.sanitizeToastHtml("<b>bold"),
+      }}));
+    """
+    res = _run_node(script)
+    assert res["rel"] == "/index?tab=cases#top"
+    assert res["protoRel"] == res["slashBack"] == res["absUrl"] == res["jsUrl"] == "fb"
+    assert res["toastAllowed"] == "Run <b>OK</b><br><code>pslist</code>"
+    assert res["toastXss"] == "alert(2) a &lt; b"
+    assert "<img" not in res["toastXss"] and "<script" not in res["toastXss"]
+    assert res["toastUnclosed"] == "<b>bold</b>"
+
+
+def test_export_unsupported_format_does_not_reflect_payload(client, admin, dump):
+    Plugin.objects.get_or_create(name="windows.pslist.PsList", defaults={"operating_system": "Windows"})
+    client.force_login(admin)
+    resp = client.get(
+        reverse("website:export_plugin_result"),
+        {"indexes[]": [str(dump.index)], "plugin": "windows.pslist.PsList", "format": "<script>alert(1)</script>"},
+    )
+    assert resp.status_code == 400
+    assert resp["Content-Type"].startswith("text/plain")
+    assert b"<script>" not in resp.content
+
+
+def test_get_hex_invalid_params_hide_exception_text(client, admin, dump):
+    client.force_login(admin)
+    resp = client.get(reverse("website:get_hex", kwargs={"index": dump.index}), {"start": "notanint"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status_code"] == 404
+    assert body["error"] == "Invalid pagination parameters."
+
+
+def test_ctf_regex_matcher_guards_nested_quantifiers():
+    from orochi.ctf.matcher import matches_objective
+
+    assert matches_objective(
+        "process",
+        {"regex": r"evil\d+\.exe"},
+        "windows.pslist.PsList",
+        {"ImageFileName": "evil42.exe"},
+    )
+    assert not matches_objective(
+        "process",
+        {"regex": r"^(a+)+$"},
+        "windows.pslist.PsList",
+        {"ImageFileName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa!"},
+    )
+    assert not matches_objective(
+        "process",
+        {"regex": "a" * 300},
+        "windows.pslist.PsList",
+        {"ImageFileName": "a" * 300},
+    )
