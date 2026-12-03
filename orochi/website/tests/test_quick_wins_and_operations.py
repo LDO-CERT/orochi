@@ -118,10 +118,15 @@ def test_c1_periodic_jobs_and_operations_dashboard(client, admin, django_user_mo
 
     # Admin sees Operations dashboard
     client.force_login(admin)
-    with patch("orochi.api.routers.tasks.get_dask_cluster_state", return_value={"connected": True, "workers": []}):
+    from orochi.api.models import WorkerInfo
+
+    worker = WorkerInfo(name="w1", address="tcp://10.0.0.2:4000")
+    with patch("orochi.api.routers.tasks.get_dask_cluster_state", return_value=([worker], {}, {}, 0)):
         resp = client.get(reverse("website:operations"))
     assert resp.status_code == 200
-    assert "Operations &amp; Periodic Maintenance" in resp.content.decode("utf-8")
+    page = resp.content.decode("utf-8")
+    assert "Operations &amp; Periodic Maintenance" in page
+    assert "1 Active" in page and "Disconnected" not in page
 
     # Force-run recycle_bin job via POST
     resp_post = client.post(reverse("website:operations"), {"job": "recycle_bin"})
@@ -134,6 +139,7 @@ def test_c1_periodic_jobs_and_operations_dashboard(client, admin, django_user_mo
 
     # Management command --force works
     call_command("run_scheduled_jobs", "--force", "recycle_bin")
-    with patch("orochi.api.routers.tasks.get_dask_cluster_state", return_value={"connected": False, "workers": []}):
+    with patch("orochi.api.routers.tasks.get_dask_cluster_state", return_value=([], {}, {}, 0)):
         metrics = collect_operations_metrics()
+    assert metrics["dask_state"]["connected"] is False
     assert "disk" in metrics and "db_sizes" in metrics and len(metrics["jobs"]) == len(PERIODIC_JOBS)

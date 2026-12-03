@@ -326,6 +326,11 @@ document.addEventListener('DOMContentLoaded', function() {
     try {
       const pack = JSON.parse(await file.text());
       const preview = await send(pack, true);
+      const c = preview.created;
+      if (!(c.playbooks || c.watchlists || c.hunting_rules || c.suppressions)) {
+        window.alert(`Nothing to import from ${file.name}.\n\n${summary(preview)}`);
+        return;
+      }
       if (!window.confirm(`Import ${file.name}?\n\nWill create: ${summary(preview)}`)) return;
       const report = await send(pack, false);
       window.alert(`Imported: ${summary(report)}`);

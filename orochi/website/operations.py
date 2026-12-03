@@ -376,9 +376,17 @@ def collect_operations_metrics() -> dict[str, Any]:
     recycle_bin_count = Dump.all_objects.filter(deleted_at__isnull=False).count()
 
     try:
-        dask_state = get_dask_cluster_state()
+        # get_dask_cluster_state returns (workers, task_to_worker, scheduler_tasks, running) and an empty
+        # worker list when the scheduler cannot be reached.
+        workers, _task_to_worker, _scheduler_tasks, running = get_dask_cluster_state()
+        dask_state = {
+            "connected": bool(workers),
+            "workers": workers,
+            "running": running,
+            "error": "" if workers else "Scheduler unreachable or no worker connected",
+        }
     except Exception as exc:
-        dask_state = {"connected": False, "error": str(exc), "workers": []}
+        dask_state = {"connected": False, "error": str(exc), "workers": [], "running": 0}
 
     from datetime import timedelta
 
