@@ -65,7 +65,9 @@ RUN NGINX_VERSION=$(nginx -v 2>&1 | cut -d'/' -f2) && \
 FROM nginx:latest AS nginx
 
 # Installa le sole librerie di runtime necessarie
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     libcurl4 \
     libgeoip1 \
     liblmdb0 \

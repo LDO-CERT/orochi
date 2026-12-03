@@ -280,10 +280,22 @@ jobs:
           prev="$PREVIOUS_TAG"
           if [ -z "$prev" ]; then
             # Releases are tagged both v2.4.0 and v.2.8.1: sort on the number without the prefix
-            prev="$(git tag --list 'v*' | grep -vxF "$GITHUB_REF_NAME" \
-              | awk '{ n = $0; sub(/^v\.?/, "", n); print n, $0 }' | sort -V -k1,1 | tail -n 1 | cut -d' ' -f2)"
+            # and pick the latest tag that is already published to the registry (avoids racing a
+            # concurrent tag push whose images are still building).
+            while read -r tag; do
+              [ -n "$tag" ] || continue
+              if docker manifest inspect "$PREVIOUS_REPO:$tag" >/dev/null 2>&1; then
+                prev="$tag"
+                break
+              fi
+              echo "Skipping unpublished tag $PREVIOUS_REPO:$tag"
+            done < <(
+              git tag --list 'v*' | grep -vxF "$GITHUB_REF_NAME" \
+                | awk '{ n = $0; sub(/^v\.?/, "", n); print n, $0 }' \
+                | sort -V -k1,1 | tac | cut -d' ' -f2
+            )
           fi
-          [ -n "$prev" ] || { echo "::error::no previous v* tag to upgrade from"; exit 1; }
+          [ -n "$prev" ] || { echo "::error::no previous published v* tag to upgrade from"; exit 1; }
           echo "Upgrading from $PREVIOUS_REPO:$prev"
           echo "PREVIOUS_TAG=$prev" >> "$GITHUB_ENV"
           echo "PREVIOUS_IMAGE=$PREVIOUS_REPO:$prev" >> "$GITHUB_ENV"
