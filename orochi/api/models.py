@@ -1258,6 +1258,12 @@ class TriageFindingOut(Schema):
     evidence_snippet: str | None = None
     entity: str | None = None
     created_at: str
+    # Identity and disposition (U2): fingerprint stays the same across re-evaluations
+    fingerprint: str = ""
+    status: str = "open"
+    disposition_note: str = ""
+    case_id: int | None = None
+    case_finding_id: int | None = None
 
 
 class TriageReportOut(Schema):

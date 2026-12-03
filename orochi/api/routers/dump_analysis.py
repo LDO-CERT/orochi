@@ -338,8 +338,13 @@ def _build_triage_report(dump):
                 "evidence_snippet": f.evidence_snippet,
                 "entity": f.entity,
                 "created_at": f.created_at.isoformat() if f.created_at else "",
+                "fingerprint": f.fingerprint,
+                "status": f.status,
+                "disposition_note": f.disposition_note or "",
+                "case_id": f.case_finding.case_id if f.case_finding_id else None,
+                "case_finding_id": f.case_finding_id,
             }
-            for f in findings
+            for f in findings.select_related("case_finding")
         ],
     }
 

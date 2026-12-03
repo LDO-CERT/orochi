@@ -117,6 +117,35 @@ class WorkflowValidateIn(Schema):
     workflow: dict
 
 
+@router.get(
+    "/runs/{int:run_id}",
+    auth=dual_auth,
+    url_name="workflow_run_api",
+    response={200: dict, 403: ErrorsOut, 404: ErrorsOut},
+)
+def get_workflow_run_endpoint(request: HttpRequest, run_id: int):
+    """State of one workflow run (U4): status, steps, per-node ``state`` (pending, waiting, done, yes, no, error,
+    aborted) and the execution log; the same payload the run viewer polls."""
+    from orochi.website.models import PlaybookRun
+    from orochi.website.workflows import run_snapshot
+
+    run = PlaybookRun.objects.select_related("dump").filter(pk=run_id).first()
+    if run is None:
+        return Status(404, {"errors": "Workflow run not found."})
+    if not user_can_see_dump(request.user, run.dump):
+        return Status(403, {"errors": "Permission denied."})
+    return Status(
+        200,
+        {
+            **run_snapshot(run),
+            "playbook_id": run.playbook_id,
+            "playbook_name": run.playbook_name,
+            "dump_index": str(run.dump.index),
+            "created_at": run.created_at.isoformat(),
+        },
+    )
+
+
 @router.get("/workflow/blocks", auth=dual_auth, url_name="workflow_blocks")
 def workflow_blocks_endpoint(request: HttpRequest):
     """Blocks, ports, operators and metrics available in workflow playbooks (audit B3)."""
