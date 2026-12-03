@@ -534,7 +534,28 @@ def _notify(run: PlaybookRun, cfg: dict, values: list) -> None:
         message += f"<br>Values: {bold(', '.join(str(v) for v in values[:MAX_PASSED_VALUES]))}"
     notify_user(run.user, message, html=True, kind="playbook")
     try:
-        send_external_notifications(run.user, "Playbook workflow", message, event_type="finding")
+        from django.urls import reverse
+
+        from orochi.website.events import build_event, emit_event
+
+        event = emit_event(
+            build_event(
+                "workflow.notify",
+                title=f"Playbook workflow: {run.playbook_name or run.playbook_id}",
+                message=message,
+                severity=str(cfg.get("severity") or "Info"),
+                actor=run.user,
+                dump=run.dump,
+                url=reverse("website:workflow_run", args=[run.pk]),
+                data={
+                    "run": run.pk,
+                    "playbook": run.playbook_id,
+                    "text": text,
+                    "values": [str(v) for v in values[:MAX_PASSED_VALUES]],
+                },
+            )
+        )
+        send_external_notifications(run.user, "Playbook workflow", message, event_type="finding", event=event)
     except Exception as exc:
         logger.warning("External notification of workflow %s not sent: %s", run.pk, exc)
 

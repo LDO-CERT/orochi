@@ -91,9 +91,26 @@ def notify_new_serious_findings(dump: Dump, detections: list) -> None:
         prefix = f"[PRIORITY] high-criticality host {bold(critical_host.name)}: " if critical_host else ""
         message = f"{prefix}Triage of {bold(dump.name)}: {escape(summary)} new finding(s).{lines}"
         title = ("[PRIORITY] " if critical_host else "") + f"Triage: {summary} finding(s)"
+        from django.urls import reverse
+
+        from orochi.website.events import build_event, emit_event
+
+        # One event for the organisation stream (SIEM), not one per user who can see the dump (R4)
+        event = emit_event(
+            build_event(
+                "triage.findings",
+                title=title,
+                message=message,
+                severity=next((s for s in NOTIFY_SEVERITIES_CRITICAL_HOST if counts.get(s)), "Medium"),
+                dump=dump,
+                findings=sorted(detections, key=lambda d: (d.severity != "Critical", -d.score)),
+                url=reverse("website:dump_triage", args=[dump.index]),
+                data={"counts": dict(counts), "priority": bool(critical_host)},
+            )
+        )
         for user in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
             notify_user(user, message, html=True, kind="finding")
-            _safe_async_external_notifications(user, title, message, "finding")
+            _safe_async_external_notifications(user, title, message, "finding", event=event)
     except Exception as exc:
         logger.warning("Triage finding notification for dump %s not sent: %s", dump.pk, exc)
 

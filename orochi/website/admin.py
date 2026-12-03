@@ -368,7 +368,7 @@ class UserPluginAdmin(admin.ModelAdmin):
 class ServiceAdmin(admin.ModelAdmin):
     """Admin for external services (URL, encrypted key, proxy, TLS verification)."""
 
-    list_display = ("get_name_display", "url", "verify_ssl")
+    list_display = ("get_name_display", "url", "verify_ssl", "event_types")
 
 
 @admin.register(DumpIOC)

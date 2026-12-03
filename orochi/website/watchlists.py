@@ -205,7 +205,25 @@ def _notify(watchlist: Watchlist, result: Result, count: int) -> None:
     )
     notify_user(watchlist.owner, message, html=True, kind="finding")
     try:
-        send_external_notifications(watchlist.owner, "Watchlist match", message, event_type="finding")
+        from orochi.website.events import build_event, emit_event
+
+        event = emit_event(
+            build_event(
+                "watchlist.hit",
+                title=f"Watchlist match: {watchlist.name}",
+                message=message,
+                severity="Medium",
+                actor=watchlist.owner,
+                dump=result.dump,
+                url=url,
+                data={
+                    "watchlist": {"id": watchlist.pk, "name": watchlist.name, "kind": watchlist.kind},
+                    "plugin": result.plugin.name,
+                    "new_hits": count,
+                },
+            )
+        )
+        send_external_notifications(watchlist.owner, "Watchlist match", message, event_type="finding", event=event)
     except Exception as exc:
         logger.warning("External notification for watchlist %s not sent: %s", watchlist.pk, exc)
 

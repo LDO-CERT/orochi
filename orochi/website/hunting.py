@@ -186,7 +186,32 @@ def _notify_done(run: HuntRun) -> None:
             if run.status == HuntRun.STATUS_ERROR
             else f"{run.hits_count} hit(s) in {run.dumps_done} dump(s)" + (" (cap reached)" if run.truncated else "")
         )
-        notify_user(run.owner, f'Hunt <a href="{url}">{bold(label)}</a> {verdict}.', html=True, kind="finding")
+        message = f'Hunt <a href="{url}">{bold(label)}</a> {verdict}.'
+        notify_user(run.owner, message, html=True, kind="finding")
+
+        from orochi.website.events import build_event, emit_event
+        from orochi.website.notifications import send_external_notifications
+
+        event = emit_event(
+            build_event(
+                "hunt.finished",
+                title=f"Hunt finished: {run.name or run.get_kind_display()}",
+                message=message,
+                severity="Medium" if run.hits_count else "Info",
+                actor=run.owner,
+                case=run.case,
+                url=url,
+                data={
+                    "hunt": run.pk,
+                    "kind": run.kind,
+                    "status": run.status,
+                    "hits": run.hits_count,
+                    "dumps": run.dumps_done,
+                    "truncated": run.truncated,
+                },
+            )
+        )
+        send_external_notifications(run.owner, "Hunt finished", message, event_type="task", event=event)
     except Exception as exc:
         logger.debug("Hunt %s notification not sent: %s", run.pk, exc)
 

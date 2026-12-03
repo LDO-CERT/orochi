@@ -25,6 +25,7 @@ from orochi.website.defaults import (
     DUMP_STATUS_CREATED,
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_NOT_STARTED,
+    RESULT_STATUS_SUCCESS,
 )
 from orochi.website.detection.engine import evaluate_dump_triage, request_triage
 from orochi.website.models import Dump, Plugin, Result, SymbolStatus, UserPlugin
@@ -829,6 +830,15 @@ def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None)
 
 
 @task(queue_name="default")
+def deliver_event_task(event: dict):
+    """Forward one orochi.event/v1 document to the SIEM, once per occurrence (R4)."""
+    from orochi.website.events import deliver_to_siem
+
+    res = deliver_to_siem(event)
+    return {"event": event.get("id"), "type": event.get("type"), "siem": None if res is None else res.get("success")}
+
+
+@task(queue_name="default")
 def deliver_webhook_task(url: str, payload: dict, service_pk: int | None = None, event_type: str = "dump"):
     """Async HMAC-signed webhook delivery with retry & TaskLog audit (C3)."""
     from orochi.website.models import Service
@@ -858,6 +868,9 @@ def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
         dump = Dump.objects.get(pk=dump_pk)
         user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
         enriched = 0
+        from orochi.website.ioc import extract_dump_iocs
+
+        extract_dump_iocs(dump)  # catch up results that finished before IOCs were extracted per result
         for ioc in dump.iocs.filter(enrichment={}):
             try:
                 enrich_ioc(ioc)
@@ -1131,14 +1144,21 @@ def backfill_host_diffs_task(host_pk: int | str):
 
 @task(queue_name="default")
 def on_result_finished_task(result_pk: int | str):
-    """Advance the workflow playbooks waiting for this result and run the watchlists on its rows (audit B3)."""
+    """Extract the result's IOCs, advance the workflow playbooks waiting for it and run the watchlists (B3, P1)."""
     from orochi.website.watchlists import evaluate_result
     from orochi.website.workflows import advance_runs_for_result
 
     result = Result.objects.filter(pk=result_pk).select_related("dump", "plugin").first()
     if result is None:
         return {"result_pk": result_pk}
-    out = {"result_pk": result.pk, "workflow_runs": 0, "watchlist_hits": 0}
+    out = {"result_pk": result.pk, "iocs": 0, "workflow_runs": 0, "watchlist_hits": 0}
+    if result.result == RESULT_STATUS_SUCCESS:
+        try:  # before the workflows, so their IOC conditions and enrichment see this result's indicators (P1)
+            from orochi.website.ioc import extract_result_iocs
+
+            out["iocs"] = len(extract_result_iocs(result))
+        except Exception as exc:
+            logger.warning("IOCs not extracted for result %s: %s", result.pk, exc)
     try:
         out["workflow_runs"] = advance_runs_for_result(result)
     except Exception as exc:

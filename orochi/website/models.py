@@ -46,6 +46,12 @@ class Service(models.Model):
         help_text="Verify the TLS certificate of the service. Disable only for self-hosted instances "
         "with self-signed certificates.",
     )
+    event_types = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='SIEM and webhook services: orochi.event/v1 types to send, e.g. ["triage.findings", '
+        '"watchlist.*"]. Empty = every type.',
+    )
 
     def __str__(self):
         return f"{self.get_name_display()}"

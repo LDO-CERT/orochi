@@ -556,6 +556,12 @@ EXTRA_SETTINGS_DEFAULTS = [
         "value": env.int("HOST_DIFF_RETENTION_DAYS", default=0),
     },
     {
+        "description": "Public URL of Orochi (e.g. https://orochi.example), used for absolute links in events.",
+        "name": "OROCHI_BASE_URL",
+        "type": "string",
+        "value": env("OROCHI_BASE_URL", default=""),
+    },
+    {
         "description": "Days after which a new triage suppression rule expires. 0 = never.",
         "name": "TRIAGE_SUPPRESSION_DEFAULT_DAYS",
         "type": "int",

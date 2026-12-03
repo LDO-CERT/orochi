@@ -98,177 +98,188 @@ def clean_address(raw_addr: Any) -> tuple[str | None, int | None]:
     return raw_addr, None
 
 
+def _iocs_from_row(plugin_name: str, row: dict):
+    """Yield ``(ioc_type, value, defaults)`` for the indicators in one plugin row (network, hashes, YARA, URLs)."""
+    plugin = plugin_name.lower()
+
+    # 1. Network IOCs
+    if "netscan" in plugin or "sockstat" in plugin or "netstat" in plugin:
+        foreign_addr_raw = (
+            row.get("ForeignAddr")
+            or row.get("Foreign Address")
+            or row.get("Destination Addr")
+            or row.get("Remote Address")
+            or row.get("foreign_ip")
+        )
+        foreign_ip, parsed_port = clean_address(foreign_addr_raw)
+        foreign_port = row.get("ForeignPort") or row.get("Foreign Port") or parsed_port
+        local_addr = row.get("LocalAddr") or row.get("Local Address") or row.get("Source Addr")
+        local_port = row.get("LocalPort") or row.get("Local Port")
+        proto = row.get("Proto") or row.get("Protocol") or "TCP"
+        pid = row.get("Pid") or row.get("PID")
+        process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
+
+        if foreign_ip and is_public_ip(foreign_ip):
+            context = {
+                "pid": pid,
+                "process": process,
+                "foreign_port": foreign_port,
+                "local_addr": local_addr,
+                "local_port": local_port,
+                "proto": str(proto),
+            }
+            yield (
+                "ip",
+                foreign_ip,
+                {
+                    "source_plugin": plugin_name,
+                    "context": context,
+                },
+            )
+
+    # 2. Dumped File Hashes & ClamAV
+    down_path = row.get("down_path")
+    sha256 = row.get("sha256") or row.get("File SHA256") or row.get("SHA256")
+    md5 = row.get("md5") or row.get("File MD5") or row.get("MD5")
+    clamav = row.get("clamav") or row.get("ClamAV")
+    filename = (
+        row.get("File output") or row.get("Filename") or row.get("FileName") or row.get("file_name") or row.get("Name")
+    )
+    pid = row.get("Pid") or row.get("PID")
+    process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
+
+    if sha256 and isinstance(sha256, str) and len(sha256) == 64 and sha256 != "-" and not sha256.startswith("0000"):
+        context = {
+            "pid": pid,
+            "process": process,
+            "filename": filename,
+            "down_path": down_path if down_path != "-" else None,
+            "clamav": clamav if clamav != "-" else None,
+        }
+        is_mal = bool(clamav and clamav != "-")
+        threat_score = 90 if is_mal else 0
+        yield (
+            "hash_sha256",
+            sha256.lower(),
+            {
+                "source_plugin": plugin_name,
+                "context": context,
+                "is_malicious": is_mal,
+                "threat_score": threat_score,
+            },
+        )
+
+    if md5 and isinstance(md5, str) and len(md5) == 32 and md5 != "-" and not md5.startswith("0000"):
+        context = {
+            "pid": pid,
+            "process": process,
+            "filename": filename,
+            "down_path": down_path if down_path != "-" else None,
+            "clamav": clamav if clamav != "-" else None,
+        }
+        is_mal = bool(clamav and clamav != "-")
+        threat_score = 90 if is_mal else 0
+        yield (
+            "hash_md5",
+            md5.lower(),
+            {
+                "source_plugin": plugin_name,
+                "context": context,
+                "is_malicious": is_mal,
+                "threat_score": threat_score,
+            },
+        )
+
+    # 3. YARA Rules
+    if "yara" in plugin:
+        rule_name = row.get("Rule") or row.get("rule")
+        offset = row.get("Offset") or row.get("offset")
+        hexdump = row.get("Hexdump") or row.get("Value") or ""
+        pid = row.get("Pid") or row.get("PID")
+        process = row.get("Process") or row.get("ImageFileName")
+
+        if rule_name and isinstance(rule_name, str) and len(rule_name) > 1:
+            context = {
+                "pid": pid,
+                "process": process,
+                "offset": hex(offset) if isinstance(offset, int) else str(offset),
+                "hexdump": str(hexdump)[:120],
+            }
+            yield (
+                "yara",
+                rule_name,
+                {
+                    "source_plugin": plugin_name,
+                    "context": context,
+                    "is_malicious": True,
+                    "threat_score": 80,
+                },
+            )
+
+    # 4. Command line URLs & Domains
+    if "cmdline" in plugin or "consoles" in plugin:
+        args = row.get("Args") or row.get("args") or row.get("CommandLine") or ""
+        if isinstance(args, str) and len(args) > 5:
+            pid = row.get("Pid") or row.get("PID")
+            process = row.get("Process") or row.get("ImageFileName")
+
+            for url in URL_REGEX.findall(args):
+                if len(url) < 500:
+                    yield (
+                        "url",
+                        url,
+                        {
+                            "source_plugin": plugin_name,
+                            "context": {"pid": pid, "process": process},
+                        },
+                    )
+
+            for dom in DOMAIN_REGEX.findall(args):
+                dom_clean = dom.lower()
+                if not dom_clean.endswith(".exe") and not dom_clean.endswith(".dll") and len(dom_clean) < 250:
+                    yield (
+                        "domain",
+                        dom_clean,
+                        {
+                            "source_plugin": plugin_name,
+                            "context": {"pid": pid, "process": process},
+                        },
+                    )
+
+
+def _save_iocs(dump: Dump, found) -> list[DumpIOC]:
+    """Upsert the indicators; one write per (type, value), the last row seen wins as before."""
+    unique = {(ioc_type, value): defaults for ioc_type, value, defaults in found}
+    saved = []
+    for (ioc_type, value), defaults in unique.items():
+        ioc, _ = DumpIOC.objects.update_or_create(dump=dump, ioc_type=ioc_type, value=value, defaults=defaults)
+        saved.append(ioc)
+    return saved
+
+
+def extract_result_iocs(result) -> list[DumpIOC]:
+    """Extract the indicators of one plugin result (P1 phase 0: run when the result finishes, so workflows and
+    automations see the IOCs without anyone opening the IOC Hub). Returns the new or updated DumpIOCs."""
+    plugin_name = result.plugin.name
+    found = []
+    for row in Value.objects.filter(result=result).values_list("value", flat=True).iterator(chunk_size=1000):
+        if isinstance(row, dict):
+            found.extend(_iocs_from_row(plugin_name, row))
+    saved = _save_iocs(result.dump, found)
+    for ioc in saved:
+        sync_dump_ioc_indicator(ioc)
+    return saved
+
+
 def extract_dump_iocs(dump: Dump) -> list[DumpIOC]:
     """Extract IOCs across network, dumped files, YARA hits, and command lines for a dump."""
     created_or_updated: list[DumpIOC] = []
     values_qs = Value.objects.filter(result__dump=dump).select_related("result__plugin")
-
-    # Group values by plugin name
+    found = []
     for val in values_qs.iterator(chunk_size=1000):
-        row = val.value
-        plugin = val.result.plugin.name.lower()
-        if not isinstance(row, dict):
-            continue
-
-        # 1. Network IOCs
-        if "netscan" in plugin or "sockstat" in plugin or "netstat" in plugin:
-            foreign_addr_raw = (
-                row.get("ForeignAddr")
-                or row.get("Foreign Address")
-                or row.get("Destination Addr")
-                or row.get("Remote Address")
-                or row.get("foreign_ip")
-            )
-            foreign_ip, parsed_port = clean_address(foreign_addr_raw)
-            foreign_port = row.get("ForeignPort") or row.get("Foreign Port") or parsed_port
-            local_addr = row.get("LocalAddr") or row.get("Local Address") or row.get("Source Addr")
-            local_port = row.get("LocalPort") or row.get("Local Port")
-            proto = row.get("Proto") or row.get("Protocol") or "TCP"
-            pid = row.get("Pid") or row.get("PID")
-            process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
-
-            if foreign_ip and is_public_ip(foreign_ip):
-                context = {
-                    "pid": pid,
-                    "process": process,
-                    "foreign_port": foreign_port,
-                    "local_addr": local_addr,
-                    "local_port": local_port,
-                    "proto": str(proto),
-                }
-                ioc, _ = DumpIOC.objects.update_or_create(
-                    dump=dump,
-                    ioc_type="ip",
-                    value=foreign_ip,
-                    defaults={
-                        "source_plugin": val.result.plugin.name,
-                        "context": context,
-                    },
-                )
-                created_or_updated.append(ioc)
-
-        # 2. Dumped File Hashes & ClamAV
-        down_path = row.get("down_path")
-        sha256 = row.get("sha256") or row.get("File SHA256") or row.get("SHA256")
-        md5 = row.get("md5") or row.get("File MD5") or row.get("MD5")
-        clamav = row.get("clamav") or row.get("ClamAV")
-        filename = (
-            row.get("File output")
-            or row.get("Filename")
-            or row.get("FileName")
-            or row.get("file_name")
-            or row.get("Name")
-        )
-        pid = row.get("Pid") or row.get("PID")
-        process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
-
-        if sha256 and isinstance(sha256, str) and len(sha256) == 64 and sha256 != "-" and not sha256.startswith("0000"):
-            context = {
-                "pid": pid,
-                "process": process,
-                "filename": filename,
-                "down_path": down_path if down_path != "-" else None,
-                "clamav": clamav if clamav != "-" else None,
-            }
-            is_mal = bool(clamav and clamav != "-")
-            threat_score = 90 if is_mal else 0
-            ioc, _ = DumpIOC.objects.update_or_create(
-                dump=dump,
-                ioc_type="hash_sha256",
-                value=sha256.lower(),
-                defaults={
-                    "source_plugin": val.result.plugin.name,
-                    "context": context,
-                    "is_malicious": is_mal,
-                    "threat_score": threat_score,
-                },
-            )
-            created_or_updated.append(ioc)
-
-        if md5 and isinstance(md5, str) and len(md5) == 32 and md5 != "-" and not md5.startswith("0000"):
-            context = {
-                "pid": pid,
-                "process": process,
-                "filename": filename,
-                "down_path": down_path if down_path != "-" else None,
-                "clamav": clamav if clamav != "-" else None,
-            }
-            is_mal = bool(clamav and clamav != "-")
-            threat_score = 90 if is_mal else 0
-            ioc, _ = DumpIOC.objects.update_or_create(
-                dump=dump,
-                ioc_type="hash_md5",
-                value=md5.lower(),
-                defaults={
-                    "source_plugin": val.result.plugin.name,
-                    "context": context,
-                    "is_malicious": is_mal,
-                    "threat_score": threat_score,
-                },
-            )
-            created_or_updated.append(ioc)
-
-        # 3. YARA Rules
-        if "yara" in plugin:
-            rule_name = row.get("Rule") or row.get("rule")
-            offset = row.get("Offset") or row.get("offset")
-            hexdump = row.get("Hexdump") or row.get("Value") or ""
-            pid = row.get("Pid") or row.get("PID")
-            process = row.get("Process") or row.get("ImageFileName")
-
-            if rule_name and isinstance(rule_name, str) and len(rule_name) > 1:
-                context = {
-                    "pid": pid,
-                    "process": process,
-                    "offset": hex(offset) if isinstance(offset, int) else str(offset),
-                    "hexdump": str(hexdump)[:120],
-                }
-                ioc, _ = DumpIOC.objects.update_or_create(
-                    dump=dump,
-                    ioc_type="yara",
-                    value=rule_name,
-                    defaults={
-                        "source_plugin": val.result.plugin.name,
-                        "context": context,
-                        "is_malicious": True,
-                        "threat_score": 80,
-                    },
-                )
-                created_or_updated.append(ioc)
-
-        # 4. Command line URLs & Domains
-        if "cmdline" in plugin or "consoles" in plugin:
-            args = row.get("Args") or row.get("args") or row.get("CommandLine") or ""
-            if isinstance(args, str) and len(args) > 5:
-                pid = row.get("Pid") or row.get("PID")
-                process = row.get("Process") or row.get("ImageFileName")
-
-                for url in URL_REGEX.findall(args):
-                    if len(url) < 500:
-                        ioc, _ = DumpIOC.objects.update_or_create(
-                            dump=dump,
-                            ioc_type="url",
-                            value=url,
-                            defaults={
-                                "source_plugin": val.result.plugin.name,
-                                "context": {"pid": pid, "process": process},
-                            },
-                        )
-                        created_or_updated.append(ioc)
-
-                for dom in DOMAIN_REGEX.findall(args):
-                    dom_clean = dom.lower()
-                    if not dom_clean.endswith(".exe") and not dom_clean.endswith(".dll") and len(dom_clean) < 250:
-                        ioc, _ = DumpIOC.objects.update_or_create(
-                            dump=dump,
-                            ioc_type="domain",
-                            value=dom_clean,
-                            defaults={
-                                "source_plugin": val.result.plugin.name,
-                                "context": {"pid": pid, "process": process},
-                            },
-                        )
-                        created_or_updated.append(ioc)
+        if isinstance(val.value, dict):
+            found.extend(_iocs_from_row(val.result.plugin.name, val.value))
+    created_or_updated.extend(_save_iocs(dump, found))
 
     # 5. Extract URLs/Domains from DumpSecret records
     for secret in DumpSecret.objects.filter(dump=dump):

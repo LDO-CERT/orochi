@@ -146,7 +146,7 @@ def test_integrations_respect_case_permissions(client, readonly_user, case_with_
     assert client.post(f"/api/cases/{case_with_findings.pk}/export/thehive").status_code in (403, 404)
 
 
-def test_siem_receives_events_even_without_personal_notifications(http, user):
+def test_siem_receives_events_even_without_personal_notifications(http, user, django_capture_on_commit_callbacks):
     calls, _ = http
     Service.objects.create(name=SERVICE_SIEM, url="https://splunk.local:8088/services/collector/event", key="t")
     Service.objects.create(name=SERVICE_WEBHOOK, url="https://hooks.local/x", key="")
@@ -154,9 +154,13 @@ def test_siem_receives_events_even_without_personal_notifications(http, user):
     user.notify_via_webhook = True
     user.save()
 
-    notifications.send_external_notifications(user, "Dump ready", "done")
+    # R4: the SIEM gets the orochi.event/v1 document after the commit, asynchronously
+    with django_capture_on_commit_callbacks(execute=True):
+        notifications.send_external_notifications(user, "Dump ready", "done")
 
     assert [c["url"] for c in calls] == ["https://splunk.local:8088/services/collector/event"]
+    event = calls[0]["json"]["event"]  # Splunk HEC envelope
+    assert event["schema"] == "orochi.event/v1" and event["type"] == "dump.status" and event["title"] == "Dump ready"
 
 
 def test_case_page_shows_buttons_only_for_configured_integrations(client, user, case_with_findings):

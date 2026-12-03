@@ -41,9 +41,12 @@ from orochi.ya.models import Ruleset
 logger = logging.getLogger(__name__)
 
 
-def _safe_async_external_notifications(user, title, message, event_type="dump"):
-    """Run external notifications asynchronously with strict DB connection cleanup."""
-    has_siem = Service.objects.filter(name=SERVICE_SIEM).exists()
+def _safe_async_external_notifications(user, title, message, event_type="dump", event=None):
+    """Run external notifications asynchronously with strict DB connection cleanup.
+
+    With ``event`` (already sent to the SIEM by the caller) only the user's personal channels are involved.
+    """
+    has_siem = event is None and Service.objects.filter(name=SERVICE_SIEM).exists()
     event_enabled = (
         (event_type == "dump" and user.notify_on_dump_completion)
         or (event_type == "task" and user.notify_on_task_completion)
@@ -57,7 +60,7 @@ def _safe_async_external_notifications(user, title, message, event_type="dump"):
         """Send email / webhook / Slack / SIEM notifications in a thread with fresh DB connections."""
         try:
             close_old_connections()
-            send_external_notifications(user, title, message, event_type)
+            send_external_notifications(user, title, message, event_type, event=event)
         except Exception as e:
             logger.error("Error sending external notifications: %s", e)
         finally:

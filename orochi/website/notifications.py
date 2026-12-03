@@ -12,7 +12,6 @@ from orochi.website.defaults import (
     SERVICE_SLACK,
     SERVICE_WEBHOOK,
 )
-from orochi.website.integrations import forward_to_siem
 from orochi.website.models import Service
 
 logger = logging.getLogger(__name__)
@@ -84,6 +83,9 @@ def deliver_webhook_payload(
         "X-Orochi-Event": event_type,
         "X-Orochi-Schema": "1.0",
     }
+    if enriched_payload.get("schema"):
+        headers["X-Orochi-Event-Schema"] = str(enriched_payload["schema"])
+        headers["X-Orochi-Event-Type"] = str(enriched_payload.get("type", ""))
     if secret:
         headers["Authorization"] = f"Bearer {secret}"
         headers["X-Orochi-Signature"] = sign_webhook_payload(secret, body)
@@ -121,21 +123,23 @@ def deliver_webhook_payload(
     return {"ok": False, "error": last_error, "attempts": attempts_made}
 
 
-def send_external_notifications(user, title, message, event_type="dump"):
+def send_external_notifications(user, title, message, event_type="dump", *, event: dict | None = None):
     """
     Dispatch notifications to external services based on user preferences.
     event_type can be 'dump', 'task', or 'finding'.
+
+    ``event`` is the orochi.event/v1 document of the occurrence (R4). Callers that pass it have already sent it
+    to the SIEM once with :func:`orochi.website.events.emit_event`; without it a generic event is built from
+    ``title``/``message`` and sent to the SIEM here, asynchronously.
     """
-    # SIEM forwarding (#1568) is an organisation level audit stream configured by the
-    # administrators: it does not depend on the personal notification preferences.
-    if siem := Service.objects.filter(name=SERVICE_SIEM).first():
-        try:
-            forward_to_siem(
-                {"event": event_type, "title": title, "message": html_to_plain_text(message), "user": user.username},
-                service=siem,
-            )
-        except Exception as e:
-            logger.error(f"Failed to forward notification to SIEM: {e}")
+    from orochi.website.events import LEGACY_TYPES, build_event, emit_event, service_accepts
+
+    if event is None:
+        # SIEM forwarding (#1568) is an organisation level audit stream configured by the
+        # administrators: it does not depend on the personal notification preferences.
+        event = build_event(LEGACY_TYPES.get(event_type, "notification"), title=title, message=message, actor=user)
+        if Service.objects.filter(name=SERVICE_SIEM).exists():
+            emit_event(event)
 
     if not user.enable_notifications:
         return
@@ -148,14 +152,17 @@ def send_external_notifications(user, title, message, event_type="dump"):
     plain_message = html_to_plain_text(message)
     slack_message = html_to_slack_mrkdwn(message)
 
-    # Webhook (C3: async signed delivery with retry & TaskLog)
+    # Webhook (C3: async signed delivery with retry & TaskLog; R4: orochi.event/v1 body)
     if user.notify_via_webhook:
         from orochi.website.tasks import _using_dummy_task_backend, deliver_webhook_task
 
         webhooks = Service.objects.filter(name=SERVICE_WEBHOOK)
         for webhook in webhooks:
+            if not service_accepts(webhook, event.get("type", "")):
+                continue
             try:
                 payload = {
+                    **event,
                     "event": event_type,
                     "title": title,
                     "message": plain_message,
