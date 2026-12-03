@@ -64,6 +64,7 @@ def list_playbooks(request):
                         icon=icon,
                         color=color,
                         tags=tags,
+                        visibility=request.POST.get("visibility") or None,
                     )
                     messages.success(request, f"Playbook '{pb['name']}' created successfully.")
                 except Exception as e:
@@ -100,6 +101,7 @@ def list_playbooks(request):
                         color=color,
                         tags=tags,
                         user=request.user,
+                        visibility=request.POST.get("visibility") or None,
                     )
                     messages.success(request, f"Playbook '{pb['name']}' updated successfully.")
                 except Exception as e:

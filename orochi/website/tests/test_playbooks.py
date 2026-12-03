@@ -77,7 +77,7 @@ def test_run_playbook_task(admin, dump):
 
     with (
         patch("orochi.api.routers.dumps.plugin_f_and_f") as mock_f_and_f,
-        patch("orochi.website.tasks.evaluate_dump_triage") as mock_eval_triage,
+        patch("orochi.website.tasks.request_triage") as mock_eval_triage,
         patch("orochi.website.tasks._send_task_notification"),
     ):
         res = run_playbook_task.call(

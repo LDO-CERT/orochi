@@ -159,6 +159,30 @@ PLAYBOOKS: dict[str, dict[str, Any]] = {
 }
 
 
+def visible_playbooks_q(user):
+    """Custom playbooks ``user`` may see and launch: platform ones, its own, and those shared with the team (P4)."""
+    from django.db.models import Q
+
+    from orochi.website.models import Playbook
+
+    return (
+        Q(user__isnull=True) | Q(user=user) | Q(visibility__in=[Playbook.VISIBILITY_TEAM, Playbook.VISIBILITY_GLOBAL])
+    )
+
+
+def clean_visibility(visibility: str | None, user) -> str | None:
+    """Validate a requested visibility: ``global`` (platform library) is for superusers only."""
+    from orochi.website.models import Playbook
+
+    if visibility is None:
+        return None
+    if visibility not in dict(Playbook.VISIBILITY_CHOICES):
+        raise ValueError(f"Invalid visibility '{visibility}'. Must be one of private, team, global.")
+    if visibility == Playbook.VISIBILITY_GLOBAL and not getattr(user, "is_superuser", False):
+        raise ValueError("Only administrators can publish a playbook to the global library.")
+    return visibility
+
+
 def get_available_playbooks(
     os_type: str | None = None,
     user=None,
@@ -167,7 +191,6 @@ def get_available_playbooks(
     Return all playbooks (built-in and user-created custom playbooks),
     optionally filtered by target operating system and authorized user.
     """
-    from django.db.models import Q
 
     from orochi.website.models import Playbook, UserPlaybookPreference
 
@@ -191,7 +214,7 @@ def get_available_playbooks(
     # 2. Custom playbooks from database
     qs = Playbook.objects.prefetch_related("plugins", "user").all()
     if user and not user.is_superuser:
-        qs = qs.filter(Q(user__isnull=True) | Q(user=user))
+        qs = qs.filter(visible_playbooks_q(user))
 
     for db_pb in qs:
         playbooks.append(
@@ -210,6 +233,7 @@ def get_available_playbooks(
                 "is_custom": True,
                 "can_delete": bool(user and (user.is_superuser or db_pb.user == user)),
                 "author": db_pb.user.username if db_pb.user else "System",
+                "visibility": db_pb.visibility,
             }
         )
 
@@ -237,11 +261,9 @@ def get_playbook(playbook_id: str, user=None) -> dict[str, Any] | None:
         pb_copy["author"] = "System Built-in"
         return pb_copy
 
-    from django.db.models import Q
-
     qs = Playbook.objects.filter(playbook_id=playbook_id).prefetch_related("plugins", "user")
     if user is not None and not getattr(user, "is_superuser", False):
-        qs = qs.filter(Q(user__isnull=True) | Q(user=user))
+        qs = qs.filter(visible_playbooks_q(user))
     db_pb = qs.first()
     if db_pb:
         return {
@@ -261,6 +283,7 @@ def get_playbook(playbook_id: str, user=None) -> dict[str, Any] | None:
                 user and (getattr(user, "is_superuser", False) or db_pb.user_id == getattr(user, "pk", None))
             ),
             "author": db_pb.user.username if db_pb.user else "System",
+            "visibility": db_pb.visibility,
         }
 
     return None
@@ -292,6 +315,7 @@ def create_custom_playbook(
     tags: list[str] | None = None,
     auto_run_on_upload: bool = False,
     workflow: dict[str, Any] | None = None,
+    visibility: str | None = None,
 ) -> dict[str, Any]:
     """
     Create and persist a custom user playbook with selected Volatility plugins.
@@ -304,6 +328,7 @@ def create_custom_playbook(
 
     if not name or not name.strip():
         raise ValueError("Playbook name cannot be empty.")
+    visibility = clean_visibility(visibility, user) or Playbook.VISIBILITY_PRIVATE
 
     os_map = {"windows": "Windows", "linux": "Linux", "mac": "Mac"}
     normalized_os = os_map.get(operating_system.lower(), operating_system)
@@ -362,6 +387,7 @@ def create_custom_playbook(
         color=color or "indigo",
         tags=tags or [],
         workflow=workflow or None,
+        visibility=visibility,
     )
     db_pb.plugins.set(matched_plugins)
 
@@ -408,6 +434,7 @@ def update_custom_playbook(
     auto_run_on_upload: bool | None = None,
     user=None,
     workflow: dict[str, Any] | None = None,
+    visibility: str | None = None,
 ) -> dict[str, Any]:
     """
     Update an existing user-created custom playbook in the database.
@@ -438,6 +465,9 @@ def update_custom_playbook(
 
     if description is not None:
         db_pb.description = description.strip()
+
+    if (visibility := clean_visibility(visibility, user)) is not None:
+        db_pb.visibility = visibility
 
     if icon is not None:
         db_pb.icon = icon.strip() or "fa-bolt"

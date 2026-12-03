@@ -67,10 +67,49 @@ def create_playbook_endpoint(request: HttpRequest, payload: PlaybookCreateIn):
             tags=payload.tags,
             auto_run_on_upload=payload.auto_run_on_upload,
             workflow=payload.workflow,
+            visibility=payload.visibility,
         )
         return Status(200, PlaybookOut(**pb))
     except Exception as excp:
         return Status(400, {"errors": str(excp)})
+
+
+class AutomationPackImportIn(Schema):
+    pack: dict
+    dry_run: bool = False
+
+
+@router.get("/pack/export", auth=dual_auth, url_name="export_automation_pack")
+def export_automation_pack_endpoint(request: HttpRequest, ids: str | None = None, include_rules: bool = True):
+    """Download an ``orochi-automation-pack/v1``: visible custom playbooks (or the comma-separated ``ids``),
+    the caller's watchlists and, for administrators, hunting rules and global suppressions (P4)."""
+    from django.http import JsonResponse
+
+    from orochi.website.automation_pack import export_pack
+
+    playbook_ids = [i.strip() for i in ids.split(",") if i.strip()] if ids else None
+    pack = export_pack(request.user, playbook_ids=playbook_ids, include_rules=include_rules)
+    response = JsonResponse(pack, json_dumps_params={"indent": 2})
+    response["Content-Disposition"] = 'attachment; filename="orochi-automation-pack.json"'
+    return response
+
+
+@router.post(
+    "/pack/import",
+    auth=dual_auth,
+    url_name="import_automation_pack",
+    response={200: dict, 400: ErrorsOut, 403: ErrorsOut},
+)
+def import_automation_pack_endpoint(request: HttpRequest, payload: AutomationPackImportIn):
+    """Validate and import an automation pack; ``dry_run`` reports what would happen without saving (P4)."""
+    from orochi.website.automation_pack import AutomationPackError, import_pack
+
+    if not is_not_readonly(request.user):
+        return Status(403, {"errors": "Read-only users cannot import automation packs."})
+    try:
+        return Status(200, import_pack(payload.pack, request.user, dry_run=payload.dry_run))
+    except AutomationPackError as exc:
+        return Status(400, {"errors": str(exc)})
 
 
 class WorkflowValidateIn(Schema):
@@ -152,6 +191,7 @@ def update_playbook_endpoint(request: HttpRequest, playbook_id: str, payload: Pl
             auto_run_on_upload=payload.auto_run_on_upload,
             user=request.user,
             workflow=payload.workflow,
+            visibility=payload.visibility,
         )
         return Status(200, PlaybookOut(**pb))
     except ValueError as excp:

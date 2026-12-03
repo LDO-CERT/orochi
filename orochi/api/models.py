@@ -1552,6 +1552,7 @@ class PlaybookOut(Schema):
     is_custom: bool = False
     can_delete: bool = False
     author: str = "System"
+    visibility: str = "builtin"
 
 
 class PlaybookCreateIn(Schema):
@@ -1566,6 +1567,7 @@ class PlaybookCreateIn(Schema):
     tags: list[str] = []
     auto_run_on_upload: bool = False
     workflow: dict | None = None
+    visibility: str | None = None
 
 
 class PlaybookUpdateIn(Schema):
@@ -1580,6 +1582,7 @@ class PlaybookUpdateIn(Schema):
     tags: list[str] | None = None
     auto_run_on_upload: bool | None = None
     workflow: dict | None = None
+    visibility: str | None = None
 
 
 class PlaybookPluginStatusOut(Schema):

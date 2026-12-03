@@ -106,6 +106,17 @@
             <input type="text" name="tags" id="playbook-tags-input" placeholder="e.g. ransomware, files, triage"
                    class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
           </div>
+          <div>
+            <label for="playbook-visibility-select" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
+              Visibility
+            </label>
+            <select name="visibility" id="playbook-visibility-select"
+                    class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+              <option value="private">Private: only me</option>
+              <option value="team">Team: every user can see, launch and copy it</option>
+              {% if request.user.is_superuser %}<option value="global">Global: platform library</option>{% endif %}
+            </select>
+          </div>
         </div>
 
         <!-- Chained Plugins Selection -->
@@ -201,6 +212,16 @@
              class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-all">
             <i class="fa-solid fa-diagram-project text-xs"></i> New Workflow
           </a>
+          <a href="{% url 'api:export_automation_pack' %}" id="btn-export-pack" title="Download your custom playbooks and watchlists{% if request.user.is_superuser %}, hunting rules and global suppressions{% endif %} as an automation pack"
+             class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all">
+            <i class="fa-solid fa-file-export text-xs"></i> Export pack
+          </a>
+          <label for="pack-import-input" id="btn-import-pack" title="Import an orochi-automation-pack/v1 JSON file"
+                 class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all cursor-pointer">
+            <i class="fa-solid fa-file-import text-xs"></i> Import pack
+          </label>
+          <input type="file" id="pack-import-input" accept="application/json,.json" class="hidden"
+                 data-import-url="{% url 'api:import_automation_pack' %}" data-csrf="{{ csrf_token }}">
         {% else %}
           <button disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-400 cursor-not-allowed border border-zinc-200 dark:border-zinc-700">
             <i class="fa-solid fa-lock text-xs"></i> Read-Only Mode
@@ -325,6 +346,11 @@
                   <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                     <i class="fa-solid fa-user-pen mr-0.5 text-[9px]"></i> Custom (@{{ pb.author }})
                   </span>
+                  {% if pb.visibility == "team" or pb.visibility == "global" %}
+                  <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800" data-visibility="{{ pb.visibility }}">
+                    <i class="fa-solid {% if pb.visibility == 'global' %}fa-globe{% else %}fa-users{% endif %} mr-0.5 text-[9px]"></i> {{ pb.visibility|capfirst }}
+                  </span>
+                  {% endif %}
                 {% else %}
                   <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
                     Built-in
@@ -393,6 +419,7 @@
                         data-icon="{{ pb.icon }}"
                         data-color="{{ pb.color }}"
                         data-tags="{{ pb.tags|join:', ' }}"
+                        data-visibility="{{ pb.visibility }}"
                         data-plugins="{{ pb.plugins|join:',' }}">
                   <i class="fa-solid fa-pen-to-square text-xs text-indigo-500"></i> Edit
                 </button>
@@ -438,7 +465,7 @@
 </main>
 
 {{ plugins_by_os|json_script:"playbook-plugins-by-os" }}
-<script src="{% static 'js/orochi_playbooks.js' %}?v=20261202_1"></script>
+<script src="{% static 'js/orochi_playbooks.js' %}?v=20261203_1"></script>
 {% endblock %}
 
 {# Messages are rendered inline on this page #}

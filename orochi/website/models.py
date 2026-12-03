@@ -1041,6 +1041,16 @@ class Playbook(models.Model):
     # orochi.website.workflows. When empty the playbook is the plain list of ``plugins``.
     workflow = models.JSONField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
+    # Who sees the playbook (P4): its author only, every user of the instance, or the platform library (admins)
+    VISIBILITY_PRIVATE = "private"
+    VISIBILITY_TEAM = "team"
+    VISIBILITY_GLOBAL = "global"
+    VISIBILITY_CHOICES = (
+        (VISIBILITY_PRIVATE, "Private"),
+        (VISIBILITY_TEAM, "Team"),
+        (VISIBILITY_GLOBAL, "Global"),
+    )
+    visibility = models.CharField(max_length=10, choices=VISIBILITY_CHOICES, default=VISIBILITY_PRIVATE)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
