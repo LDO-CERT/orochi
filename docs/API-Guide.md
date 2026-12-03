@@ -307,6 +307,8 @@ GET /api/dumps/win10_compromised_host/triage HTTP/1.1
 PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positive&create_suppression=true&suppression_scope=host HTTP/1.1
 ```
 
+`suppression_scope` is `global`, `host` (refused when the dump has no host) or `case`; a `case` rule needs `suppression_case_id`, a case you can work on that is linked to the dump (by evidence or by its folder), and then suppresses the finding on every dump of that case.
+
 **Response:**
 ```json
 {
@@ -351,7 +353,7 @@ Content-Type: application/json
 {"finding_ids": [4, 7], "fingerprints": [], "action": "false_positive", "disposition_note": "lab tool"}
 ```
 
-`action` is a status (`open`, `false_positive`, `accepted`, `escalated`) → `{"updated", "suppression_rule_ids", "risk_score"}`, or `promote` with `case_id` → `{"promoted", "skipped", "risk_score"}`. Promoted findings are linked to the new case finding and escalated; findings already in a case are skipped. `create_suppression` and `suppression_scope` work as in the single endpoint.
+`action` is a status (`open`, `false_positive`, `accepted`, `escalated`) → `{"updated", "suppression_rule_ids", "risk_score"}`, or `promote` with `case_id` → `{"promoted", "skipped", "risk_score"}`. Promoted findings are linked to the new case finding and escalated; findings already in a case are skipped. `create_suppression` and `suppression_scope` work as in the single endpoint; for `suppression_scope: "case"` the case is `case_id`.
 
 #### Interactive Process Tree Visualization
 Retrieve the complete hierarchical process tree derived from `windows.pstree.PsTree` / `linux.pstree.PsTree` and `pslist`, enriched with command-line strings, behavioral triage detections, memory secrets, and suspicious lineage indicators.

@@ -286,7 +286,7 @@ To upload a memory dump:
 
 ### Folder Organization & Autocomplete
 
-The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on. The entries are shown in the bar on windows at least 1440 px wide; on narrower windows they move to the menu (☰) that opens below the bar. ReadOnly users only get **Cases** there, from 1440 px, and open the other pages they may view by URL (`/playbooks`, `/watchlists`, `/ctf/challenges`); the `Ctrl+K` `>` commands also include *Go to Playbooks* and *Go to CTF Challenges*. **Hosts** and **Retro-Hunt** are listed only in the ☰ menu (windows narrower than 1440 px); at any width open them with `Ctrl+K` `>` *Go to Hosts* / *Go to Retro-Hunt*, from the **Retro-Hunt** button on Watchlists, or with the back arrow of a host page.
+The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on. The entries are shown in the bar on windows at least 1440 px wide; on narrower windows they move to the menu (☰) that opens below the bar. ReadOnly users only get **Cases** there, from 1440 px, and open the other pages they may view by URL (`/playbooks`, `/watchlists`, `/ctf/challenges`); the `Ctrl+K` `>` commands also include *Go to Playbooks* and *Go to CTF Challenges*. **Retro-Hunt** (crosshairs) and **Hosts** (server) follow Watchlists in the bar as icons, with their label from 1680 px; they are also in the ☰ menu, in `Ctrl+K` `>` *Go to Hosts* / *Go to Retro-Hunt*, on the **Retro-Hunt** button of Watchlists and on the back arrow of a host page.
 
 Orochi allows you to organize multiple memory dumps into collapsible folders in the sidebar:
 
@@ -508,7 +508,7 @@ Optional filters restrict a watchlist to one operating system or to specific plu
 
 ## Retro-Hunt
 
-**Retro-Hunt** (`/hunt/`, in the ☰ menu, the command palette and the Watchlists header) searches **every row** of every plugin result on the dumps you can see with one query:
+**Retro-Hunt** (`/hunt/`, the crosshairs icon of the navigation bar, the ☰ menu, the command palette and the Watchlists header) searches **every row** of every plugin result on the dumps you can see with one query:
 
 - **Text**: the same web-search syntax as watchlists and the global search.
 - **YARA**: inline rules, compiled before the hunt starts.
@@ -516,15 +516,21 @@ Optional filters restrict a watchlist to one operating system or to specific plu
 
 You can narrow a hunt to one host or one case, and to plugins whose name ends with a filter (e.g. `pslist.PsList`). Hunts run in the background: the detail page shows dumps scanned, rows read and hits so far, refreshes every 2 seconds and has **Cancel**. All hits are stored up to 10,000. When the cap is reached the run is marked *cap reached* instead of stopping silently. From the hits you can **promote** selected rows to a case as evidence, **save the query as a watchlist** (text and YARA) or **create a hunting rule** (Sigma; a rule created by an analyst starts disabled, an administrator enables it). You get a notification when the hunt ends.
 
+![Retro-Hunt console with the query form and the list of hunts](images/129_retro_hunt_console.png)
+
+![Retro-Hunt detail with progress, promotion to a case and the hits](images/130_retro_hunt_detail.png)
+
 ## IOC Pivot
 
 The sighting badge of an indicator in the IOC Hub opens its **pivot** page (`/ioc/<type>/pivot?value=<indicator>`): every dump you can see where the indicator was extracted, with host, case and enrichment verdict, newest first. **Watch this IOC** creates a text watchlist named `IOC <value>`, so new plugin results that contain it notify you.
 
 ## Hosts directory
 
-**Hosts** (`/hosts/`, in the ☰ menu, the command palette and the back arrow of a host page) lists every host with at least one dump you can see. For each host it shows the criticality, tags, number of visible dumps, the highest risk score, the latest dump with its risk, and the last automatic diff. Counts and risk only use dumps you can see. You can filter by name, criticality and tag (click a tag to filter by it). High-criticality hosts come first, then higher risk. Admins, and users who authored every dump of a host, can delete it: its dumps are kept without a host, and its diffs and host-scoped suppression rules are removed.
+**Hosts** (`/hosts/`, the server icon of the navigation bar, the ☰ menu, the command palette and the back arrow of a host page) lists every host with at least one dump you can see. For each host it shows the criticality, tags, number of visible dumps, the highest risk score, the latest dump with its risk, and the last automatic diff. Counts and risk only use dumps you can see. You can filter by name, criticality and tag (click a tag to filter by it). High-criticality hosts come first, then higher risk. Admins, and users who authored every dump of a host, can delete it: its dumps are kept without a host, and its diffs and host-scoped suppression rules are removed.
 
 **Criticality matters**: when a dump of a host with criticality *High* gets new triage findings, the notification is flagged `[PRIORITY]` and Medium findings are reported too (for other hosts only High and Critical are).
+
+![Hosts directory with criticality, tags, visible dumps, max risk and last diff](images/128_hosts_directory.png)
 
 ---
 
@@ -623,7 +629,9 @@ To accelerate triage without requiring analysts to manually review thousands of 
   - `Critical` (75 - 100): At least one Critical finding (e.g. injected PE image, unlinked process).
 - **MITRE ATT&CK Correlation**: Automatically aggregates and displays all detected ATT&CK techniques (e.g. `T1036.005`, `T1055`, `T1059.001`, `T1014`, `T1071`).
 - **Triage Dispositions & Suppression Rules**: Analysts (non-ReadOnly) can mark any finding as **False Positive (`FP`)**, **Accepted**, **Escalated**, or **Re-open** directly from the Triage Dashboard (or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`). Clicking **Suppress** creates a scoped suppression rule (`Global`, `Host`, or `Case`, manageable in *Admin › Triage Suppression Rules* with optional expiration) that automatically suppresses matching findings on future runs and recalculates `risk_score` excluding suppressed findings. Triage re-evaluation runs asynchronously in the background with an in-progress banner.
-- **Bulk actions & case loop**: tick the findings to act on (**Select visible** ticks every card left by the search and severity filters, or clears them), choose *Mark false positive*, *Accept risk*, *Escalate*, *Reopen* or *Add to case…* (with the case) and an optional note, then **Apply to selected**: the risk score is recalculated once. A finding added to a case (here or with **Add to Case**) is linked to the case finding, shown with an **In case X** badge that opens the case, and marked *Escalated*; a finding already in a case is skipped. Findings keep their identity (a fingerprint of rule, entity and row) across re-evaluations, so dispositions and case links survive re-runs of triage.
+- **Bulk actions & case loop**: tick the findings to act on (**Select visible** ticks every card left by the search and severity filters, or clears them), choose *Mark false positive*, *Accept risk*, *Escalate*, *Reopen* or *Add to case…* (with the case) and an optional note, then **Apply to selected**: the risk score is recalculated once. With *Mark false positive* you can also create a suppression rule for each finding: *Suppress on this host* (dumps with a host), *Suppress in the selected case* (the case must be linked to the dump, by evidence or folder; the rule then covers the case's other dumps) or *Suppress everywhere*. A finding added to a case (here or with **Add to Case**) is linked to the case finding, shown with an **In case X** badge that opens the case, and marked *Escalated*; a finding already in a case is skipped. Findings keep their identity (a fingerprint of rule, entity and row) across re-evaluations, so dispositions and case links survive re-runs of triage.
+
+  ![Triage dashboard with two findings selected for a bulk action](images/132_triage_bulk_actions.png)
 
 ![triage-risk-dashboard](images/078_triage_risk_dashboard.png)
 
@@ -719,6 +727,8 @@ Non-ReadOnly users can create, edit, and delete their own custom playbooks from 
 5. **Visibility**: a playbook is *Private* (only you), *Team* (every user can see and launch it, only you edit it) or *Global* (a shared library, set by administrators). The card shows a badge for team and global playbooks.
 6. **Export / Import** (on `/playbooks`): export your visible custom playbooks and your watchlists (administrators also export the enabled hunting rules and global suppression rules) as an `orochi-automation-pack/v1` JSON file, and import such a file on another instance. Import first validates every item like the editor does in a dry run, shows what would be created, skipped (you already have one with that name) or rejected, and imports only after you confirm. Imported playbooks are private to you. Only administrators can import packs containing hunting or suppression rules.
 
+   ![Playbooks page with the Export pack and Import pack buttons](images/133_playbooks_visibility_pack.png)
+
 ### Workflow Playbooks
 A playbook can also be a **workflow**: a graph of blocks that runs on the dump while its plugins finish, so a later step can depend on what an earlier plugin found. Open the editor with **New Workflow** on `/playbooks`, or with the **Workflow** / **Graph** button of a playbook card (a plain playbook opens as *Start → Run plugins*, ready to be extended).
 
@@ -734,6 +744,8 @@ A playbook can also be a **workflow**: a graph of blocks that runs on the dump w
 Drag blocks from the left (or click them), connect an output to the input of the next block — conditions have a green **yes** and a red **no** output — and configure the selected block on the right. **Validate** checks the graph (one Start, installed plugins, no loops); **Save** stores it. Built-in workflows open read-only: **Duplicate to edit** saves a copy as your own playbook.
 
 Each block runs at most once per launch. A condition on a plugin that is still running waits for it; a completed plugin is not re-run unless *Re-run completed plugins* is ticked or the block passes parameters. The dump's **Playbooks** page shows the latest workflow run and what every block decided; **View run** opens the run viewer (`/playbooks/run/<id>`): the graph as it was at launch, each block coloured by what it did (green done or *yes*, amber *no* branch, blue waiting for plugins, red error, faded not reached), the execution log and links to earlier runs of the same playbook on the dump. While the run is running the page refreshes every 3 seconds.
+
+![Workflow run viewer with the blocks coloured by outcome and the execution log](images/131_workflow_run_viewer.png)
 
 ![Workflow Playbooks editor with blocks palette, Drawflow canvas, and node inspector](images/125_workflow_playbook_editor.png)
 
