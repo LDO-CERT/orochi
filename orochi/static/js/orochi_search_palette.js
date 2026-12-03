@@ -147,6 +147,20 @@
         run: function () { window.location.href = config.playbooksUrl; },
       });
     }
+    if (config.hostsUrl) {
+      COMMAND_PALETTE_ACTIONS.push({
+        label: "Go to Hosts",
+        icon: "fa-server",
+        run: function () { window.location.href = config.hostsUrl; },
+      });
+    }
+    if (config.huntUrl) {
+      COMMAND_PALETTE_ACTIONS.push({
+        label: "Go to Retro-Hunt",
+        icon: "fa-crosshairs",
+        run: function () { window.location.href = config.huntUrl; },
+      });
+    }
     if (config.bookmarksUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Bookmarks",

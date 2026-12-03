@@ -72,3 +72,39 @@ def host_by_name(request):
     if host is None or not visible_host_dumps(request.user, host).exists():
         raise Http404("404")
     return redirect("website:host_detail", pk=host.pk)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def hosts_list(request):
+    """Fleet Host Directory (U1): visible hosts with their dumps, risk and last diff; filters and delete."""
+    from orochi.website.hosts import all_host_tags, host_directory, user_can_delete_host, visible_hosts
+
+    if request.method == "POST":
+        host = visible_hosts(request.user).filter(pk=request.POST.get("host") or 0).first()
+        if host is None or request.POST.get("action") != "delete":
+            raise Http404("404")
+        if not user_can_delete_host(request.user, host):
+            messages.error(request, "Only admins or the author of all its dumps can delete this host.")
+        else:
+            name = host.name
+            host.delete()
+            messages.success(request, f"Host '{name}' deleted: its dumps are kept, without a host.")
+        return redirect("website:hosts_list")
+
+    filters = {
+        "criticality": request.GET.get("criticality", ""),
+        "tag": request.GET.get("tag", ""),
+        "q": request.GET.get("q", "").strip(),
+    }
+    rows = host_directory(request.user, criticality=filters["criticality"], tag=filters["tag"], query=filters["q"])
+    return render(
+        request,
+        "website/hosts_list.html",
+        {
+            "rows": rows,
+            "filters": filters,
+            "tags": all_host_tags(request.user),
+            "criticality_choices": Host.CRITICALITY_CHOICES,
+        },
+    )

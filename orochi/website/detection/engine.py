@@ -61,6 +61,13 @@ def get_plugin_rows(dump: Dump, plugin_suffixes: list[str]) -> list[dict[str, An
 
 
 NOTIFY_SEVERITIES = ("Critical", "High")
+# Hosts marked high criticality (U1): Medium findings are notified too, and messages are flagged as priority
+NOTIFY_SEVERITIES_CRITICAL_HOST = ("Critical", "High", "Medium")
+
+
+def notify_severities_for(dump: Dump) -> tuple[str, ...]:
+    host = dump.host if dump.host_id else None
+    return NOTIFY_SEVERITIES_CRITICAL_HOST if host is not None and host.criticality == "high" else NOTIFY_SEVERITIES
 
 
 def notify_new_serious_findings(dump: Dump, detections: list) -> None:
@@ -77,13 +84,16 @@ def notify_new_serious_findings(dump: Dump, detections: list) -> None:
         from orochi.website.signals import _safe_async_external_notifications
 
         counts = Counter(d.severity for d in detections)
-        summary = ", ".join(f"{counts[s]} {s}" for s in NOTIFY_SEVERITIES if counts.get(s))
+        summary = ", ".join(f"{counts[s]} {s}" for s in NOTIFY_SEVERITIES_CRITICAL_HOST if counts.get(s))
         top = sorted(detections, key=lambda d: (d.severity != "Critical", -d.score))[:3]
         lines = "".join(f"<br>• {escape(d.rule_name)}: {escape(d.entity or '')}" for d in top)
-        message = f"Triage of {bold(dump.name)}: {escape(summary)} new finding(s).{lines}"
+        critical_host = dump.host if dump.host_id and dump.host.criticality == "high" else None
+        prefix = f"[PRIORITY] high-criticality host {bold(critical_host.name)}: " if critical_host else ""
+        message = f"{prefix}Triage of {bold(dump.name)}: {escape(summary)} new finding(s).{lines}"
+        title = ("[PRIORITY] " if critical_host else "") + f"Triage: {summary} finding(s)"
         for user in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
             notify_user(user, message, html=True, kind="finding")
-            _safe_async_external_notifications(user, f"Triage: {summary} finding(s)", message, "finding")
+            _safe_async_external_notifications(user, title, message, "finding")
     except Exception as exc:
         logger.warning("Triage finding notification for dump %s not sent: %s", dump.pk, exc)
 
@@ -287,10 +297,11 @@ def _evaluate_dump_triage(dump: Dump) -> dict[str, Any]:
     # 3. Upsert findings by fingerprint: a finding seen again keeps its pk, disposition and case link (R1/U2)
     suppression_rules = active_suppression_rules_for_dump(dump)
     existing = {f.fingerprint: f for f in TriageFinding.objects.filter(dump=dump)}
+    notify_severities = notify_severities_for(dump)
     previous_serious = {
         (f.rule_id, f.entity)
         for f in existing.values()
-        if f.severity in NOTIFY_SEVERITIES and f.status in (TriageFinding.STATUS_OPEN, TriageFinding.STATUS_ESCALATED)
+        if f.severity in notify_severities and f.status in (TriageFinding.STATUS_OPEN, TriageFinding.STATUS_ESCALATED)
     }
     # Manual dispositions also follow a finding whose row changed slightly (same rule and entity)
     preserved_dispositions: dict[tuple[str, str], TriageFinding] = {
@@ -375,7 +386,7 @@ def _evaluate_dump_triage(dump: Dump) -> dict[str, Any]:
     new_serious = [
         d
         for d in active_detections
-        if d.severity in NOTIFY_SEVERITIES and (d.rule_id, d.entity) not in previous_serious
+        if d.severity in notify_severities and (d.rule_id, d.entity) not in previous_serious
     ]
     if new_serious:
         notify_new_serious_findings(dump, new_serious)

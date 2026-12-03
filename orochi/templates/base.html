@@ -463,6 +463,8 @@
   <script id="orochi-palette-config" type="application/json">{
     "indexUrl": "{% url 'website:index' %}",
     "playbooksUrl": "{% url 'website:list_playbooks' %}",
+    "hostsUrl": "{% url 'website:hosts_list' %}",
+    "huntUrl": "{% url 'website:hunt' %}",
     "bookmarksUrl": "{% url 'users:bookmarks' request.user.username %}",
     "tokensUrl": "{% url 'users:tokens' %}",
     "globalSearchUrl": "{% url 'website:global_search' %}"{% if settings.ENABLE_CTF_APP %},
@@ -470,7 +472,7 @@
     "operationsUrl": "{% url 'website:operations' %}",
     "auditUrl": "{% url 'website:audit_log' %}"{% endif %}
   }</script>
-  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261130_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261203_1" type="text/javascript"></script>
   {% endif %}
   {% endblock javascript %}
   {% block flash_toasts %}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Hosts — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="w-11 h-11 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 flex items-center justify-center text-lg">
+      <i class="fa-solid fa-server"></i>
+    </div>
+    <div>
+      <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Hosts</h1>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">Every host with a dump you can see. Counts and risk use only your visible dumps. New High/Critical findings on high-criticality hosts are notified with priority, and Medium ones are notified too.</p>
+    </div>
+  </div>
+
+  <form method="get" class="flex flex-wrap items-end gap-2 text-xs" id="hosts-filters">
+    <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Name</span>
+      <input name="q" value="{{ filters.q }}" placeholder="host name" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"></label>
+    <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Criticality</span>
+      <select name="criticality" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
+        <option value="">Any</option>
+        {% for value, label in criticality_choices %}<option value="{{ value }}" {% if filters.criticality == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+    <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Tag</span>
+      <select name="tag" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
+        <option value="">Any</option>
+        {% for t in tags %}<option value="{{ t }}" {% if filters.tag == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select></label>
+    <button type="submit" class="px-3 py-2 font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700"><i class="fa-solid fa-filter"></i> Filter</button>
+    {% if filters.q or filters.criticality or filters.tag %}<a href="{% url 'website:hosts_list' %}" class="px-3 py-2 font-semibold text-rose-600">Reset</a>{% endif %}
+  </form>
+
+  <div class="overflow-x-auto rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
+    <table class="w-full text-left text-xs text-zinc-700 dark:text-zinc-300" id="hosts-table">
+      <thead class="bg-zinc-50 dark:bg-zinc-800/80 text-[10px] uppercase tracking-wider text-zinc-500">
+        <tr>
+          <th class="px-3 py-2">Host</th><th class="px-3 py-2">Criticality</th><th class="px-3 py-2">Tags</th>
+          <th class="px-3 py-2">Dumps</th><th class="px-3 py-2">Max risk</th><th class="px-3 py-2">Latest dump</th>
+          <th class="px-3 py-2">Last diff</th><th class="px-3 py-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700/60">
+        {% for row in rows %}
+        <tr class="host-row" data-host="{{ row.host.name }}">
+          <td class="px-3 py-2 font-semibold">
+            {% if row.dumps %}<a class="text-indigo-600 dark:text-indigo-400 hover:underline" href="{% url 'website:host_detail' row.host.pk %}">{{ row.host.name }}</a>{% else %}{{ row.host.name }}{% endif %}
+            {% if row.host.description %}<div class="text-[10px] font-normal text-zinc-400 truncate max-w-[240px]">{{ row.host.description }}</div>{% endif %}
+          </td>
+          <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full font-semibold {% if row.host.criticality == 'high' %}bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300{% elif row.host.criticality == 'low' %}bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300{% else %}bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300{% endif %}">{{ row.host.get_criticality_display }}</span></td>
+          <td class="px-3 py-2">{% for t in row.host.tags %}<a href="?tag={{ t|urlencode }}" class="inline-block mr-1 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700 text-[10px]">{{ t }}</a>{% endfor %}</td>
+          <td class="px-3 py-2 font-mono">{{ row.dumps }}</td>
+          <td class="px-3 py-2 font-mono">{% if row.max_risk is not None %}<span class="{% if row.max_risk >= 70 %}text-rose-600 font-bold{% elif row.max_risk >= 40 %}text-amber-600 font-semibold{% endif %}">{{ row.max_risk }}</span>{% else %}—{% endif %}</td>
+          <td class="px-3 py-2">{% if row.last_at %}{{ row.last_name }} <span class="text-zinc-400">· {{ row.last_at|date:"Y-m-d" }} · risk {{ row.last_risk }}</span>{% else %}<span class="text-zinc-400">no dumps</span>{% endif %}</td>
+          <td class="px-3 py-2">{% if row.last_diff %}{{ row.last_diff.created_at|date:"Y-m-d H:i" }}{% if row.last_diff.has_changes %} <span class="text-amber-600 font-semibold">changes</span>{% else %} <span class="text-zinc-400">no changes</span>{% endif %}{% else %}<span class="text-zinc-400">—</span>{% endif %}</td>
+          <td class="px-3 py-2 text-right">
+            {% if row.can_delete %}
+            <form method="post" class="inline" data-confirm="Delete host {{ row.host.name }}? Its dumps are kept without a host; its diffs and host-scoped suppression rules are removed.">
+              {% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="host" value="{{ row.host.pk }}">
+              <button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="Delete host"><i class="fa-solid fa-trash-can"></i></button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="px-3 py-6 text-center text-zinc-500 italic">No host matches.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock content %}

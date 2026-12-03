@@ -77,7 +77,7 @@ from orochi.website.views.dumps import (
     tree,
     vt,
 )
-from orochi.website.views.hosts import host_by_name, host_detail
+from orochi.website.views.hosts import host_by_name, host_detail, hosts_list
 from orochi.website.views.hubs import triage_bulk, triage_finding_disposition
 from orochi.website.views.hunt import hunt_console, hunt_detail
 from orochi.website.views.iocs import (
@@ -182,6 +182,7 @@ __all__ = [
     "operations_dashboard",
     "host_detail",
     "host_by_name",
+    "hosts_list",
     "watchlists",
     "workflow_editor",
     "workflow_run",
