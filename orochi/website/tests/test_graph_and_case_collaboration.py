@@ -25,7 +25,7 @@ from orochi.website.models import (
     Service,
     Value,
 )
-from orochi.website.tasks import build_case_forensic_graph, index_result_values_task
+from orochi.website.tasks import build_case_forensic_graph
 
 pytestmark = pytest.mark.django_db
 
@@ -332,18 +332,3 @@ def sync_create_case(user, name):
 def sync_create_other_user(username):
     User = get_user_model()
     return User.objects.create_user(username=username, password="password123")
-
-
-def test_index_result_values_task(user):
-    """Test background task for index_result_values_task batch indexing."""
-    dump = Dump.objects.create(name="Indexing-Dump", index="idx_test_task", author=user)
-    plugin, _ = Plugin.objects.get_or_create(name="test.indexing.Plugin")
-    res = Result.objects.create(dump=dump, plugin=plugin, result=1)
-
-    # Bulk create values
-    values = [Value(result=res, value={"item": i, "content": f"artifact {i}"}) for i in range(10)]
-    Value.objects.bulk_create(values, batch_size=5000)
-
-    # Search vectors initially can be indexed via task
-    count = index_result_values_task.func(res.pk)
-    assert count >= 0

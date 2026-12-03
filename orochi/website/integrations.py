@@ -122,9 +122,9 @@ def forward_case_to_siem(case: Case, provider: str | None = None, user=None) -> 
 
     tlp = effective_case_tlp(case)
     guard_external_export(tlp, "SIEM", user=user, target=f"case:{case.pk}")
-    dump_ids = set(case.evidences.filter(dump__isnull=False).values_list("dump_id", flat=True))
-    if case.folder:
-        dump_ids.update(Dump.objects.filter(folder=case.folder).values_list("pk", flat=True))
+    from orochi.website.case_sharing import case_dump_ids
+
+    dump_ids = case_dump_ids(case)
 
     iocs = list(
         DumpIOC.objects.filter(dump_id__in=dump_ids).values(
@@ -208,9 +208,9 @@ def build_thehive_case_payload(case: Case) -> dict[str, Any]:
             }
         )
 
-    dump_ids = set(case.evidences.filter(dump__isnull=False).values_list("dump_id", flat=True))
-    if case.folder:
-        dump_ids.update(Dump.objects.filter(folder=case.folder).values_list("pk", flat=True))
+    from orochi.website.case_sharing import case_dump_ids
+
+    dump_ids = case_dump_ids(case)
 
     observables = []
     for ioc in DumpIOC.objects.filter(dump_id__in=dump_ids)[:200]:

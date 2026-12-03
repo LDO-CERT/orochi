@@ -156,14 +156,20 @@ class OrochiClient:
         note: str = "",
         create_suppression: bool = False,
         suppression_scope: str = "global",
+        suppression_case_id: int | None = None,
     ) -> dict[str, Any]:
-        """Set one finding to open, false_positive, accepted or escalated (optionally creating a suppression)."""
+        """Set one finding to open, false_positive, accepted or escalated (optionally creating a suppression).
+
+        ``suppression_scope`` is ``global``, ``host`` or ``case`` (with ``suppression_case_id``).
+        """
         params = {
             "status": status,
             "disposition_note": note,
             "create_suppression": str(create_suppression).lower(),
             "suppression_scope": suppression_scope,
         }
+        if suppression_case_id is not None:
+            params["suppression_case_id"] = suppression_case_id
         return self._request("PATCH", f"/api/dumps/{dump_index}/triage/{finding_id}/disposition", params=params).json()
 
     def triage_bulk(
@@ -178,7 +184,10 @@ class OrochiClient:
         create_suppression: bool = False,
         suppression_scope: str = "global",
     ) -> dict[str, Any]:
-        """Apply a status, or ``promote`` to ``case_id``, to many findings (by id or fingerprint) at once."""
+        """Apply a status, or ``promote`` to ``case_id``, to many findings (by id or fingerprint) at once.
+
+        ``case_id`` is also the case of a ``suppression_scope="case"`` rule.
+        """
         body = {
             "action": action,
             "finding_ids": finding_ids or [],

@@ -134,7 +134,6 @@ def test_run_plugin_timeliner_does_not_inject_synthetic_plugin_filter_and_stores
         patch("orochi.utils.volatility_dask_elk.close_old_connections"),
         patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
         patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", side_effect=_fake_construct),
-        patch("orochi.website.tasks.index_result_values_task", MagicMock()),
     ):
         run_plugin(dump, plugin_obj, params=None)
 

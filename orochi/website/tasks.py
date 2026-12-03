@@ -912,24 +912,6 @@ manage_upload = manage_upload_task
 _manage_upload = manage_upload_task
 
 
-def _index_result_values_impl(result_pk: int | str):
-    """Batch updates search vectors in background without blocking ingestion."""
-    from django.contrib.postgres.search import SearchVector
-
-    from orochi.website.models import Value
-
-    count = Value.objects.filter(result_id=int(result_pk), search_vector__isnull=True).update(
-        search_vector=SearchVector("value", config="english")
-    )
-    logger.info("Batch indexed %s Value rows for result %s", count, result_pk)
-    return count
-
-
-index_result_values_task = task(queue_name="default")(_index_result_values_impl)
-_index_result_values_task = _index_result_values_impl
-index_result_values = _index_result_values_impl
-
-
 def _parse_forensic_timestamp(val):
     """Parse a plugin timestamp (datetime, ISO 8601 or ``YYYY-MM-DD HH:MM:SS[.f]`` with optional UTC/Z) as aware UTC datetime.
 

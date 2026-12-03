@@ -103,12 +103,11 @@ def active_suppression_rules_for_dump(dump: Dump) -> list:
     from django.db.models import Q
     from django.utils import timezone
 
-    from orochi.website.models import Case, TriageSuppressionRule
+    from orochi.website.case_sharing import dump_case_ids
+    from orochi.website.models import TriageSuppressionRule
 
     now = timezone.now()
-    case_ids = set(Case.objects.filter(evidences__dump=dump).values_list("pk", flat=True))
-    if dump.folder_id:
-        case_ids.update(Case.objects.filter(folder_id=dump.folder_id).values_list("pk", flat=True))
+    case_ids = dump_case_ids(dump)
 
     scope_q = Q(scope=TriageSuppressionRule.SCOPE_GLOBAL)
     if dump.host_id:

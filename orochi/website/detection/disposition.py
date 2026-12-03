@@ -29,8 +29,13 @@ def set_disposition(
     note: str = "",
     create_suppression: bool = False,
     suppression_scope: str = "global",
+    suppression_case=None,
 ) -> dict:
-    """Apply ``status`` to ``findings`` (TriageFinding of ``dump``); returns counts, rule ids and the new score."""
+    """Apply ``status`` to ``findings`` (TriageFinding of ``dump``); returns counts, rule ids and the new score.
+
+    With ``create_suppression`` a false positive also creates a suppression rule: ``global``, ``host`` (the dump's
+    host) or ``case`` (``suppression_case``, which must be linked to the dump, so the rule covers its other dumps).
+    """
     from orochi.website.detection.engine import recalculate_dump_risk_score
     from orochi.website.models import TriageFinding, TriageSuppressionRule
 
@@ -38,6 +43,16 @@ def set_disposition(
         raise DispositionError(f"Invalid status '{status}'.")
     scopes = {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}
     scope = suppression_scope if suppression_scope in scopes else TriageSuppressionRule.SCOPE_GLOBAL
+    if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
+        if scope == TriageSuppressionRule.SCOPE_HOST and not dump.host_id:
+            raise DispositionError("This dump has no host: choose the global or case scope.")
+        if scope == TriageSuppressionRule.SCOPE_CASE:
+            from orochi.website.case_sharing import dump_case_ids
+
+            if suppression_case is None:
+                raise DispositionError("Choose the case the suppression rule applies to.")
+            if suppression_case.pk not in dump_case_ids(dump):
+                raise DispositionError("The case is not linked to this dump.")
     note = (note or "").strip()
     now = timezone.now()
     rule_ids: list[int] = []
@@ -57,6 +72,7 @@ def set_disposition(
                     entity_pattern=(finding.entity or "")[:255],
                     scope=scope,
                     host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
+                    case=suppression_case if scope == TriageSuppressionRule.SCOPE_CASE else None,
                     reason=note or f"Marked false positive on dump {dump.name}",
                     created_by=user,
                     is_active=True,

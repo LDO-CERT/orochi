@@ -442,10 +442,14 @@ def triage_finding_disposition_api(
     disposition_note: str = "",
     create_suppression: bool = False,
     suppression_scope: str = "global",
+    suppression_case_id: int | None = None,
 ):
-    """Update a TriageFinding disposition and optionally create a suppression rule (B1)."""
+    """Update a TriageFinding disposition and optionally create a suppression rule (B1).
+
+    ``suppression_scope`` is ``global``, ``host`` or ``case``; ``case`` needs ``suppression_case_id``.
+    """
     from orochi.website.detection.disposition import DispositionError, set_disposition
-    from orochi.website.models import TriageFinding
+    from orochi.website.models import Case, TriageFinding
 
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
@@ -463,6 +467,7 @@ def triage_finding_disposition_api(
             note=disposition_note,
             create_suppression=create_suppression,
             suppression_scope=suppression_scope,
+            suppression_case=Case.objects.visible_to(request.user).filter(pk=suppression_case_id or 0).first(),
         )
     except DispositionError as exc:
         return Status(400, {"errors": str(exc)})
@@ -479,7 +484,10 @@ def triage_finding_disposition_api(
 
 
 class TriageBulkIn(Schema):
-    """Bulk triage action (U2): findings by id or fingerprint, then a status or ``promote`` to ``case_id``."""
+    """Bulk triage action (U2): findings by id or fingerprint, then a status or ``promote`` to ``case_id``.
+
+    ``case_id`` is also the case of a ``suppression_scope="case"`` rule.
+    """
 
     finding_ids: list[int] = []
     fingerprints: list[str] = []
@@ -529,6 +537,7 @@ def triage_bulk_api(request, index: str, payload: TriageBulkIn):
             note=payload.disposition_note,
             create_suppression=payload.create_suppression,
             suppression_scope=payload.suppression_scope,
+            suppression_case=Case.objects.visible_to(request.user).filter(pk=payload.case_id or 0).first(),
         )
     except DispositionError as exc:
         return Status(400, {"errors": str(exc)})

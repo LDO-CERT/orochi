@@ -28,7 +28,6 @@ def _run(dump, plugin, rows, tmp_path, user_pk=None, params=None):
         patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
         patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", return_value=constructed),
         patch("orochi.utils.volatility_dask_elk.ReturnJsonRenderer.render", return_value=(rows, None)),
-        patch("orochi.website.tasks.index_result_values_task", MagicMock()),
     ):
         run_plugin(dump, plugin, params=params, user_pk=user_pk)
     return Result.objects.get(dump=dump, plugin=plugin)

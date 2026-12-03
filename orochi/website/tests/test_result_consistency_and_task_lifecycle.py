@@ -41,7 +41,6 @@ def test_result_rows_are_readable_immediately_when_status_becomes_success(dump, 
         patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
         patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", return_value=fake_constructed),
         patch("orochi.utils.volatility_dask_elk.ReturnJsonRenderer.render", return_value=(sample_rows, None)),
-        patch("orochi.website.tasks.index_result_values_task", MagicMock()),
         patch.object(Result, "save", _spy_save),
     ):
         run_plugin(dump, plugin_obj, params=None)

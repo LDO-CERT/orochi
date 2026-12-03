@@ -274,8 +274,14 @@
             <option value="promote">Add to case…</option>
         </select>
         <select name="case_id" aria-label="Case" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
-            <option value="">Case (for "Add to case")</option>
+            <option value="">Case (for "Add to case" or a case rule)</option>
             {% for c in bulk_cases %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
+        </select>
+        <select name="suppression_scope" aria-label="Suppression rule" title="False positives only: also create a suppression rule" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="">No suppression rule</option>
+            {% if dump.host_id %}<option value="host">Suppress on this host</option>{% endif %}
+            <option value="case">Suppress in the selected case</option>
+            <option value="global">Suppress everywhere</option>
         </select>
         <input name="disposition_note" placeholder="Note (optional)" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5 w-44">
         <button type="submit" class="px-3 py-1.5 font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer">Apply to selected</button>

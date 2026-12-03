@@ -256,11 +256,20 @@ def triage_finding_disposition(request, index, finding_id):
             note=request.POST.get("disposition_note") or "",
             create_suppression=request.POST.get("create_suppression") in ("1", "true", "on"),
             suppression_scope=(request.POST.get("suppression_scope") or "global").strip(),
+            suppression_case=_suppression_case(request),
         )
-    except DispositionError:
-        return HttpResponse("Invalid status", status=400)
+    except DispositionError as exc:
+        return HttpResponse(str(exc), status=400)
     dump.refresh_from_db()
     return _render_triage(request, dump)
+
+
+def _suppression_case(request, field="suppression_case_id"):
+    """The case a case-scoped suppression rule is for, among those the user can work on (``None`` if absent)."""
+    from orochi.website.models import Case
+
+    case_id = (request.POST.get(field) or "").strip()
+    return Case.objects.visible_to(request.user).filter(pk=case_id).first() if case_id.isdigit() else None
 
 
 @login_required
@@ -281,6 +290,7 @@ def triage_bulk(request, index):
     if not findings:
         return HttpResponse("Select at least one finding.", status=400)
     action = (request.POST.get("bulk_action") or "").strip()
+    scope = (request.POST.get("suppression_scope") or "").strip()  # blank: no suppression rule
     if action == "promote":
         case = Case.objects.visible_to(request.user).filter(pk=request.POST.get("case_id") or 0).first()
         if case is None:
@@ -297,11 +307,12 @@ def triage_bulk(request, index):
                 status=action,
                 user=request.user,
                 note=request.POST.get("disposition_note") or "",
-                create_suppression=request.POST.get("create_suppression") in ("1", "true", "on"),
-                suppression_scope="host" if dump.host_id else "global",
+                create_suppression=bool(scope),
+                suppression_scope=scope or "global",
+                suppression_case=_suppression_case(request, "case_id"),
             )
-        except DispositionError:
-            return HttpResponse("Invalid bulk action", status=400)
+        except DispositionError as exc:
+            return HttpResponse(str(exc), status=400)
         message = f"{report['updated']} finding(s) updated."
     dump.refresh_from_db()
     return _render_triage(request, dump, message=message)

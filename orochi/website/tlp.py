@@ -71,12 +71,9 @@ def most_restrictive_pap(values: Iterable[str | None]) -> str:
 
 
 def case_dumps(case) -> list:
-    from orochi.website.models import Dump
+    from orochi.website.case_sharing import case_dumps as linked_dumps
 
-    dumps = Dump.objects.filter(evidences__case=case)
-    if case.folder_id:
-        dumps = dumps | Dump.objects.filter(folder_id=case.folder_id)
-    return list(dumps.distinct())
+    return list(linked_dumps(case))
 
 
 def effective_case_tlp(case, dumps: list | None = None) -> str:

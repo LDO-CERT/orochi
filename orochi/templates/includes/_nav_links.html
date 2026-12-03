@@ -103,5 +103,18 @@
     <span>{% trans "Watchlists" %}</span>
   </a>
 </li>
+<!-- Icon-only up to 1680 px so the desktop bar still fits at 1440 px -->
+<li>
+  <a href="{% url 'website:hunt' %}" title="{% trans "Retro-Hunt" %}" aria-label="{% trans "Retro-Hunt" %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'hunt' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+    <i class="fas fa-crosshairs text-sm transition-colors {% if request.resolver_match.url_name == 'hunt' %}text-cyan-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-cyan-500{% endif %}"></i>
+    <span class="hidden min-[1680px]:inline">{% trans "Retro-Hunt" %}</span>
+  </a>
+</li>
+<li>
+  <a href="{% url 'website:hosts_list' %}" title="{% trans "Hosts" %}" aria-label="{% trans "Hosts" %}" class="group inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all whitespace-nowrap{% if request.resolver_match.url_name == 'hosts_list' %} bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white{% endif %}">
+    <i class="fas fa-server text-sm transition-colors {% if request.resolver_match.url_name == 'hosts_list' %}text-indigo-500{% else %}text-zinc-400 dark:text-zinc-500 group-hover:text-indigo-500{% endif %}"></i>
+    <span class="hidden min-[1680px]:inline">{% trans "Hosts" %}</span>
+  </a>
+</li>
 {% endif %}
 {% endif %}

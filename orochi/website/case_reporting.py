@@ -13,15 +13,13 @@ logger = logging.getLogger(__name__)
 
 
 def _collect_case_dumps(case: Case) -> list:
-    """Return unique Dump objects linked to a case via evidences or forensic nodes."""
-    dumps_by_pk = {}
-    for ev in case.evidences.select_related("dump").all():
-        if ev.dump:
-            dumps_by_pk[ev.dump.pk] = ev.dump
-    for node in case.graph_nodes.select_related("dump").all():
-        if node.dump:
-            dumps_by_pk[node.dump.pk] = node.dump
-    return list(dumps_by_pk.values())
+    """Dumps of a case (evidence and case folder, see ``case_sharing.case_dump_ids``) plus those of its graph nodes."""
+    from orochi.website.case_sharing import case_dump_ids
+    from orochi.website.models import Dump
+
+    dump_ids = case_dump_ids(case)
+    dump_ids.update(case.graph_nodes.exclude(dump__isnull=True).values_list("dump_id", flat=True))
+    return list(Dump.objects.filter(pk__in=dump_ids).order_by("pk"))
 
 
 def _collect_artefact_timeline(case: Case, dumps: list, *, include_manual: bool = True) -> list[tuple]:
