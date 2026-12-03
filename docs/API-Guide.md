@@ -341,7 +341,7 @@ PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positi
 }
 ```
 
-The disposition response returns `finding_id`, `fingerprint`, `status`, `risk_score` and `suppression_rule_id`. A finding's `id` and `fingerprint` (SHA-256 of rule, entity and canonical row) stay the same across triage re-evaluations.
+Each finding of the report also has `fingerprint`, `status` (`open`, `false_positive`, `accepted`, `escalated`), `disposition_note` and, once promoted, `case_id` and `case_finding_id`. The disposition response returns `finding_id`, `fingerprint`, `status`, `risk_score` and `suppression_rule_id`. A finding's `id` and `fingerprint` (SHA-256 of rule, entity and canonical row) stay the same across triage re-evaluations.
 
 **Bulk disposition or promotion to a case** (one risk recalculation):
 ```http
@@ -1042,9 +1042,10 @@ Chained execution recipes for rapid incident response triage based on target OS 
 | `GET`    | `/api/playbooks/workflow/blocks`                      | Workflow blocks with their outputs, filter operators and `If` metrics | Authenticated |
 | `POST`   | `/api/playbooks/workflow/validate`                    | Errors of a workflow for an OS (`{"operating_system", "workflow"}`)  | Authenticated |
 | `GET`    | `/api/playbooks/pack/export`                          | Download an `orochi-automation-pack/v1` JSON (visible custom playbooks, your watchlists; admins also hunting and global suppression rules); `?ids=a,b` narrows it, `include_rules=false` leaves rules out | Authenticated |
+| `GET`    | `/api/playbooks/runs/{run_id}`                        | State of a workflow run: status, steps, per-node state and log | Dump Viewer |
 | `POST`   | `/api/playbooks/pack/import`                          | Import a pack (`{"pack": {...}, "dry_run": false}`) → `created`, `skipped`, `errors`; rules need a superuser | Non-ReadOnly |
 
-Custom playbooks accept `visibility`: `private` (default), `team` (every user can see and launch it) or `global` (superusers only). Workflow runs can be followed in the browser at `/playbooks/run/{run_id}` (the run id is in `GET /api/playbooks/{playbook_id}/status/{index}`), and as JSON at `/playbooks/run/{run_id}?format=json` (status, steps, per-node `state`, log).
+Custom playbooks accept `visibility`: `private` (default), `team` (every user can see and launch it) or `global` (superusers only). Workflow runs: the run id is `workflow_run.id` in `GET /api/playbooks/{playbook_id}/status/{index}`; `GET /api/playbooks/runs/{run_id}` returns its `status`, `steps`, per-node `state` (`pending`, `waiting`, `done`, `yes`, `no`, `error`, `aborted`), the execution `log`, `playbook_id` and `dump_index` (`403` if you cannot see the dump). In the browser the same run is drawn at `/playbooks/run/{run_id}`.
 
 Custom playbooks carry a `version` that increases at every edit.
 
@@ -1183,7 +1184,14 @@ print(c.get_playbook_status("win_malware_quick", dump["index"]))
 open("case.md", "wb").write(c.export_case_report(1, "markdown"))
 ```
 
-The CLI exposes the same operations (`orochi-cli --help`); see [clients/python/README.md](../clients/python/README.md).
+Since client 0.2.0 (Orochi 2.8.3) it also covers triage (`get_triage`, `evaluate_triage`, `set_triage_disposition`, `triage_bulk`), Retro-Hunt (`start_hunt`, `wait_for_hunt`, `get_hunt_hits`, `cancel_hunt`), workflow runs (`get_workflow_run`), automation packs (`export_automation_pack`, `import_automation_pack`), watchlists, hosts, `update_case` (TLP/PAP) and `create_service_account`:
+
+```python
+hunt = c.wait_for_hunt(c.start_hunt("text", "powershell -enc")["id"])
+c.triage_bulk(dump["index"], "promote", finding_ids=[12], case_id=1)
+```
+
+The CLI exposes the same operations (`orochi-cli --help`: `upload`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
 
 ## Python Integration Example
 

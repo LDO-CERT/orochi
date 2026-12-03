@@ -286,7 +286,7 @@ To upload a memory dump:
 
 ### Folder Organization & Autocomplete
 
-The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on. The entries are shown in the bar on windows at least 1440 px wide; on narrower windows they move to the menu (☰) that opens below the bar. ReadOnly users only get **Cases** there, from 1440 px, and open the other pages they may view by URL (`/playbooks`, `/watchlists`, `/ctf/challenges`); the `Ctrl+K` `>` commands also include *Go to Playbooks* and *Go to CTF Challenges*.
+The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on. The entries are shown in the bar on windows at least 1440 px wide; on narrower windows they move to the menu (☰) that opens below the bar. ReadOnly users only get **Cases** there, from 1440 px, and open the other pages they may view by URL (`/playbooks`, `/watchlists`, `/ctf/challenges`); the `Ctrl+K` `>` commands also include *Go to Playbooks* and *Go to CTF Challenges*. **Hosts** and **Retro-Hunt** are listed only in the ☰ menu (windows narrower than 1440 px); at any width open them with `Ctrl+K` `>` *Go to Hosts* / *Go to Retro-Hunt*, from the **Retro-Hunt** button on Watchlists, or with the back arrow of a host page.
 
 Orochi allows you to organize multiple memory dumps into collapsible folders in the sidebar:
 
@@ -508,7 +508,7 @@ Optional filters restrict a watchlist to one operating system or to specific plu
 
 ## Retro-Hunt
 
-**Retro-Hunt** (`/hunt/`, in the mobile menu, the command palette and the Watchlists header) searches **every row** of every plugin result on the dumps you can see with one query:
+**Retro-Hunt** (`/hunt/`, in the ☰ menu, the command palette and the Watchlists header) searches **every row** of every plugin result on the dumps you can see with one query:
 
 - **Text**: the same web-search syntax as watchlists and the global search.
 - **YARA**: inline rules, compiled before the hunt starts.
@@ -522,7 +522,7 @@ The sighting badge of an indicator in the IOC Hub opens its **pivot** page (`/io
 
 ## Hosts directory
 
-**Hosts** (`/hosts/`, in the mobile menu and the command palette) lists every host with at least one dump you can see. For each host it shows the criticality, tags, number of visible dumps, the highest risk score, the latest dump with its risk, and the last automatic diff. Counts and risk only use dumps you can see. You can filter by name, criticality and tag (click a tag to filter by it). High-criticality hosts come first, then higher risk. Admins, and users who authored every dump of a host, can delete it: its dumps are kept without a host, and its diffs and host-scoped suppression rules are removed.
+**Hosts** (`/hosts/`, in the ☰ menu, the command palette and the back arrow of a host page) lists every host with at least one dump you can see. For each host it shows the criticality, tags, number of visible dumps, the highest risk score, the latest dump with its risk, and the last automatic diff. Counts and risk only use dumps you can see. You can filter by name, criticality and tag (click a tag to filter by it). High-criticality hosts come first, then higher risk. Admins, and users who authored every dump of a host, can delete it: its dumps are kept without a host, and its diffs and host-scoped suppression rules are removed.
 
 **Criticality matters**: when a dump of a host with criticality *High* gets new triage findings, the notification is flagged `[PRIORITY]` and Medium findings are reported too (for other hosts only High and Critical are).
 

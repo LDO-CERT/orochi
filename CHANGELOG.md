@@ -24,6 +24,11 @@
   * **Team playbooks & automation packs**: playbooks can be *private*, *team* or *global* (global for admins only). **Export/Import** moves playbooks, watchlists and, for admins, hunting and suppression rules between instances as an `orochi-automation-pack/v1` JSON file, with a dry run (`/api/playbooks/pack/export`, `/api/playbooks/pack/import`).
   * **Workflow run viewer** (`/playbooks/run/<id>`): the graph of a workflow run, with each block coloured by what it did (done, yes/no branch, waiting, error, not reached), the execution log and earlier runs. It refreshes every 3 seconds while running, and **View run** on the dump's Playbooks page opens it.
 
+  #### API & Python client
+  * `GET /api/playbooks/runs/{id}`: state of a workflow run for token clients (per-node state and log).
+  * The triage report returns each finding's `fingerprint`, `status`, `disposition_note` and `case_id`/`case_finding_id`.
+  * **`orochi-client` 0.2.0**: triage (`get_triage`, `triage_bulk`, `set_triage_disposition`), Retro-Hunt (`start_hunt`, `wait_for_hunt`, `get_hunt_hits`), `get_workflow_run`, automation packs, watchlists, hosts, `update_case` (TLP/PAP), `create_service_account`. New CLI commands: `triage`, `hunt`, `pack`, `playbook run-status`.
+
   ### Upgrade notes
   * Migrations `website 0100`–`0104` and `users 0008`: the triage fingerprint migration removes duplicate findings, keeping the ones with a disposition. The annotation migration records the result and hash of existing annotations.
   * The new `cron` container needs the same image and environment as `django_wsgi`. If you already run `run_scheduled_jobs` from the host crontab, remove that entry.
