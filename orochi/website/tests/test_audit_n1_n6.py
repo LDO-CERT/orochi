@@ -334,7 +334,12 @@ def test_migration_merges_duplicate_hosts(django_user_model):
     executor = MigrationExecutor(connection)
     executor.loader.build_graph()
     executor.migrate(after)
-
-    host = Host.objects.get(name="dup")
-    assert host.pk == h1.pk and host.tags == ["a", "b"] and host.description == "from duplicate"
-    assert Dump.all_objects.filter(host=host).count() == 1
+    try:
+        host = OldHost.objects.get(name="dup")
+        assert host.pk == h1.pk and host.tags == ["a", "b"] and host.description == "from duplicate"
+        assert OldDump.objects.filter(host_id=host.pk).count() == 1
+    finally:
+        # Leave the schema at the latest migrations for the tests that follow
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())

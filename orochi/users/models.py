@@ -24,7 +24,7 @@ class User(AbstractUser):
     notify_on_task_completion = models.BooleanField(default=True)
 
     # Non-interactive account for automations (SOAR, SIEM, scripts): no password, sees only what is shared with it
-    is_service_account = models.BooleanField(default=False)
+    is_service_account = models.BooleanField(default=False, db_default=False)
 
     def get_absolute_url(self):
         """URL of the user's bookmarks page."""

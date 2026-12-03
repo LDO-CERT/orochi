@@ -54,6 +54,25 @@ PERIODIC_JOBS: dict[str, dict[str, Any]] = {
         "setting_name": "PERIODIC_RETENTION_HOURS",
         "default_hours": 24,
     },
+    "stalled_results": {
+        "label": "Fail Stalled Plugin Runs",
+        "description": "Marks as error the plugin runs still running after STALLED_RESULT_HOURS (worker crashed or lost).",
+        "setting_name": "PERIODIC_STALLED_RESULTS_HOURS",
+        "default_hours": 1,
+    },
+    "integrity_sweep": {
+        "label": "Integrity Sweep",
+        "description": "Re-hashes one completed dump per run, the one verified least recently, and alerts on mismatch.",
+        "setting_name": "PERIODIC_INTEGRITY_SWEEP_HOURS",
+        "default_hours": 6,
+    },
+    "log_retention": {
+        "label": "Log Retention",
+        "description": "Deletes task logs past TASKLOG_RETENTION_DAYS and audit events past AUDIT_RETENTION_DAYS "
+        "(audit retention is off unless set).",
+        "setting_name": "PERIODIC_LOG_RETENTION_HOURS",
+        "default_hours": 24,
+    },
 }
 
 
@@ -129,6 +148,74 @@ def apply_retention() -> dict[str, int]:
     return deleted
 
 
+def fail_stalled_results(stalled_hours: int | None = None) -> int:
+    """Mark as error the plugin runs RUNNING for longer than STALLED_RESULT_HOURS (G1); returns how many."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_RUNNING
+    from orochi.website.models import Result
+
+    hours = _int_setting("STALLED_RESULT_HOURS", 6) if stalled_hours is None else stalled_hours
+    if hours <= 0:
+        return 0
+    cutoff = timezone.now() - timedelta(hours=hours)
+    return Result.objects.filter(result=RESULT_STATUS_RUNNING, updated_at__lt=cutoff).update(
+        result=RESULT_STATUS_ERROR,
+        description=f"Marked as failed by the scheduler: still running after {hours}h (worker lost?). Run it again.",
+        updated_at=timezone.now(),
+    )
+
+
+def integrity_sweep() -> dict[str, Any]:
+    """Verify the completed dump checked least recently (G1). One dump per run keeps the disk I/O bounded."""
+    from django.db.models import F, Max, Q
+
+    from orochi.website.defaults import DUMP_STATUS_COMPLETED
+    from orochi.website.integrity import verify_dump
+
+    dump = (
+        Dump.objects.filter(status=DUMP_STATUS_COMPLETED)
+        .annotate(last_verify=Max("integrity_checks__checked_at", filter=Q(integrity_checks__kind="verify")))
+        .order_by(F("last_verify").asc(nulls_first=True), "pk")
+        .first()
+    )
+    if dump is None:
+        return {"verified": None}
+    check = verify_dump(dump)
+    return {"verified": dump.name, "ok": check.ok}
+
+
+def apply_log_retention() -> dict[str, int]:
+    """Delete old TaskLog rows and, only when AUDIT_RETENTION_DAYS is set, old easyaudit events (G1)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    now = timezone.now()
+    deleted: dict[str, int] = {}
+    days = _int_setting("TASKLOG_RETENTION_DAYS", 90)
+    # Periodic and audit entries are the scheduler's and the auditors' history: they follow the audit retention
+    deleted["task_logs"] = (
+        TaskLog.objects.filter(created_at__lt=now - timedelta(days=days)).exclude(name__startswith="audit:").delete()[0]
+        if days
+        else 0
+    )
+    audit_days = _int_setting("AUDIT_RETENTION_DAYS", 0)
+    if audit_days:
+        from easyaudit.models import CRUDEvent, LoginEvent, RequestEvent
+
+        cutoff = now - timedelta(days=audit_days)
+        deleted["audit_task_logs"] = TaskLog.objects.filter(created_at__lt=cutoff, name__startswith="audit:").delete()[
+            0
+        ]
+        deleted["crud_events"] = CRUDEvent.objects.filter(datetime__lt=cutoff).delete()[0]
+        deleted["login_events"] = LoginEvent.objects.filter(datetime__lt=cutoff).delete()[0]
+        deleted["request_events"] = RequestEvent.objects.filter(datetime__lt=cutoff).delete()[0]
+    return deleted
+
+
 _DB_SIZES_CACHE_KEY = "orochi:ops:db_sizes"
 _DB_SIZES_TTL_SECONDS = 60
 
@@ -167,6 +254,12 @@ def _dispatch_job(job_key: str) -> Any:
         return {"aborted": abort_stuck_workflow_runs()}
     if job_key == "retention":
         return apply_retention()
+    if job_key == "stalled_results":
+        return {"failed": fail_stalled_results()}
+    if job_key == "integrity_sweep":
+        return integrity_sweep()
+    if job_key == "log_retention":
+        return apply_log_retention()
     if job_key == "yara_sync":
         from django.core.management import call_command
 
@@ -217,8 +310,12 @@ def run_periodic_job(job_key: str, *, force: bool = False, user_pk: int | str | 
         cache.delete(lock_key)
 
 
+SCHEDULER_HEARTBEAT_KEY = "orochi:periodic:heartbeat"
+
+
 def run_due_periodic_jobs() -> list[dict[str, Any]]:
     """Check all configured periodic jobs and execute those that are due."""
+    cache.set(SCHEDULER_HEARTBEAT_KEY, time.time(), timeout=7 * 24 * 3600)
     return [run_periodic_job(job_key, force=False) for job_key in PERIODIC_JOBS]
 
 
@@ -283,19 +380,25 @@ def collect_operations_metrics() -> dict[str, Any]:
     except Exception as exc:
         dask_state = {"connected": False, "error": str(exc), "workers": []}
 
+    from datetime import timedelta
+
     jobs_status = []
     for job_key, meta in PERIODIC_JOBS.items():
         last_log = TaskLog.objects.filter(name=f"periodic:{job_key}").order_by("-created_at").first()
+        interval = _job_interval_hours(job_key)
         jobs_status.append(
             {
                 "key": job_key,
                 "label": meta["label"],
                 "description": meta["description"],
                 "setting_name": meta["setting_name"],
-                "interval_hours": _job_interval_hours(job_key),
+                "interval_hours": interval,
                 "last_log": last_log,
+                # Next check of the scheduler loop; None when disabled, "due" when it has never run
+                "next_run": (last_log.created_at + timedelta(hours=interval)) if (last_log and interval) else None,
             }
         )
+    scheduler_heartbeat = cache.get(SCHEDULER_HEARTBEAT_KEY)
 
     return {
         "disk": disk,
@@ -304,4 +407,12 @@ def collect_operations_metrics() -> dict[str, Any]:
         "recycle_bin_count": recycle_bin_count,
         "dask_state": dask_state,
         "jobs": jobs_status,
+        "scheduler_heartbeat": scheduler_heartbeat,
+        "scheduler_heartbeat_at": _from_ts(scheduler_heartbeat),
     }
+
+
+def _from_ts(ts):
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(float(ts), tz=UTC) if ts else None

@@ -96,7 +96,11 @@
       <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
         <i class="fa-solid fa-clock-rotate-left text-blue-500"></i> Periodic Maintenance Jobs
       </h2>
-      <span class="text-[11px] text-zinc-500 dark:text-zinc-400">Redis-locked against duplicate replica runs</span>
+      <span class="text-[11px] text-zinc-500 dark:text-zinc-400" data-scheduler-heartbeat>
+        {% if metrics.scheduler_heartbeat %}Scheduler loop last checked {{ metrics.scheduler_heartbeat_at|timesince }} ago
+        {% else %}<span class="text-amber-600 dark:text-amber-400 font-semibold"><i class="fa-solid fa-triangle-exclamation"></i> Scheduler loop not running: start the <code>cron</code> service</span>{% endif %}
+        · Redis-locked against duplicate replica runs
+      </span>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full text-left text-xs">
@@ -105,6 +109,7 @@
             <th class="px-5 py-3">Job</th>
             <th class="px-5 py-3">Interval</th>
             <th class="px-5 py-3">Last Run</th>
+            <th class="px-5 py-3">Next Run</th>
             <th class="px-5 py-3">Status</th>
             <th class="px-5 py-3 text-right">Action</th>
           </tr>
@@ -122,6 +127,9 @@
             </td>
             <td class="px-5 py-3.5 text-zinc-600 dark:text-zinc-300">
               {% if job.last_log %}{{ job.last_log.created_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
+            </td>
+            <td class="px-5 py-3.5 text-zinc-600 dark:text-zinc-300">
+              {% if job.interval_hours <= 0 %}<span class="text-zinc-400">—</span>{% elif job.next_run %}{{ job.next_run|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Next loop</span>{% endif %}
             </td>
             <td class="px-5 py-3.5">
               {% if job.last_log %}
