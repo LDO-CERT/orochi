@@ -21,6 +21,7 @@ import re
 from typing import Any
 
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
@@ -545,11 +546,42 @@ def latest_run_status(dump: Dump, playbook_id: str) -> dict[str, Any] | None:
         return None
     return {
         "id": run.pk,
+        "url": reverse("website:workflow_run", kwargs={"pk": run.pk}),
         "status": run.status,
         "steps": run.steps,
         "waiting": run.waiting,
         "node_log": run.node_log,
         "created_at": run.created_at.isoformat(),
+    }
+
+
+def run_node_states(run: PlaybookRun) -> dict[str, dict[str, Any]]:
+    """State of every node of a run for the live visualizer (U4): the last log entry of each node wins.
+
+    ``state`` is ``pending`` (not reached), ``waiting`` (waiting for plugins), ``done`` (single output taken),
+    ``yes``/``no`` (condition branch taken), ``error`` or ``aborted``.
+    """
+    states: dict[str, dict[str, Any]] = {
+        str(n["id"]): {"state": "pending", "detail": "", "at": None} for n in run.workflow.get("nodes", [])
+    }
+    for entry in run.node_log:
+        outcome = entry.get("outcome") or ""
+        state = "done" if outcome == "out" else outcome
+        states[str(entry.get("node"))] = {"state": state, "detail": entry.get("detail", ""), "at": entry.get("at")}
+    for node_id, plugins in (run.waiting or {}).items():
+        states[str(node_id)] = {"state": "waiting", "detail": "waiting for " + ", ".join(plugins), "at": None}
+    return states
+
+
+def run_snapshot(run: PlaybookRun) -> dict[str, Any]:
+    """JSON payload of the run page and of its polling endpoint."""
+    return {
+        "id": run.pk,
+        "status": run.status,
+        "steps": run.steps,
+        "nodes": run_node_states(run),
+        "log": run.node_log,
+        "updated_at": run.updated_at.isoformat() if run.updated_at else None,
     }
 
 
@@ -561,6 +593,8 @@ __all__ = [
     "advance_runs_for_result",
     "latest_run_status",
     "resolve_plugin",
+    "run_node_states",
+    "run_snapshot",
     "start_run",
     "validate_workflow",
     "workflow_plugin_names",

@@ -334,3 +334,33 @@ def workflow_editor(request, playbook_id: str | None = None):
             },
         },
     )
+
+
+@login_required
+@require_http_methods(["GET"])
+def workflow_run(request, pk: int):
+    """Live view of one workflow run (U4): the graph snapshot read-only, nodes coloured by outcome.
+
+    ``?format=json`` returns the current state; the page polls it every few seconds while the run is running.
+    """
+    from django.http import JsonResponse
+
+    from orochi.website.models import PlaybookRun
+    from orochi.website.workflows import BLOCKS, run_snapshot
+
+    run = get_object_or_404(PlaybookRun.objects.select_related("dump", "user"), pk=pk)
+    if not user_can_see_dump(request.user, run.dump):
+        return HttpResponseForbidden("Unauthorized to view this dump.")
+    snapshot = run_snapshot(run)
+    if request.GET.get("format") == "json":
+        return JsonResponse(snapshot)
+    other_runs = PlaybookRun.objects.filter(dump=run.dump, playbook_id=run.playbook_id).exclude(pk=run.pk)[:10]
+    return render(
+        request,
+        "website/workflow_run.html",
+        {
+            "run": run,
+            "other_runs": other_runs,
+            "run_data": {"workflow": run.workflow, "blocks": BLOCKS, "snapshot": snapshot},
+        },
+    )

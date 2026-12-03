@@ -116,6 +116,7 @@ urlpatterns = [
     path("playbooks", views.list_playbooks, name="list_playbooks"),
     path("playbooks/workflow", views.workflow_editor, name="workflow_editor_new"),
     path("playbooks/workflow/<str:playbook_id>", views.workflow_editor, name="workflow_editor"),
+    path("playbooks/run/<int:pk>", views.workflow_run, name="workflow_run"),
     path("operations", views.operations_dashboard, name="operations"),
     path("audit", views.audit_log_view, name="audit_log"),
     path("host/<int:pk>/", views.host_detail, name="host_detail"),

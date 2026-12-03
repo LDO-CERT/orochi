@@ -90,7 +90,7 @@ from orochi.website.views.iocs import (
     test_service_connection,
 )
 from orochi.website.views.operations import operations_dashboard
-from orochi.website.views.playbooks import dump_playbooks, list_playbooks, workflow_editor
+from orochi.website.views.playbooks import dump_playbooks, list_playbooks, workflow_editor, workflow_run
 from orochi.website.views.recycle_bin import recycle_bin
 from orochi.website.views.symbols import (
     banner_symbols,
@@ -184,6 +184,7 @@ __all__ = [
     "host_by_name",
     "watchlists",
     "workflow_editor",
+    "workflow_run",
     "parameters",
     "partial_dump_network",
     "promote_to_finding",

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ run.playbook_name|default:run.playbook_id }} on {{ run.dump.name }} — Workflow run — Orochi{% endblock title %}
+
+{% block css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/drawflow/drawflow.min.css' %}">
+<style>
+  #drawflow { position: relative; width: 100%; height: 58vh; min-height: 380px; background-size: 22px 22px;
+    background-image: radial-gradient(circle, rgba(113,113,122,.25) 1px, transparent 1px); border-radius: 1rem; overflow: hidden; }
+  #drawflow .drawflow-node { width: 210px; min-height: 56px; padding: 0; border-radius: .75rem; border: 2px solid #d4d4d8;
+    background: #fff; color: #27272a; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .dark #drawflow .drawflow-node { background: #27272a; border-color: #52525b; color: #f4f4f5; }
+  #drawflow .drawflow-node.selected { background: inherit; color: inherit; }
+  #drawflow .drawflow-node .drawflow_content_node { width: 100%; }
+  #drawflow .drawflow-node .input, #drawflow .drawflow-node .output { width: 12px; height: 12px; border: 2px solid #a1a1aa; background: #fff; }
+  #drawflow .connection .main-path { stroke: #a1a1aa; stroke-width: 3px; }
+  .wf-node { padding: .5rem .65rem; }
+  .wf-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; display: flex; gap: .4rem; align-items: center; }
+  .wf-summary { font-size: 11px; margin-top: .2rem; color: #71717a; word-break: break-word; }
+  .wf-state { font-size: 10px; font-weight: 700; margin-top: .3rem; text-transform: uppercase; }
+  #drawflow .wf-state-pending { opacity: .55; }
+  #drawflow .wf-state-done, #drawflow .wf-state-yes { border-color: #10b981; }
+  #drawflow .wf-state-no { border-color: #f59e0b; }
+  #drawflow .wf-state-waiting { border-color: #3b82f6; box-shadow: 0 0 0 4px rgba(59,130,246,.25); }
+  #drawflow .wf-state-error, #drawflow .wf-state-aborted { border-color: #f43f5e; }
+  .wf-state-done .wf-state, .wf-state-yes .wf-state { color: #059669; }
+  .wf-state-no .wf-state { color: #d97706; }
+  .wf-state-waiting .wf-state { color: #2563eb; }
+  .wf-state-error .wf-state, .wf-state-aborted .wf-state { color: #e11d48; }
+  .wf-state-pending .wf-state { color: #a1a1aa; }
+</style>
+{% endblock css %}
+
+{% block content %}
+<div id="workflow-run" class="space-y-4" data-poll-url="{% url 'website:workflow_run' pk=run.pk %}?format=json">
+  <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="flex items-center gap-3">
+      <a href="{% url 'website:dump_playbooks' run.dump.index %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="Back to the dump's playbooks"><i class="fa-solid fa-arrow-left"></i></a>
+      <div>
+        <h1 class="text-lg font-bold text-zinc-900 dark:text-white">{{ run.playbook_name|default:run.playbook_id }} <span class="text-zinc-400 font-normal">on</span> {{ run.dump.name }}</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">Run #{{ run.pk }} started {{ run.created_at|date:"Y-m-d H:i" }}{% if run.user %} by {{ run.user.username }}{% endif %}. The graph is the snapshot taken at launch; it refreshes every 3 seconds while the run is running.</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <span class="font-semibold">Status</span>
+      <span id="wf-run-status" class="px-2 py-0.5 rounded-full font-semibold bg-zinc-100 dark:bg-zinc-800">{{ run.get_status_display }}</span>
+      <span class="text-zinc-500">Steps <span id="wf-run-steps">{{ run.steps }}</span></span>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap gap-3 text-[11px] text-zinc-500">
+    <span><i class="fa-solid fa-square text-emerald-500"></i> done / yes</span>
+    <span><i class="fa-solid fa-square text-amber-500"></i> no branch</span>
+    <span><i class="fa-solid fa-square text-blue-500"></i> waiting for plugins</span>
+    <span><i class="fa-solid fa-square text-rose-500"></i> error / aborted</span>
+    <span><i class="fa-solid fa-square text-zinc-300"></i> not reached</span>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-3">
+    <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60">
+      <div id="drawflow"></div>
+    </div>
+    <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 p-3 space-y-3">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Execution log</p>
+      <ol id="wf-run-log" class="space-y-1.5 text-xs">
+        {% for entry in run.node_log %}
+        <li><span class="font-mono">{{ entry.node }}</span> &rarr; <b>{{ entry.outcome }}</b>{% if entry.detail %} <span class="text-zinc-500">{{ entry.detail }}</span>{% endif %}</li>
+        {% empty %}
+        <li class="text-zinc-500 italic">No block has run yet.</li>
+        {% endfor %}
+      </ol>
+      {% if other_runs %}
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pt-2">Earlier runs</p>
+      <ul class="space-y-1 text-xs">
+        {% for other in other_runs %}
+        <li><a class="text-indigo-600 dark:text-indigo-400 hover:underline" href="{% url 'website:workflow_run' pk=other.pk %}">#{{ other.pk }} · {{ other.created_at|date:"Y-m-d H:i" }} · {{ other.get_status_display }}</a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{{ run_data|json_script:"workflow-run-data" }}
+{% endblock content %}
+
+{% block javascript %}
+{{ block.super }}
+<script src="{% static 'js/drawflow/drawflow.min.js' %}"></script>
+<script src="{% static 'js/orochi_workflow_run.js' %}?v=20261203_1"></script>
+{% endblock javascript %}
