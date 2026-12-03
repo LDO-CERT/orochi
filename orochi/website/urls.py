@@ -108,6 +108,7 @@ urlpatterns = [
     # SECRETS & TRIAGE & AI NARRATIVE & PROCESS TREE & IOC HUB
     path("dump/<str:index>/secrets", views.dump_secrets, name="dump_secrets"),
     path("dump/<str:index>/triage", views.dump_triage, name="dump_triage"),
+    path("dump/<str:index>/triage/bulk", views.triage_bulk, name="triage_bulk"),
     path(
         "dump/<str:index>/triage/<int:finding_id>/disposition",
         views.triage_finding_disposition,

@@ -27,6 +27,15 @@
     modal.classList.add("flex");
     modal.setAttribute("aria-hidden", "false");
   };
+  // Triage bulk bar (U2): tick every finding card currently visible after the search/severity filters
+  handlers.triageSelectAll = function () {
+    var boxes = document.querySelectorAll(".triage-finding-card .triage-select");
+    var visible = Array.prototype.filter.call(boxes, function (box) {
+      return box.closest(".triage-finding-card").offsetParent !== null;
+    });
+    var check = visible.some(function (box) { return !box.checked; });
+    visible.forEach(function (box) { box.checked = check; });
+  };
   handlers.closeModal = function (el) {
     var modal = document.getElementById(el.dataset.modalTarget || "modal-update");
     if (!modal) return;

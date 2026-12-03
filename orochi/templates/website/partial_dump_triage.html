@@ -257,6 +257,31 @@
         </div>
     </div>
 
+    {% if findings and not readonly %}
+    <!-- Bulk actions on the selected findings (U2): one disposition or promotion, one risk recalculation -->
+    <form id="triage-bulk-form" class="flex flex-wrap items-center gap-2 pb-3 mb-1 shrink-0 text-xs"
+          hx-post="{% url 'website:triage_bulk' dump.index %}"
+          {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
+          hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+        <button type="button" data-action="triageSelectAll" class="px-2.5 py-1.5 font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 cursor-pointer">
+            <i class="fa-regular fa-square-check"></i> Select visible
+        </button>
+        <select name="bulk_action" aria-label="Bulk action" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="false_positive">Mark false positive</option>
+            <option value="accepted">Accept risk</option>
+            <option value="escalated">Escalate</option>
+            <option value="open">Reopen</option>
+            <option value="promote">Add to case…</option>
+        </select>
+        <select name="case_id" aria-label="Case" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="">Case (for "Add to case")</option>
+            {% for c in bulk_cases %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
+        </select>
+        <input name="disposition_note" placeholder="Note (optional)" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5 w-44">
+        <button type="submit" class="px-3 py-1.5 font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer">Apply to selected</button>
+    </form>
+    {% endif %}
+
     <!-- ========================================== -->
     <!-- 5. FINDINGS STREAM                         -->
     <!-- ========================================== -->
@@ -271,6 +296,9 @@
                 <!-- Header Row: Severity Pill + Rule Title + Category + Action Buttons -->
                 <div class="flex items-start justify-between gap-3">
                     <div class="flex items-center gap-2.5 flex-wrap">
+                        {% if not readonly %}
+                        <input type="checkbox" name="finding" value="{{ f.id }}" form="triage-bulk-form" class="triage-select w-4 h-4 rounded border-zinc-300 text-indigo-600" aria-label="Select finding {{ f.rule_name }}">
+                        {% endif %}
                         <!-- Severity Badge -->
                         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wide
                             {% if f.severity == 'Critical' %}bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30
@@ -288,6 +316,13 @@
                         <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-700/80 text-zinc-700 dark:text-zinc-300 font-medium">
                             {{ f.category }}
                         </span>
+                        {% if f.case_finding %}
+                        <a href="{% url 'website:case_detail' f.case_finding.case_id %}" class="triage-in-case text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold hover:underline">
+                            <i class="fa-solid fa-briefcase text-[10px]"></i> In case {{ f.case_finding.case.name }}
+                        </a>
+                        {% elif f.status == 'escalated' %}
+                        <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 font-semibold">Escalated</span>
+                        {% endif %}
                     </div>
 
                     <!-- Action Button Toolbar -->

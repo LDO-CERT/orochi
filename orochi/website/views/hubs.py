@@ -180,6 +180,35 @@ def dump_secrets(request, index):
     )
 
 
+def _render_triage(request, dump, *, task_enqueued=False, task_running=False, message=None):
+    from orochi.website.models import Case
+
+    summary = compute_dump_triage_summary(dump)
+    is_htmx = getattr(request, "htmx", False)
+    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
+    readonly = not is_not_readonly(request.user)
+    response = render(
+        request,
+        template,
+        {
+            "dump": dump,
+            "findings": summary["findings"].select_related("case_finding__case"),
+            "risk_level": summary["risk_level"],
+            "severity_kpis": summary["severity_kpis"],
+            "mitre_techniques": summary["mitre_techniques"],
+            "suppressed_count": summary["suppressed_count"],
+            "readonly": readonly,
+            "is_standalone": not is_htmx,
+            "task_enqueued": task_enqueued,
+            "task_running": task_running,
+            "bulk_cases": [] if readonly else Case.objects.visible_to(request.user).order_by("name"),
+        },
+    )
+    if message:
+        response["HX-Trigger"] = json.dumps({"showMessage": {"title": "Triage", "content": message, "type": "success"}})
+    return response
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def dump_triage(request, index):
@@ -199,25 +228,8 @@ def dump_triage(request, index):
 
     from orochi.website.tasks import is_hub_task_running
 
-    summary = compute_dump_triage_summary(dump)
-    is_htmx = getattr(request, "htmx", False)
-    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
-
-    return render(
-        request,
-        template,
-        {
-            "dump": dump,
-            "findings": summary["findings"],
-            "risk_level": summary["risk_level"],
-            "severity_kpis": summary["severity_kpis"],
-            "mitre_techniques": summary["mitre_techniques"],
-            "suppressed_count": summary["suppressed_count"],
-            "readonly": not is_not_readonly(request.user),
-            "is_standalone": not is_htmx,
-            "task_enqueued": task_enqueued,
-            "task_running": is_hub_task_running("triage", dump.pk),
-        },
+    return _render_triage(
+        request, dump, task_enqueued=task_enqueued, task_running=is_hub_task_running("triage", dump.pk)
     )
 
 
@@ -225,10 +237,8 @@ def dump_triage(request, index):
 @require_http_methods(["POST"])
 def triage_finding_disposition(request, index, finding_id):
     """Update a TriageFinding's disposition (open/false_positive/accepted/escalated) and optionally suppress it (B1)."""
-    from django.utils import timezone
-
-    from orochi.website.detection.engine import recalculate_dump_risk_score
-    from orochi.website.models import TriageFinding, TriageSuppressionRule
+    from orochi.website.detection.disposition import DispositionError, set_disposition
+    from orochi.website.models import TriageFinding
 
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
@@ -237,61 +247,64 @@ def triage_finding_disposition(request, index, finding_id):
         return HttpResponseForbidden("Read-only users cannot update triage findings.")
 
     finding = get_object_or_404(TriageFinding, pk=finding_id, dump=dump)
-    new_status = (request.POST.get("status") or "").strip()
-    valid_statuses = {c[0] for c in TriageFinding.STATUS_CHOICES}
-    if new_status not in valid_statuses:
-        return HttpResponse("Invalid status", status=400)
-
-    note = (request.POST.get("disposition_note") or "").strip()
-    finding.status = new_status
-    finding.disposition_note = note
-    finding.disposition_by = request.user
-    finding.disposition_at = timezone.now()
-
-    if (
-        request.POST.get("create_suppression") in ("1", "true", "on")
-        and new_status == TriageFinding.STATUS_FALSE_POSITIVE
-    ):
-        scope = (request.POST.get("suppression_scope") or TriageSuppressionRule.SCOPE_GLOBAL).strip()
-        if scope not in {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}:
-            scope = TriageSuppressionRule.SCOPE_GLOBAL
-        rule = TriageSuppressionRule.objects.create(
-            name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
-            rule_id=finding.rule_id,
-            entity_pattern=(finding.entity or "")[:255],
-            scope=scope,
-            host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
-            reason=note or f"Marked false positive on dump {dump.name}",
-            created_by=request.user,
-            is_active=True,
+    try:
+        set_disposition(
+            dump,
+            [finding],
+            status=(request.POST.get("status") or "").strip(),
+            user=request.user,
+            note=request.POST.get("disposition_note") or "",
+            create_suppression=request.POST.get("create_suppression") in ("1", "true", "on"),
+            suppression_scope=(request.POST.get("suppression_scope") or "global").strip(),
         )
-        finding.suppressed_by_rule = rule
-    elif new_status == TriageFinding.STATUS_OPEN:
-        finding.suppressed_by_rule = None
-
-    finding.save(update_fields=["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"])
-    recalculate_dump_risk_score(dump)
+    except DispositionError:
+        return HttpResponse("Invalid status", status=400)
     dump.refresh_from_db()
+    return _render_triage(request, dump)
 
-    summary = compute_dump_triage_summary(dump)
-    is_htmx = getattr(request, "htmx", False)
-    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
-    return render(
-        request,
-        template,
-        {
-            "dump": dump,
-            "findings": summary["findings"],
-            "risk_level": summary["risk_level"],
-            "severity_kpis": summary["severity_kpis"],
-            "mitre_techniques": summary["mitre_techniques"],
-            "suppressed_count": summary["suppressed_count"],
-            "readonly": False,
-            "is_standalone": not is_htmx,
-            "task_enqueued": False,
-            "task_running": False,
-        },
-    )
+
+@login_required
+@require_http_methods(["POST"])
+def triage_bulk(request, index):
+    """Bulk actions on the selected triage findings (U2): one disposition or promotion to a case, one risk update."""
+    from orochi.website.detection.disposition import DispositionError, promote_triage_findings, set_disposition
+    from orochi.website.models import Case, TriageFinding
+
+    dump = get_object_or_404(Dump, index=index)
+    if not user_can_see_dump(request.user, dump):
+        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not is_not_readonly(request.user):
+        return HttpResponseForbidden("Read-only users cannot update triage findings.")
+
+    ids = [i for i in request.POST.getlist("finding") if str(i).isdigit()]
+    findings = list(TriageFinding.objects.filter(dump=dump, pk__in=ids))
+    if not findings:
+        return HttpResponse("Select at least one finding.", status=400)
+    action = (request.POST.get("bulk_action") or "").strip()
+    if action == "promote":
+        case = Case.objects.visible_to(request.user).filter(pk=request.POST.get("case_id") or 0).first()
+        if case is None:
+            return HttpResponse("Choose a case you can work on.", status=400)
+        report = promote_triage_findings(dump, findings, case, request.user)
+        message = f"{report['promoted']} finding(s) added to case '{case.name}'" + (
+            f", {report['skipped']} already in a case." if report["skipped"] else "."
+        )
+    else:
+        try:
+            report = set_disposition(
+                dump,
+                findings,
+                status=action,
+                user=request.user,
+                note=request.POST.get("disposition_note") or "",
+                create_suppression=request.POST.get("create_suppression") in ("1", "true", "on"),
+                suppression_scope="host" if dump.host_id else "global",
+            )
+        except DispositionError:
+            return HttpResponse("Invalid bulk action", status=400)
+        message = f"{report['updated']} finding(s) updated."
+    dump.refresh_from_db()
+    return _render_triage(request, dump, message=message)
 
 
 @login_required

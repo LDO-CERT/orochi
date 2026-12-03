@@ -7,7 +7,7 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from ninja import Query, Status
+from ninja import Query, Schema, Status
 
 from orochi.api.models import (
     DumpIOCOut,
@@ -439,10 +439,8 @@ def triage_finding_disposition_api(
     suppression_scope: str = "global",
 ):
     """Update a TriageFinding disposition and optionally create a suppression rule (B1)."""
-    from django.utils import timezone
-
-    from orochi.website.detection.engine import recalculate_dump_risk_score
-    from orochi.website.models import TriageFinding, TriageSuppressionRule
+    from orochi.website.detection.disposition import DispositionError, set_disposition
+    from orochi.website.models import TriageFinding
 
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
@@ -451,45 +449,85 @@ def triage_finding_disposition_api(
         return Status(403, {"errors": "Read-only users cannot update triage findings."})
 
     finding = get_object_or_404(TriageFinding, pk=finding_id, dump=dump)
-    if status not in {c[0] for c in TriageFinding.STATUS_CHOICES}:
-        return Status(400, {"errors": f"Invalid status '{status}'."})
-
-    finding.status = status
-    finding.disposition_note = (disposition_note or "").strip()
-    finding.disposition_by = request.user
-    finding.disposition_at = timezone.now()
-
-    rule_id_created = None
-    if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
-        scope = (
-            suppression_scope if suppression_scope in {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES} else "global"
+    try:
+        report = set_disposition(
+            dump,
+            [finding],
+            status=status,
+            user=request.user,
+            note=disposition_note,
+            create_suppression=create_suppression,
+            suppression_scope=suppression_scope,
         )
-        rule = TriageSuppressionRule.objects.create(
-            name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
-            rule_id=finding.rule_id,
-            entity_pattern=(finding.entity or "")[:255],
-            scope=scope,
-            host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
-            reason=finding.disposition_note or f"Marked false positive on dump {dump.name}",
-            created_by=request.user,
-            is_active=True,
-        )
-        finding.suppressed_by_rule = rule
-        rule_id_created = rule.pk
-    elif status == TriageFinding.STATUS_OPEN:
-        finding.suppressed_by_rule = None
-
-    finding.save(update_fields=["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"])
-    new_score = recalculate_dump_risk_score(dump)
+    except DispositionError as exc:
+        return Status(400, {"errors": str(exc)})
     return Status(
         200,
         {
             "finding_id": finding.pk,
+            "fingerprint": finding.fingerprint,
             "status": finding.status,
-            "risk_score": new_score,
-            "suppression_rule_id": rule_id_created,
+            "risk_score": report["risk_score"],
+            "suppression_rule_id": (report["suppression_rule_ids"] or [None])[0],
         },
     )
+
+
+class TriageBulkIn(Schema):
+    """Bulk triage action (U2): findings by id or fingerprint, then a status or ``promote`` to ``case_id``."""
+
+    finding_ids: list[int] = []
+    fingerprints: list[str] = []
+    action: str
+    disposition_note: str = ""
+    create_suppression: bool = False
+    suppression_scope: str = "global"
+    case_id: int | None = None
+
+
+@router.post(
+    "/{str:index}/triage/bulk",
+    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    auth=dual_auth,
+    url_name="triage_bulk_api",
+)
+def triage_bulk_api(request, index: str, payload: TriageBulkIn):
+    """Apply one disposition, or promotion to a case, to many triage findings with a single risk update."""
+    from django.db.models import Q
+
+    from orochi.website.detection.disposition import DispositionError, promote_triage_findings, set_disposition
+    from orochi.website.models import Case, TriageFinding
+
+    dump = get_object_or_404(Dump, index=index)
+    if not user_can_see_dump(request.user, dump):
+        return Status(403, {"errors": "Unauthorized to view this dump."})
+    if not is_not_readonly(request.user):
+        return Status(403, {"errors": "Read-only users cannot update triage findings."})
+    findings = list(
+        TriageFinding.objects.filter(dump=dump).filter(
+            Q(pk__in=payload.finding_ids) | Q(fingerprint__in=[f for f in payload.fingerprints if f])
+        )
+    )
+    if not findings:
+        return Status(400, {"errors": "No matching findings."})
+    if payload.action == "promote":
+        case = Case.objects.visible_to(request.user).filter(pk=payload.case_id or 0).first()
+        if case is None:
+            return Status(400, {"errors": "Choose a case you can work on."})
+        return Status(200, promote_triage_findings(dump, findings, case, request.user))
+    try:
+        report = set_disposition(
+            dump,
+            findings,
+            status=payload.action,
+            user=request.user,
+            note=payload.disposition_note,
+            create_suppression=payload.create_suppression,
+            suppression_scope=payload.suppression_scope,
+        )
+    except DispositionError as exc:
+        return Status(400, {"errors": str(exc)})
+    return Status(200, report)
 
 
 @router.get(

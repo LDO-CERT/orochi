@@ -78,7 +78,7 @@ from orochi.website.views.dumps import (
     vt,
 )
 from orochi.website.views.hosts import host_by_name, host_detail
-from orochi.website.views.hubs import triage_finding_disposition
+from orochi.website.views.hubs import triage_bulk, triage_finding_disposition
 from orochi.website.views.hunt import hunt_console, hunt_detail
 from orochi.website.views.iocs import (
     dump_iocs,
@@ -197,6 +197,7 @@ __all__ = [
     "temporal_diff",
     "test_service_connection",
     "tree",
+    "triage_bulk",
     "triage_finding_disposition",
     "upload_packages",
     "upload_symbols",

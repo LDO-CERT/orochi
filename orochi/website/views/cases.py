@@ -1312,14 +1312,15 @@ def promote_to_finding(request):
         tf = get_object_or_404(TriageFinding, pk=item_id)
         if not user_can_see_dump(request.user, tf.dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
-        evidence = Evidence.objects.create(
-            case=case,
-            dump=tf.dump,
-            plugin=tf.category,
-            result_row=tf.raw_data,
-            name=f"Triage: {tf.rule_name}"[:250],
-            description=tf.description,
+        # U2: the triage finding is linked to the case finding ("In case X") and escalated
+        from orochi.website.detection.disposition import promote_triage_finding
+        from orochi.website.detection.engine import recalculate_dump_risk_score
+
+        promote_triage_finding(
+            tf, case, request.user, severity=severity, mitre_technique=mitre_technique, note=note, tags=tags
         )
+        recalculate_dump_risk_score(tf.dump)
+        return render(request, "website/partial_promote_to_finding.html", {"success": True, "case": case})
 
     Finding.objects.create(
         case=case,
