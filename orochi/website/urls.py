@@ -134,6 +134,8 @@ urlpatterns = [
     path("dump/<str:index>/iocs/export-misp", views.ioc_export_misp, name="ioc_export_misp"),
     path("dump/<str:index>/iocs/export-file", views.ioc_export_file, name="ioc_export_file"),
     path("ioc/<str:ioc_type>/pivot", views.ioc_pivot_view, name="ioc_pivot"),
+    path("hunt/", views.hunt_console, name="hunt"),
+    path("hunt/<int:pk>/", views.hunt_detail, name="hunt_detail"),
     path("service/test-connection", views.test_service_connection, name="test_service_connection"),
     path(
         "dump/<str:index>/narrative/<int:narrative_id>/export",

@@ -1176,3 +1176,12 @@ def retro_run_watchlist_task(watchlist_pk: int | str):
 
     watchlist = Watchlist.objects.filter(pk=watchlist_pk).select_related("owner").first()
     return {"watchlist_pk": watchlist_pk, "new_hits": retro_run(watchlist) if watchlist else 0}
+
+
+@task(queue_name="default")
+def run_hunt_task(run_pk: int):
+    """Run a retro-hunt (P2) in the background."""
+    from orochi.website.hunting import run_hunt
+
+    run = run_hunt(run_pk)
+    return {"run_pk": run.pk, "status": run.status, "hits": run.hits_count}

@@ -460,7 +460,9 @@ def test_yara_rule_endpoint(request: HttpRequest, payload: YaraLiveTestIn):
     Test a YARA rule source, selected Rule IDs, or compiled CustomRule against:
     - 'text': raw string/hex buffer (`sample_text`)
     - 'dump_files': extracted plugin artifacts under `/media/<dump_index>/`
-    - 'db_artifacts': indexed forensic text rows in PostgreSQL across accessible dumps
+    - 'db_artifacts': indexed forensic text rows in PostgreSQL across accessible dumps. Deprecated: it samples
+      up to 25 dumps, 5,000 rows each and 200 hits; use the Retro-Hunt console / ``POST /api/hunts/`` (P2) for
+      complete coverage. The response says so in ``deprecated`` and ``partial``.
     """
     from guardian.shortcuts import get_objects_for_user
 
@@ -533,6 +535,8 @@ def test_yara_rule_endpoint(request: HttpRequest, payload: YaraLiveTestIn):
             )
             res["mode"] = "db_artifacts"
             res["dumps_scanned"] = len(dumps_list)
+            res["deprecated"] = "Use POST /api/hunts/ (Retro-Hunt console) for a complete, asynchronous hunt."
+            res["partial"] = True
             return Status(200, res)
 
         return Status(400, {"errors": f"Unsupported target_mode: {payload.target_mode}"})

@@ -10,6 +10,7 @@ from orochi.api.routers.customrules import router as customrules_router
 from orochi.api.routers.dumps import router as dumps_router
 from orochi.api.routers.folders import router as folders_router
 from orochi.api.routers.hosts import router as hosts_router
+from orochi.api.routers.hunts import router as hunts_router
 from orochi.api.routers.playbooks import router as playbooks_router
 from orochi.api.routers.plugins import router as plugins_router
 from orochi.api.routers.rules import router as rules_router
@@ -41,3 +42,4 @@ api.add_router("/customrules/", customrules_router, tags=["Custom Rules"])
 api.add_router("/symbols/", symbols_router, tags=["Symbols"])
 api.add_router("/search/", search_router, tags=["Search"])
 api.add_router("/watchlists/", watchlists_router, tags=["Watchlists"])
+api.add_router("/hunts/", hunts_router, tags=["Hunts"])

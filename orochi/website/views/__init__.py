@@ -79,6 +79,7 @@ from orochi.website.views.dumps import (
 )
 from orochi.website.views.hosts import host_by_name, host_detail
 from orochi.website.views.hubs import triage_finding_disposition
+from orochi.website.views.hunt import hunt_console, hunt_detail
 from orochi.website.views.iocs import (
     dump_iocs,
     ioc_enrich,
@@ -169,6 +170,8 @@ __all__ = [
     "ioc_enrich_all",
     "ioc_export_file",
     "ioc_pivot_view",
+    "hunt_console",
+    "hunt_detail",
     "ioc_export_misp",
     "is_admin",
     "is_analyst_or_admin",

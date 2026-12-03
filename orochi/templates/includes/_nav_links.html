@@ -42,6 +42,11 @@
     <i class="fas fa-binoculars w-4 text-cyan-500"></i> {% trans "Watchlists" %}
   </a>
 </li>
+<li>
+  <a href="{% url 'website:hunt' %}" class="flex items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+    <i class="fas fa-crosshairs w-4 text-cyan-500"></i> {% trans "Retro-Hunt" %}
+  </a>
+</li>
 {% endif %}
 {% else %}
 <li>

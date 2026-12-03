@@ -1314,3 +1314,77 @@ class CaseDumpShare(models.Model):
 
     def __str__(self):
         return f"{self.user} sees {self.dump} through {self.case}"
+
+
+class HuntRun(models.Model):
+    """Retro-hunt over every dump its owner can see, with a text, YARA or Sigma query (P2).
+
+    Runs asynchronously, records its progress and stores every hit up to ``MAX_HITS``: when the cap is reached
+    the run says so (``truncated``) instead of silently stopping.
+    """
+
+    KIND_TEXT = "text"
+    KIND_YARA = "yara"
+    KIND_SIGMA = "sigma"
+    KIND_CHOICES = ((KIND_TEXT, "Text"), (KIND_YARA, "YARA"), (KIND_SIGMA, "Sigma"))
+    STATUS_QUEUED = "queued"
+    STATUS_RUNNING = "running"
+    STATUS_DONE = "done"
+    STATUS_ERROR = "error"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = (
+        (STATUS_QUEUED, "Queued"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_DONE, "Done"),
+        (STATUS_ERROR, "Error"),
+        (STATUS_CANCELLED, "Cancelled"),
+    )
+    MAX_HITS = 10000
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="hunt_runs")
+    name = models.CharField(max_length=200, blank=True, default="")
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_TEXT)
+    query = models.TextField()
+    host = models.ForeignKey(Host, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    case = models.ForeignKey(Case, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    plugin_filter = models.CharField(max_length=255, blank=True, default="")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_QUEUED)
+    dumps_total = models.PositiveIntegerField(default=0)
+    dumps_done = models.PositiveIntegerField(default=0)
+    rows_scanned = models.BigIntegerField(default=0)
+    hits_count = models.PositiveIntegerField(default=0)
+    truncated = models.BooleanField(default=False)
+    error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"Hunt {self.pk} ({self.kind}) by {self.owner_id}"
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in (self.STATUS_QUEUED, self.STATUS_RUNNING)
+
+    @property
+    def progress(self) -> int:
+        return int(100 * self.dumps_done / self.dumps_total) if self.dumps_total else (0 if self.is_active else 100)
+
+
+class HuntHit(models.Model):
+    """One matching plugin row of a hunt; the row is copied so the hit survives a re-run of the plugin."""
+
+    run = models.ForeignKey(HuntRun, on_delete=models.CASCADE, related_name="hits")
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="+")
+    plugin = models.CharField(max_length=250)
+    value_id = models.BigIntegerField(null=True, blank=True)
+    row = models.JSONField(default=dict)
+    matches = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("pk",)
+        indexes = [models.Index(fields=["run", "dump"])]
