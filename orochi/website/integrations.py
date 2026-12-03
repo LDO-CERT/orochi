@@ -116,8 +116,12 @@ def forward_to_siem(
     }
 
 
-def forward_case_to_siem(case: Case, provider: str | None = None) -> dict[str, Any]:
+def forward_case_to_siem(case: Case, provider: str | None = None, user=None) -> dict[str, Any]:
     """Package a Case's findings, timeline events, and IOCs and forward them to the SIEM."""
+    from orochi.website.tlp import effective_case_pap, effective_case_tlp, guard_external_export
+
+    tlp = effective_case_tlp(case)
+    guard_external_export(tlp, "SIEM", user=user, target=f"case:{case.pk}")
     dump_ids = set(case.evidences.filter(dump__isnull=False).values_list("dump_id", flat=True))
     if case.folder:
         dump_ids.update(Dump.objects.filter(folder=case.folder).values_list("pk", flat=True))
@@ -152,6 +156,8 @@ def forward_case_to_siem(case: Case, provider: str | None = None) -> dict[str, A
         "findings": findings,
         "iocs_count": len(iocs),
         "iocs": iocs,
+        "tlp": tlp,
+        "pap": effective_case_pap(case),
     }
     return forward_to_siem(event_data, provider=provider)
 
@@ -180,9 +186,12 @@ def build_thehive_case_payload(case: Case) -> dict[str, Any]:
     """
     Build a TheHive v4/v5 compatible Case & Observables payload from an Orochi Case (#1550).
     """
+    from orochi.website.tlp import THEHIVE_PAP, THEHIVE_TLP, effective_case_pap, effective_case_tlp
+
+    tlp, pap = effective_case_tlp(case), effective_case_pap(case)
     findings = list(case.findings.all())
     max_sev = 2
-    tags = {"orochi", "memory-forensics"}
+    tags = {"orochi", "memory-forensics", f"tlp:{tlp}", f"PAP:{pap.upper()}"}
     tasks = []
 
     for f in findings:
@@ -210,7 +219,7 @@ def build_thehive_case_payload(case: Case) -> dict[str, Any]:
                 "dataType": IOC_TYPE_TO_THEHIVE.get(ioc.ioc_type, "other"),
                 "data": ioc.value,
                 "message": f"Extracted from {ioc.source_plugin} (threat_score={ioc.threat_score})",
-                "tlp": 2,
+                "tlp": THEHIVE_TLP[tlp],
                 "ioc": bool(ioc.is_malicious),
                 "sighted": True,
                 "tags": [f"plugin:{ioc.source_plugin}", f"score:{ioc.threat_score}"],
@@ -221,15 +230,15 @@ def build_thehive_case_payload(case: Case) -> dict[str, Any]:
         "title": f"[Orochi] {case.name}",
         "description": case.description or f"Forensic investigation exported from Orochi Case #{case.pk}",
         "severity": max_sev,
-        "tlp": 2,
-        "pap": 2,
+        "tlp": THEHIVE_TLP[tlp],
+        "pap": THEHIVE_PAP[pap],
         "tags": sorted(tags),
         "tasks": tasks,
         "observables": observables,
     }
 
 
-def export_case_to_thehive(case: Case, push: bool = True) -> dict[str, Any]:
+def export_case_to_thehive(case: Case, push: bool = True, user=None) -> dict[str, Any]:
     """
     Export an Orochi Case to a configured TheHive instance (#1550).
     If `push=False`, returns the constructed TheHive payload without making network requests.
@@ -237,6 +246,9 @@ def export_case_to_thehive(case: Case, push: bool = True) -> dict[str, Any]:
     payload = build_thehive_case_payload(case)
     if not push:
         return {"success": True, "pushed": False, "thehive_payload": payload}
+    from orochi.website.tlp import effective_case_tlp, guard_external_export
+
+    guard_external_export(effective_case_tlp(case), "TheHive", user=user, target=f"case:{case.pk}")
 
     svc = Service.objects.filter(name=SERVICE_THEHIVE).first()
     if not svc or not svc.url:
@@ -304,10 +316,14 @@ def submit_file_to_sandbox(
     filepath: str,
     machine: str | None = None,
     tags: str | None = None,
+    user=None,
 ) -> dict[str, Any]:
     """
     Submit an extracted artifact/PE from a memory dump to CAPE or Cuckoo Sandbox (#1551).
     """
+    from orochi.website.tlp import guard_external_export
+
+    guard_external_export(dump.tlp, "sandbox", user=user, target=f"dump:{dump.index}", file=os.path.basename(filepath))
     svc = Service.objects.filter(name=SERVICE_CAPE).first()
     if not svc or not svc.url:
         raise ValueError("CAPE / Cuckoo Sandbox service is not configured in Admin > Services.")
@@ -430,9 +446,15 @@ def run_cortex_analyzer(
     *,
     cortex_url: str | None = None,
     api_key: str | None = None,
-    tlp: int = 2,
+    tlp: int | None = None,
+    user=None,
 ) -> dict[str, Any]:
     """Submit an extracted dump file to a Cortex analyzer (Issue #1550)."""
+    from orochi.website.tlp import THEHIVE_TLP, guard_external_export
+
+    guard_external_export(dump.tlp, "Cortex", user=user, target=f"dump:{dump.index}", analyzer=analyzer_id)
+    if tlp is None:
+        tlp = THEHIVE_TLP.get(dump.tlp, 2)
     base, headers, proxies, verify_ssl = _cortex_connection(cortex_url, api_key)
 
     dump_root = (Path(settings.MEDIA_ROOT) / str(dump.index)).resolve()

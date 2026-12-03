@@ -57,7 +57,34 @@ class FolderForm(forms.ModelForm):
 ######################################
 # CASES / EVIDENCE
 ######################################
-class CaseForm(forms.ModelForm):
+class MarkingFieldsMixin:
+    """TLP/PAP are optional in forms: a form that does not send them keeps the current or default marking (G4)."""
+
+    def _setup_marking_fields(self):
+        for name in ("tlp", "pap"):
+            if name in self.fields:
+                self.fields[name].required = False
+
+    def _clean_marking(self, name, default):
+        value = self.cleaned_data.get(name)
+        if value:
+            return value
+        if self.instance and self.instance.pk:
+            return getattr(self.instance, name)
+        return default()
+
+    def clean_tlp(self):
+        from orochi.website.tlp import default_tlp
+
+        return self._clean_marking("tlp", default_tlp)
+
+    def clean_pap(self):
+        from orochi.website.tlp import default_pap
+
+        return self._clean_marking("pap", default_pap)
+
+
+class CaseForm(MarkingFieldsMixin, forms.ModelForm):
     """Create or edit a case; the folder is typed by name and created for the user when new."""
 
     status = forms.ChoiceField(
@@ -82,10 +109,11 @@ class CaseForm(forms.ModelForm):
 
     class Meta:
         model = Case
-        fields = ("name", "description", "status", "collaborators", "folder", "is_ctf")
+        fields = ("name", "description", "status", "tlp", "pap", "collaborators", "folder", "is_ctf")
 
     def __init__(self, current_user, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._setup_marking_fields()
         self.current_user = current_user
         exclude_pks = {self.current_user.pk}
         if self.instance and self.instance.pk and self.instance.user:
@@ -402,7 +430,7 @@ class DumpForm(FileFormMixin, forms.ModelForm):
         return Host.objects.all()
 
 
-class EditDumpForm(forms.ModelForm):
+class EditDumpForm(MarkingFieldsMixin, forms.ModelForm):
     """Edit dump metadata and the users allowed to see it."""
 
     authorized_users = forms.TypedMultipleChoiceField(
@@ -412,6 +440,7 @@ class EditDumpForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
+        self._setup_marking_fields()
         self.user = user
         self.fields["authorized_users"].choices = [
             (x.pk, x.username) for x in get_user_model().objects.exclude(pk=user.pk)
@@ -461,6 +490,8 @@ class EditDumpForm(forms.ModelForm):
             "host",
             "color",
             "status",
+            "tlp",
+            "pap",
             "comment",
             "index",
             "authorized_users",

@@ -17,7 +17,9 @@ from orochi.website.models import Service, TaskLog
 logger = logging.getLogger(__name__)
 
 
-def record_semantic_audit(user, action: str, target: str, details: dict[str, Any] | None = None) -> TaskLog:
+def record_semantic_audit(
+    user, action: str, target: str, details: dict[str, Any] | None = None, *, forward: bool = True
+) -> TaskLog:
     """Record a semantic audit event (download, export, token use) in TaskLog and forward to SIEM if configured."""
     username = getattr(user, "username", str(user or "anonymous"))
     payload = {
@@ -32,7 +34,7 @@ def record_semantic_audit(user, action: str, target: str, details: dict[str, Any
         status="Success",
         result=json.dumps(payload, default=str)[:1000],
     )
-    if siem := Service.objects.filter(name=SERVICE_SIEM).first():
+    if forward and (siem := Service.objects.filter(name=SERVICE_SIEM).first()):
         try:
             forward_to_siem({"event": f"audit.{action}", **payload}, service=siem)
         except Exception as exc:

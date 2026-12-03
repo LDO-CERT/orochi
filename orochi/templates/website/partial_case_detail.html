@@ -5,6 +5,7 @@
     <div class="min-w-0">
       <div class="flex items-center gap-3 mb-1.5 flex-wrap">
         <h2 class="text-2xl font-bold text-zinc-900 dark:text-white">{{ case.name }}</h2>
+        {% include "website/partials/tlp_badge.html" with tlp=case.effective_tlp pap=case.effective_pap %}
 
         <!-- Status Badge & Dropdown -->
         <div class="relative inline-block text-left" id="case-status-dropdown-container">

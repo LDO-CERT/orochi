@@ -589,6 +589,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
                 dump.host = None
 
         for attr, value in payload.items():
+            if attr in ("tlp", "pap") and value is None:
+                continue
             if attr not in ["authorized_users", "folder", "host"]:
                 setattr(dump, attr, value)
 

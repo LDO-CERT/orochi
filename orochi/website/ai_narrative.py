@@ -664,6 +664,16 @@ def generate_dump_narrative(
     High-level coordinator to extract evidence, invoke local Ollama, verify claims,
     and persist the resulting DumpNarrative record.
     """
+    from orochi.website.tlp import TLP_RED, TLPExportBlocked, tlp_label
+
+    if dump.tlp == TLP_RED:
+        # TLP:RED evidence never leaves the organisation: only a local/private LLM endpoint may see it (G4)
+        base_url, _model, _headers = get_local_ollama_config()
+        try:
+            validate_llm_endpoint(base_url, allow_remote=False)
+        except ValueError as exc:
+            raise TLPExportBlocked(f"{tlp_label(dump.tlp)} dumps can only be summarised by a local LLM.") from exc
+
     evidence_text, valid_pids, valid_offsets, citation_registry = extract_dump_forensic_context(dump)
     evidence_hash = hashlib.sha256(evidence_text.encode("utf-8")).hexdigest()
 

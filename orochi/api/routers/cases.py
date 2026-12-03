@@ -115,6 +115,10 @@ def update_case(request, case_id: int, case_in: CaseUpdateSchema):
             case.status = case_in.status
         if case_in.is_ctf is not None:
             case.is_ctf = case_in.is_ctf
+        if case_in.tlp is not None:
+            case.tlp = case_in.tlp
+        if case_in.pap is not None:
+            case.pap = case_in.pap
 
         case.save()
 
@@ -583,7 +587,7 @@ def case_siem_forward(request, case_id: int, provider: str | None = None):
     from orochi.website.integrations import forward_case_to_siem
 
     try:
-        res = forward_case_to_siem(case, provider=provider)
+        res = forward_case_to_siem(case, provider=provider, user=request.user)
     except Exception as exc:
         return Status(400, {"errors": str(exc)})
     if not res["success"]:
@@ -610,7 +614,7 @@ def case_export_thehive(request, case_id: int, push: bool = True):
     from orochi.website.integrations import export_case_to_thehive
 
     try:
-        res = export_case_to_thehive(case, push=push)
+        res = export_case_to_thehive(case, push=push, user=request.user)
         return Status(200, res)
     except Exception as exc:
         return Status(400, {"errors": str(exc)})
@@ -649,7 +653,7 @@ def case_cortex_analyze(
         return Status(400, {"errors": "Selected evidence does not reference an extracted file."})
 
     try:
-        res = run_cortex_analyzer(ev.dump, filepath, analyzer_id)
+        res = run_cortex_analyzer(ev.dump, filepath, analyzer_id, user=request.user)
         return Status(200, res)
     except Exception as exc:
         return Status(400, {"errors": f"Cortex analysis failed: {exc}"})

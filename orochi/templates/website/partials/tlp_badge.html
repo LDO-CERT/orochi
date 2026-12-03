@@ -1,0 +1,5 @@
+{# TLP 2.0 marking badge (G4). Context: tlp = clear|green|amber|amber+strict|red, optional pap #}
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold font-mono tracking-wide border bg-black text-white
+  {% if tlp == 'red' %}text-rose-400 border-rose-500/60{% elif tlp == 'amber' or tlp == 'amber+strict' %}text-amber-400 border-amber-500/60{% elif tlp == 'green' %}text-emerald-400 border-emerald-500/60{% else %}text-white border-zinc-500{% endif %}"
+  title="Traffic Light Protocol{% if pap %} · Permissible Actions Protocol PAP:{{ pap|upper }}{% endif %}"
+  data-tlp="{{ tlp }}">TLP:{{ tlp|upper }}{% if pap %} · PAP:{{ pap|upper }}{% endif %}</span>

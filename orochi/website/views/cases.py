@@ -315,6 +315,7 @@ def sandbox_submit(request):
                 filepath=form.cleaned_data["path"],
                 machine=form.cleaned_data["machine"] or None,
                 tags=form.cleaned_data["tags"] or None,
+                user=request.user,
             )
         except requests.RequestException as exc:
             logger.warning("Sandbox submission to %s failed: %s", service.url, exc)
@@ -368,7 +369,7 @@ def cortex_submit(request, pk, evidence_id):
             context["error"] = "This evidence does not reference a file extracted from a dump."
         else:
             try:
-                context["job"] = run_cortex_analyzer(evidence.dump, filepath, analyzer_id)
+                context["job"] = run_cortex_analyzer(evidence.dump, filepath, analyzer_id, user=request.user)
             except requests.RequestException as exc:
                 context["error"] = f"Cannot reach Cortex: {exc.__class__.__name__}. Check the service URL and proxy."
             except (ValueError, FileNotFoundError, RuntimeError) as exc:

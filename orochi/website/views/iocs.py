@@ -24,6 +24,7 @@ from orochi.website.models import (
     DumpIOC,
     Service,
 )
+from orochi.website.tlp import TLPExportBlocked
 from orochi.website.views.common import (
     is_not_readonly,
     user_can_see_dump,
@@ -168,6 +169,8 @@ def ioc_export_misp(request, index):
     try:
         res = _views_pkg().export_iocs_to_misp(dump, iocs, request.user)
         return JsonResponse(res)
+    except TLPExportBlocked as exc:
+        return JsonResponse({"detail": str(exc), "message": str(exc)}, status=403)
     except Exception:
         logger.exception("MISP IOC export failed")
         msg = "MISP IOC export failed, check the server logs for details."

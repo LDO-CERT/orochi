@@ -12,6 +12,7 @@ from pydantic import field_validator
 
 from orochi.website.defaults import OSEnum
 from orochi.website.models import Bookmark, Case, CustomRule, Dump, Folder, Host, Plugin
+from orochi.website.tlp import PAP_RANK, TLP_RANK
 from orochi.ya.models import Rule
 
 
@@ -468,6 +469,16 @@ class HostTimelineSchema(Schema):
     diffs: list[HostTimelineDiffSchema]
 
 
+def _validate_marking(value, ranks, name):
+    """Lower-case TLP/PAP level, or a validation error listing the accepted ones."""
+    if value is None:
+        return None
+    level = str(value).strip().lower().removeprefix(f"{name.lower()}:")
+    if level not in ranks:
+        raise ValueError(f"Invalid {name}. Must be one of {list(ranks)}")
+    return level
+
+
 ###################################################
 # Case
 ###################################################
@@ -487,6 +498,8 @@ class CaseFullSchema(ModelSchema):
     description: str | None = None
     status: str | None = None
     is_ctf: bool | None = False
+    tlp: str | None = None
+    pap: str | None = None
     collaborators: list[int] | None = None
 
     class Meta:
@@ -507,7 +520,21 @@ class CaseUpdateSchema(Schema):
     status: str | None = None
     collaborators: list[int] | None = None
     is_ctf: bool | None = None
+    tlp: str | None = None
+    pap: str | None = None
     share_dumps: bool = False
+
+    @field_validator("tlp")
+    @classmethod
+    def valid_tlp(cls, v):
+        """One of the TLP 2.0 levels."""
+        return _validate_marking(v, TLP_RANK, "TLP")
+
+    @field_validator("pap")
+    @classmethod
+    def valid_pap(cls, v):
+        """One of the PAP levels."""
+        return _validate_marking(v, PAP_RANK, "PAP")
 
 
 ###################################################
@@ -642,12 +669,26 @@ class DumpEditIn(ModelSchema):
     folder: str | dict | int | None = None
     host: str | dict | int | None = None
     authorized_users: list[int] | None = None
+    tlp: str | None = None
+    pap: str | None = None
 
     @field_validator("folder", "host", mode="before")
     @classmethod
     def parse_name_or_obj(cls, v):
         """Normalize folder and host to their names."""
         return normalize_name_or_obj(v)
+
+    @field_validator("tlp")
+    @classmethod
+    def valid_tlp(cls, v):
+        """One of the TLP 2.0 levels."""
+        return _validate_marking(v, TLP_RANK, "TLP")
+
+    @field_validator("pap")
+    @classmethod
+    def valid_pap(cls, v):
+        """One of the PAP levels."""
+        return _validate_marking(v, PAP_RANK, "PAP")
 
     class Meta:
         model = Dump
@@ -685,6 +726,8 @@ class DumpSchema(ModelSchema):
             "upload",
             "status",
             "description",
+            "tlp",
+            "pap",
         ]
 
 
@@ -727,6 +770,8 @@ class DumpInfoSchema(ModelSchema):
             "size",
             "upload",
             "banner",
+            "tlp",
+            "pap",
         ]
 
 

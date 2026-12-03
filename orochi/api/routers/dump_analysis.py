@@ -865,6 +865,15 @@ def api_export_misp(request, index: str, payload: ExportMISPIn):
         except Service.DoesNotExist:
             return Status(400, {"errors": "MISP service is not configured in Admin > Services."})
 
+        from orochi.website.tlp import TLPExportBlocked, guard_external_export
+
+        try:
+            guard_external_export(
+                dump.tlp, "MISP", user=request.user, target=f"dump:{dump.index}", file=payload.filepath
+            )
+        except TLPExportBlocked as exc:
+            return Status(400, {"errors": str(exc)})
+
         filepath = payload.filepath
         p_file = Path(filepath)
         if not p_file.exists():
@@ -928,7 +937,7 @@ def dump_sandbox_submit(request, index: str, filepath: str, machine: str | None 
     from orochi.website.integrations import submit_file_to_sandbox
 
     try:
-        res = submit_file_to_sandbox(dump, filepath=filepath, machine=machine, tags=tags)
+        res = submit_file_to_sandbox(dump, filepath=filepath, machine=machine, tags=tags, user=request.user)
         return Status(200, res)
     except Exception as exc:
         return Status(400, {"errors": str(exc)})

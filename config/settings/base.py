@@ -337,6 +337,12 @@ TASKS = {
 # LLM narratives: only local/private model endpoints unless an administrator opts in (Issue #1668)
 LLM_ALLOW_REMOTE_ENDPOINT = env.bool("LLM_ALLOW_REMOTE_ENDPOINT", default=False)
 
+# TLP 2.0 / PAP marking (G4): default for new cases and dumps, and the levels that may not leave Orochi
+# (MISP, TheHive, Cortex, sandbox, SIEM, remote LLM). Downloads by analysts are marked, never blocked.
+OROCHI_DEFAULT_TLP = env("OROCHI_DEFAULT_TLP", default="green")
+OROCHI_DEFAULT_PAP = env("OROCHI_DEFAULT_PAP", default="green")
+OROCHI_TLP_BLOCK_EXTERNAL = env.list("OROCHI_TLP_BLOCK_EXTERNAL", default=["red", "amber+strict"])
+
 # OBJECT STORAGE (Optional S3 / MinIO / Azure Blob - Issue #1562)
 # -------------------------------------------------------------------------------
 STORAGES = {

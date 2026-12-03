@@ -666,6 +666,9 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
     except Service.DoesNotExist:
         raise ValueError("MISP service is not configured in Admin > Services.")
 
+    from orochi.website.tlp import guard_external_export, misp_tags
+
+    guard_external_export(dump.tlp, "MISP", user=author, target=f"dump:{dump.index}", iocs=len(iocs))
     proxy_dict = misp_info.proxy if (misp_info.proxy and isinstance(misp_info.proxy, dict)) else None
     misp = PyMISP(misp_info.url, misp_info.decrypted_key, ssl=misp_info.verify_ssl, proxies=proxy_dict)
 
@@ -678,6 +681,8 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
     event.add_tag("orochi")
     event.add_tag("memory-forensics")
     event.add_tag("threat-intel")
+    for tag in misp_tags(dump.tlp, dump.pap):
+        event.add_tag(tag)
     if dump.operating_system:
         event.add_tag(f"os:{dump.operating_system}")
 
@@ -815,5 +820,7 @@ def export_iocs_to_stix(dump: Dump, iocs: list[DumpIOC]) -> dict[str, Any]:
             )
             objects.append(indicator_obj)
 
+    from orochi.website.tlp import apply_stix_marking
+
     bundle = stix2.Bundle(objects=objects, allow_custom=False)
-    return json.loads(bundle.serialize())
+    return apply_stix_marking(json.loads(bundle.serialize()), dump.tlp)

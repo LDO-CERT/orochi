@@ -26,6 +26,7 @@ from orochi.website.defaults import (
     SymbolStatus,
 )
 from orochi.website.roles import ROLE_ANALYST, ROLE_CHOICES
+from orochi.website.tlp import PAP_CHOICES, TLP_CHOICES, default_pap, default_tlp
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +184,9 @@ class Case(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=50, choices=STATUS_CHOICES, default=STATUS_OPEN)
     is_ctf = models.BooleanField(default=False)
+    # TLP 2.0 / PAP marking (G4); exports use the most restrictive of the case and its dumps
+    tlp = models.CharField("TLP", max_length=20, choices=TLP_CHOICES, default=default_tlp)
+    pap = models.CharField("PAP", max_length=10, choices=PAP_CHOICES, default=default_pap)
     ctf_mode = models.CharField(max_length=20, choices=CTF_MODE_CHOICES, default=CTF_MODE_PRACTICE)
     ctf_fp_penalty = models.PositiveIntegerField(default=15)
     ctf_first_blood_bonus = models.PositiveIntegerField(default=0)
@@ -208,6 +212,19 @@ class Case(models.Model):
     class Meta:
         unique_together = ["name", "user"]
         indexes = [GinIndex(fields=["search_vector"], name="case_gin_idx")]
+
+    @property
+    def effective_tlp(self) -> str:
+        """Most restrictive TLP of the case and its dumps: the marking every export of the case carries (G4)."""
+        from orochi.website.tlp import effective_case_tlp
+
+        return effective_case_tlp(self)
+
+    @property
+    def effective_pap(self) -> str:
+        from orochi.website.tlp import effective_case_pap
+
+        return effective_case_pap(self)
 
     def __str__(self):
         return self.name
@@ -392,6 +409,8 @@ class Dump(models.Model):
     )
     plugins = models.ManyToManyField(Plugin, through="Result")
     risk_score = models.IntegerField(default=0)
+    tlp = models.CharField("TLP", max_length=20, choices=TLP_CHOICES, default=default_tlp)
+    pap = models.CharField("PAP", max_length=10, choices=PAP_CHOICES, default=default_pap)
     md5 = models.CharField(max_length=32, blank=True, null=True)
     sha256 = models.CharField(max_length=64, blank=True, null=True)
     size = models.BigIntegerField(null=True)

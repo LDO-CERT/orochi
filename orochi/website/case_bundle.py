@@ -31,6 +31,7 @@ from orochi.website.models import (
     Value,
 )
 from orochi.website.storage import resolve_path_within, sanitize_filename
+from orochi.website.tlp import PAP_RANK, TLP_RANK, default_pap, default_tlp, effective_case_pap, effective_case_tlp
 
 BUNDLE_FORMAT_VERSION = "1.0"
 MAX_BUNDLE_UNCOMPRESSED_BYTES = 2 * 1024**3
@@ -158,6 +159,8 @@ def export_case_bundle(case: Case) -> bytes:
             "description": case.description or "",
             "status": case.status,
             "is_ctf": case.is_ctf,
+            "tlp": effective_case_tlp(case),
+            "pap": effective_case_pap(case),
             "owner": case.user.username,
             "created_at": case.created_at.isoformat(),
         }
@@ -285,6 +288,7 @@ def export_case_bundle(case: Case) -> bytes:
 
     manifest = {
         "format_version": BUNDLE_FORMAT_VERSION,
+        "tlp": effective_case_tlp(case),
         "exported_at": datetime.now(UTC).isoformat(),
         "volatility_version": getattr(volatility3, "__version__", "unknown"),
         "members": {
@@ -372,6 +376,8 @@ def import_case_bundle(zip_bytes: bytes, user, *, name_override: str | None = No
             description=case_data.get("description") or "",
             status=case_data.get("status") or Case.STATUS_OPEN,
             is_ctf=bool(case_data.get("is_ctf", False)),
+            tlp=case_data.get("tlp") if case_data.get("tlp") in TLP_RANK else default_tlp(),
+            pap=case_data.get("pap") if case_data.get("pap") in PAP_RANK else default_pap(),
         )
 
         # Restore extracted files and plugin results carried by the bundle

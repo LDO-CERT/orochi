@@ -378,7 +378,7 @@ def _evaluate_dump_triage(dump: Dump) -> dict[str, Any]:
         if d.severity in NOTIFY_SEVERITIES and (d.rule_id, d.entity) not in previous_serious
     ]
     if new_serious:
-        transaction.on_commit(lambda: notify_new_serious_findings(dump, new_serious))
+        notify_new_serious_findings(dump, new_serious)
 
     # 5. Aggregate KPIs (active detections)
     severity_counts = Counter(d.severity for d in active_detections)
