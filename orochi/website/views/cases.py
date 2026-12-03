@@ -60,6 +60,7 @@ from orochi.website.views.common import (
     INDEX_VALUES_LIST,
     is_not_readonly,
     role_required,
+    user_can_see_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -1112,7 +1113,7 @@ def value_annotations(request, value_id):
         pk=value_id,
     )
     dump = val.result.dump
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     if request.method == "POST":
@@ -1203,7 +1204,7 @@ def promote_to_finding(request):
 
         if item_type == "secret":
             secret = get_object_or_404(DumpSecret, pk=item_id)
-            if secret.dump not in get_objects_for_user(request.user, "website.can_see"):
+            if not user_can_see_dump(request.user, secret.dump):
                 return HttpResponseForbidden("Unauthorized to access this dump.")
             title = f"Exposed {secret.get_category_display()}: {secret.rule_name}"
             severity = "High"
@@ -1219,7 +1220,7 @@ def promote_to_finding(request):
             )
         elif item_type == "triage":
             tf = get_object_or_404(TriageFinding, pk=item_id)
-            if tf.dump not in get_objects_for_user(request.user, "website.can_see"):
+            if not user_can_see_dump(request.user, tf.dump):
                 return HttpResponseForbidden("Unauthorized to access this dump.")
             title = f"[{tf.severity}] {tf.rule_name}"
             severity = tf.severity if tf.severity in ["Low", "Medium", "High", "Critical"] else "Medium"
@@ -1295,7 +1296,7 @@ def promote_to_finding(request):
     evidence = None
     if item_type == "secret":
         secret = get_object_or_404(DumpSecret, pk=item_id)
-        if secret.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, secret.dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
         evidence = Evidence.objects.create(
             case=case,
@@ -1306,7 +1307,7 @@ def promote_to_finding(request):
         )
     elif item_type == "triage":
         tf = get_object_or_404(TriageFinding, pk=item_id)
-        if tf.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, tf.dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
         evidence = Evidence.objects.create(
             case=case,

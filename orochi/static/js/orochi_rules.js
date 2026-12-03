@@ -14,6 +14,9 @@
       window.OrochiSafe && window.OrochiSafe.escapeHtml
         ? window.OrochiSafe.escapeHtml
         : function (v) { return String(v == null ? "" : v); };
+    function errorMessage(xhr, fallback) {
+      return window.OrochiSafe && window.OrochiSafe.errorMessage ? window.OrochiSafe.errorMessage(xhr, fallback) : fallback;
+    }
 
     function dtAjaxData(d) {
       delete d.columns;
@@ -201,9 +204,7 @@
             },
             error: function (data) {
               if (items.length > 50) Swal.close();
-              var errMsg =
-                (data.responseJSON && (data.responseJSON.errors || data.responseJSON.detail || data.responseJSON.message)) ||
-                "Failed to build custom rule.";
+              var errMsg = errorMessage(data, "Failed to build custom rule.");
               toast({ title: "Build Rule Error!", content: errMsg, type: "error" });
               closeOrochiModal();
             },
@@ -238,7 +239,11 @@
       var form = $(this);
       var formData = new FormData();
       var fileInput = form.find('input[type="file"]');
-      var files = fileInput[0].files;
+      var files = fileInput.length ? fileInput[0].files : [];
+      if (!files || files.length === 0) {
+        toast({ title: "No file selected", content: "Choose at least one YARA rule file (or a zip of rules) to upload.", type: "error" });
+        return;
+      }
       for (var i = 0; i < files.length; i++) {
         formData.append("files", files[i]);
       }
@@ -256,7 +261,7 @@
           toast({ title: "Rules added!", content: data.length + " rule(s) added!", type: "success" });
         },
         error: function (data) {
-          var errMsg = (data.responseJSON && (data.responseJSON.errors || data.responseJSON.detail)) || "Failed to upload rules.";
+          var errMsg = errorMessage(data, "Failed to upload rules.");
           toast({ title: "Error!", content: errMsg, type: "error" });
         },
       });

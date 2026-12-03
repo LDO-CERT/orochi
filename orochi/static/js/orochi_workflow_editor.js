@@ -51,6 +51,19 @@
     this.bind();
     this.load(data.workflow);
     this.setEditable(!!data.can_edit);
+    if (data.workflow) {
+      // An existing workflow may be wider than the canvas: show all of it now (stylesheets are applied by
+      // DOMContentLoaded) and again once fonts and images are in, unless the user has zoomed or panned since
+      var self = this;
+      this.fit();
+      var fitted = { x: this.editor.canvas_x, y: this.editor.canvas_y, zoom: this.editor.zoom };
+      var refit = function () {
+        var e = self.editor;
+        if (e.canvas_x === fitted.x && e.canvas_y === fitted.y && e.zoom === fitted.zoom) self.fit();
+      };
+      if (document.readyState === "complete") refit();
+      else window.addEventListener("load", refit, { once: true });
+    }
   }
 
   WorkflowEditor.prototype.ports = function (type) {
@@ -285,8 +298,9 @@
         var zoom = self.editor.zoom || 1;
         var count = Object.keys((self.editor.drawflow.drawflow.Home || {}).data || {}).length;
         var offset = (count % 6) * 28;
-        var x = (canvas.width / 2 - self.editor.canvas_x) / zoom - 90 + offset;
-        var y = (canvas.height / 2 - self.editor.canvas_y) / zoom - 40 + offset;
+        // The canvas scales around its centre: the visible centre is at (W/2 - canvas_x/zoom, H/2 - canvas_y/zoom)
+        var x = canvas.width / 2 - self.editor.canvas_x / zoom - 90 + offset;
+        var y = canvas.height / 2 - self.editor.canvas_y / zoom - 40 + offset;
         self.addBlock(btn.getAttribute("data-block"), x, y);
       });
       btn.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", btn.getAttribute("data-block")); });
@@ -315,7 +329,42 @@
     });
     root.querySelector("#wf-zoom-in").addEventListener("click", function () { self.editor.zoom_in(); });
     root.querySelector("#wf-zoom-out").addEventListener("click", function () { self.editor.zoom_out(); });
-    root.querySelector("#wf-zoom-reset").addEventListener("click", function () { self.editor.zoom_reset(); });
+    root.querySelector("#wf-zoom-reset").addEventListener("click", function () { self.fit(); });
+  };
+
+  /*
+   * Zoom and pan so every node is visible and centred. Drawflow draws the canvas (.drawflow) with
+   * `translate(canvas_x, canvas_y) scale(zoom)` around its centre, so a node point p lands on screen at
+   * W/2 + zoom * (p - W/2) + canvas_x: centring the nodes' bounding box gives canvas_x = zoom * (W/2 - mid).
+   */
+  WorkflowEditor.prototype.fit = function () {
+    var editor = this.editor;
+    var container = editor.container;
+    var nodes = editor.precanvas.querySelectorAll(".drawflow-node");
+    var width = container.clientWidth;
+    var height = container.clientHeight;
+    if (!nodes.length || !width || !height) {
+      editor.zoom_reset();
+      return;
+    }
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    Array.prototype.forEach.call(nodes, function (node) {
+      minX = Math.min(minX, node.offsetLeft);
+      minY = Math.min(minY, node.offsetTop);
+      maxX = Math.max(maxX, node.offsetLeft + node.offsetWidth);
+      maxY = Math.max(maxY, node.offsetTop + node.offsetHeight);
+    });
+    var pad = 40;
+    var zoom = Math.min(1, (width - 2 * pad) / Math.max(1, maxX - minX), (height - 2 * pad) / Math.max(1, maxY - minY));
+    zoom = Math.max(0.2, Math.round(zoom * 100) / 100);
+    // Let the - button go on from a fitted zoom below Drawflow's default minimum
+    editor.zoom_min = Math.min(0.5, zoom);
+    editor.zoom = zoom;
+    editor.zoom_last_value = zoom;
+    editor.canvas_x = zoom * (width / 2 - (minX + maxX) / 2);
+    editor.canvas_y = zoom * (height / 2 - (minY + maxY) / 2);
+    editor.precanvas.style.transform = "translate(" + editor.canvas_x + "px, " + editor.canvas_y + "px) scale(" + zoom + ")";
+    editor.dispatch("zoom", zoom);
   };
 
   WorkflowEditor.prototype.csrf = function () {

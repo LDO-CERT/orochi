@@ -6,7 +6,6 @@ import logging
 import threading
 from typing import Any
 
-from django.contrib.postgres.search import SearchQuery
 from django.urls import reverse
 from guardian.shortcuts import get_objects_for_user
 
@@ -99,18 +98,51 @@ def validate_watchlist(watchlist: Watchlist) -> list[str]:
     return errors
 
 
+# Scalar values anywhere in the row (nested ``__children`` included), compared as plain unescaped text:
+# column names never match, and ``C:\Windows`` is found as typed rather than as its JSON-escaped form.
+_VALUE_SUBSTRING_SQL = (
+    "EXISTS (SELECT 1 FROM jsonb_path_query({column}, 'strict $.**') AS j(v)"
+    " WHERE jsonb_typeof(j.v) NOT IN ('object', 'array') AND (j.v #>> '{{}}') ILIKE %s)"
+)
+
+# Full-text match on the values only (``Value.search_vector`` also indexes the column names)
+_VALUE_FULLTEXT_SQL = (
+    "jsonb_to_tsvector('english', {column}, '[\"string\", \"numeric\"]') @@ websearch_to_tsquery('english', %s)"
+)
+
+
+def _like_contains(text: str) -> str:
+    """``%text%`` with the LIKE wildcards and the escape character of ``text`` taken literally."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def value_substring_filter(text: str):
+    """Rows of ``Value`` with a scalar value (at any depth) containing ``text``, case-insensitively."""
+    from django.db.models import BooleanField
+    from django.db.models.expressions import RawSQL
+
+    column = f'"{Value._meta.db_table}"."value"'
+    return RawSQL(_VALUE_SUBSTRING_SQL.format(column=column), (_like_contains(text),), output_field=BooleanField())
+
+
 def text_query_filter(raw_query: str):
     """Row filter of a text watchlist: full-text (web-search syntax) plus, for a single plain term, a substring match.
 
+    Both parts look at the row values only, never at the column names: ``Value.search_vector`` is built from
+    ``value::text`` (keys included), so a watchlist "PID" would hit every row; the full-text part here uses
+    ``jsonb_to_tsvector`` on string and numeric values instead (rows are already narrowed to one result).
     PostgreSQL indexes file names such as ``powershell.exe`` as one token, so the full-text query ``powershell``
-    alone misses them; the global search (and its "Save as watchlist") also matches substrings, and so does this.
+    alone misses them; for a single plain term the values are also matched as substrings.
     """
-    from django.db.models import Q
+    from django.db.models import BooleanField, Q
+    from django.db.models.expressions import RawSQL
 
     query = (raw_query or "").strip()
-    condition = Q(search_vector=SearchQuery(query, search_type="websearch", config="english"))
+    column = f'"{Value._meta.db_table}"."value"'
+    condition = Q(RawSQL(_VALUE_FULLTEXT_SQL.format(column=column), (query,), output_field=BooleanField()))
     if query and not any(ch.isspace() for ch in query) and not query.startswith(("-", '"')):
-        condition |= Q(value__icontains=query)
+        condition |= value_substring_filter(query)
     return condition
 
 

@@ -76,6 +76,10 @@ class APIToken(models.Model):
             return True
         return http_method.upper() in ("GET", "HEAD", "OPTIONS")
 
+    def allows_admin(self) -> bool:
+        """Return True if the token may call superuser-only endpoints. Empty scopes = full access."""
+        return not self.scopes or self.SCOPE_ADMIN in self.scopes
+
     @classmethod
     def generate_token(
         cls, user, name: str, scopes: list[str] | None = None, expires_at=None

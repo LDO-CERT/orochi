@@ -90,7 +90,7 @@ For automated scripts, CLI tools, SOAR playbooks, and external integrations:
 Tokens start with the `oro_` prefix. In the database, only an 8-character lookup prefix and a cryptographic SHA-256 hash are retained, guaranteeing zero-trust key storage.
 
 #### Token Scopes & Expiration (`APIToken`)
-- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only staff/admin users can request the `"admin"` scope.
+- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only staff/admin users can request the `"admin"` scope. Superuser-only endpoints (`/api/admin/*`, `POST /api/users/`, `DELETE /api/users/{username}`, `POST /api/users/{username}/role`, `POST /api/utils/tasks/rerun/{task_id}`) accept a Bearer token only when it belongs to a superuser and carries the `"admin"` scope (or no scope); a `read`/`write` token gets `403`.
 - **`expires_at`**: optional UTC expiration timestamp (must be in the future). Expired tokens are automatically rejected with `401 Unauthorized`.
 - Scopes and expiration can be configured in the self-service UI (**Account Settings › API Tokens** at `/users/tokens/`), via `POST /api/auth/tokens/`, in **Admin › API Tokens**, or programmatically via `APIToken.generate_token(user, name, scopes=[...], expires_at=...)`.
 
@@ -147,7 +147,7 @@ Content-Type: application/json
   "expires_at": "2027-02-28T08:00:00Z"
 }
 ```
-> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-staff user or providing a past `expires_at` returns `400 Bad Request`.
+> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-staff user or providing a past `expires_at` returns `400 Bad Request`. When the request is authenticated with a Bearer token, asking for broader scopes than that token (an empty list counts as full access, so a scoped token must list scopes explicitly) or a later `expires_at` also returns `400`; without `expires_at` the new token expires with the calling token.
 
 **Response (201 Created):**
 ```json
@@ -1101,7 +1101,7 @@ Execute PostgreSQL full-text and vector search across Cases, Dumps, and Plugin R
 
 ### 12b. Watchlists API (`/api/watchlists/`)
 
-Saved text queries and YARA rules run on every plugin result that completes on a dump the owner can see. Every endpoint works on the caller's own watchlists.
+Saved text queries and YARA rules run on every plugin result that completes on a dump the owner can see. Every endpoint works on the caller's own watchlists. `hit_count` and `/hits` only include matches on dumps the caller can still see (a hit on a dump that is no longer shared is hidden, not deleted).
 
 | Method   | Endpoint                               | Description                                                     | Permissions   |
 | -------- | -------------------------------------- | --------------------------------------------------------------- | ------------- |

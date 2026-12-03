@@ -79,7 +79,7 @@
       {% endfor %}
       <div class="flex gap-1 pt-2">
         <button type="button" id="wf-zoom-out" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
-        <button type="button" id="wf-zoom-reset" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Reset zoom"><i class="fa-solid fa-expand"></i></button>
+        <button type="button" id="wf-zoom-reset" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Fit to screen" aria-label="Fit to screen"><i class="fa-solid fa-expand"></i></button>
         <button type="button" id="wf-zoom-in" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Zoom in"><i class="fa-solid fa-plus"></i></button>
       </div>
     </div>
@@ -95,5 +95,5 @@
 {% block javascript %}
 {{ block.super }}
 <script src="{% static 'js/drawflow/drawflow.min.js' %}"></script>
-<script src="{% static 'js/orochi_workflow_editor.js' %}?v=20261202_2"></script>
+<script src="{% static 'js/orochi_workflow_editor.js' %}?v=20261203_2"></script>
 {% endblock javascript %}

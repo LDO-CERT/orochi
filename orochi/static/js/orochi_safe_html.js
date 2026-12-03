@@ -42,7 +42,50 @@
     );
   }
 
-  var api = { escapeHtml: escapeHtml, maxmindCell: maxmindCell };
+  // Plain text of an error payload: a string, a list (Ninja's `detail`) or an object of field errors
+  function flattenError(value) {
+    if (value == null) return "";
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) {
+      return value.map(flattenError).filter(Boolean).join("; ");
+    }
+    if (typeof value === "object") {
+      if (value.msg) {
+        var loc = Array.isArray(value.loc) && value.loc.length ? value.loc[value.loc.length - 1] : "";
+        return (loc && loc !== "body" ? loc + ": " : "") + flattenError(value.msg);
+      }
+      return Object.keys(value).map(function (key) {
+        var text = flattenError(value[key]);
+        return text ? (key === "__all__" ? text : key + ": " + text) : "";
+      }).filter(Boolean).join("; ");
+    }
+    return "";
+  }
+
+  /*
+   * Message to show for a failed jQuery/fetch-style request: `errors`, `detail`, `message` or `error`
+   * of the JSON body in whatever shape it comes, else a short non-HTML text body, else `fallback`.
+   * The result is plain text: escape it before inserting it as HTML.
+   */
+  function errorMessage(xhr, fallback) {
+    var body = xhr ? xhr.responseJSON : null;
+    if (body == null && xhr && typeof xhr.responseText === "string") {
+      var text = xhr.responseText.trim();
+      try {
+        body = JSON.parse(text);
+      } catch (e) {
+        body = text && text.length <= 300 && text.charAt(0) !== "<" ? text : null;
+      }
+    }
+    var picked = body;
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      picked = [body.errors, body.detail, body.message, body.error].filter(function (v) { return v != null && v !== ""; })[0];
+    }
+    return flattenError(picked) || fallback;
+  }
+
+  var api = { escapeHtml: escapeHtml, maxmindCell: maxmindCell, errorMessage: errorMessage };
   root.OrochiSafe = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

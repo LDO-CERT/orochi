@@ -195,3 +195,45 @@ def test_single_word_text_watchlist_matches_file_names(admin, quiet_notification
     evaluate_result(result)
     assert WatchlistHit.objects.filter(watchlist=single).count() == 1
     assert WatchlistHit.objects.filter(watchlist=phrase).count() == 0
+
+
+class TestTextWatchlistSubstringMatchesValuesOnly:
+    """The single-term substring match looks at row values, never at column names (audit QA, Phase 1)."""
+
+    def _hits(self, owner, query, rows):
+        result = _result(_dump(owner), rows)
+        wl = Watchlist.objects.create(owner=owner, name=f"q_{uuid4().hex[:4]}", query=query)
+        run_watchlist_on_result(wl, result)
+        return list(WatchlistHit.objects.filter(watchlist=wl).values_list("value_id", flat=True)), result
+
+    def test_column_name_alone_does_not_match(self, admin):
+        for query in ("PID", "Offset", "Process"):
+            hits, _ = self._hits(admin, query, ROWS)
+            assert hits == [], query
+
+    def test_substring_of_a_value_still_matches(self, admin):
+        hits, result = self._hits(admin, "powershell", ROWS)
+        assert hits == [Value.objects.get(result=result, value__Process="powershell.exe").pk]
+        hits, _ = self._hits(admin, "PowerShell.EXE", ROWS)
+        assert len(hits) == 1
+
+    def test_backslash_value_is_found_as_typed(self, admin):
+        hits, result = self._hits(admin, "C:\\Windows\\explorer", ROWS)
+        assert hits == [Value.objects.get(result=result, value__Process="explorer.exe").pk]
+
+    def test_numbers_and_nested_children_values_match(self, admin):
+        rows = [{"PID": 4242, "Process": "svchost.exe", "__children": [{"PID": 7, "Process": "evil_child.exe"}]}]
+        assert len(self._hits(admin, "4242", rows)[0]) == 1
+        assert len(self._hits(admin, "evil_child", rows)[0]) == 1
+
+    def test_like_wildcards_are_literal(self, admin):
+        assert self._hits(admin, "%", ROWS)[0] == []
+        assert self._hits(admin, "power_hell", ROWS)[0] == []
+        rows = [{"Name": "100%_done"}]
+        assert len(self._hits(admin, "0%_d", rows)[0]) == 1
+
+    def test_full_text_part_ignores_column_names_too(self, admin):
+        # multi-word queries skip the substring part: only the full-text part runs
+        assert self._hits(admin, "PID Process", ROWS)[0] == []
+        assert len(self._hits(admin, "Invoke-Mimikatz -explorer", ROWS)[0]) == 1
+        assert len(self._hits(admin, "windows OR mimikatz", ROWS)[0]) == 2

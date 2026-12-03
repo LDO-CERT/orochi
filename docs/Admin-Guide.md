@@ -58,6 +58,7 @@ _Administrative Management and Maintenance Manual_
       - [Verification](#verification)
     - [PostgreSQL Database Upgrades \& Backups](#postgresql-database-upgrades--backups)
     - [Fast Docker Startup Flags](#fast-docker-startup-flags)
+      - [Rebuilding the Tailwind CSS](#rebuilding-the-tailwind-css)
     - [Release Gates](#release-gates)
     - [CTF Mode Administration](#ctf-mode-administration)
     - [Remote Object Storage (Experimental)](#remote-object-storage-experimental)
@@ -144,6 +145,8 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `CSP_MODE`                                                                                                                                                                                                      | `report-only`                   | How `CSP_POLICY` is sent: `report-only` (`Content-Security-Policy-Report-Only`, violations only logged in the browser console), `enforce` (`Content-Security-Policy`, violations blocked) or `off`. Switch to `enforce` only after checking the pages you use show no violations. |
 | `LLM_ALLOW_REMOTE_ENDPOINT`                                                                                                                                                                                    | `False`                        | Allow non-local/non-private Ollama LLM URLs; disabled by default so memory evidence never leaves your network unintentionally. |
 | `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `KEEP_ORIGINAL_UPLOAD`, `DUMP_RETENTION_DAYS`, `IOC_ENRICHMENT_TTL_HOURS`, `PERIODIC_*_HOURS`, `WORKFLOW_RUN_TIMEOUT_HOURS`, `*_RETENTION_DAYS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below                      | **Initial values** of the runtime settings below.                                                                          |
+
+> 🛡️ **Content-Security-Policy rollout:** by default every response carries `Content-Security-Policy-Report-Only: script-src 'self'; object-src 'none'; base-uri 'self'`, so the browser console reports inline scripts without blocking them. The main pages (base layout, workbench, Playbooks, Watchlists, host page, Symbols, YARA Rules) load their scripts from static files, but several HTMX partials and dialogs still use inline `<script>` blocks or `on...=` handlers in 2.8.2: with `CSP_MODE=enforce` and the default policy those would stop working. Keep `report-only` (or add `'unsafe-inline'` to `CSP_POLICY`) until the pages you use show no violations. `CSP_MODE=off` sends no header; an unknown value falls back to `report-only`. The old middleware path `orochi.website.middleware.ContentSecurityPolicyReportOnlyMiddleware` is kept as an alias of `ContentSecurityPolicyMiddleware`.
 
 ### Runtime Settings (Extra Settings)
 
@@ -456,6 +459,7 @@ Organizations frequently have senior analysts who require temporary or selective
 
 #### 4. UI & Enforcement Matrix (`role_required` 403 Behavior)
 - **Web Views (`role_required` decorator)**: Unauthenticated requests are redirected to the login page; **authenticated** users who lack the required role (e.g., an `Analyst` requesting an Admin-only symbols upload endpoint, or a `ReadOnly` user requesting a write view, YARA Rules management at `/users/<username>/rules/`, `/ya/detail`, `/ya/upload`, or rules/customrules mutation APIs) receive an explicit **HTTP 403 Forbidden** (`PermissionDenied`) instead of a login redirect loop. `/playbooks` and `/watchlists` render in Read-Only Mode for `ReadOnly` users (with top-bar navigation links hidden and Create/Edit/Delete controls disabled).
+- **Hosts & Watchlists**: a host page (`/host/<id>/`) and `GET /api/hosts/` only show hosts with at least one dump the user can see (plus hosts with no dumps yet; Admins see all). Criticality, tags and **Compute missing diffs** need a non-ReadOnly user who sees every dump of the host; `DELETE /api/hosts/{name}` needs an Admin or the author of all its dumps (recycle bin included). Watchlist hit counts and hits only include dumps the owner can still see.
 - **Sidebar Plugin Component (`<orochi-plugin>`)**: Restricted plugins display a lock badge (`fa-lock`) with tooltip indicating minimum role required. Clicking a restricted plugin shows an informative alert.
 - **Action Buttons (`partial_note.html`)**: The "Rerun" button is replaced with a locked badge if the user lacks execution permission.
 - **Parameter Modal (`/parameters`)**: Returns HTTP 403 Forbidden if accessed without proper role or override.
@@ -709,6 +713,17 @@ The `django_wsgi` entrypoint (`compose/local/django/start`) exposes five environ
 | `TAILWIND_WATCH`         |   `0`   | Set to `1` during local UI development to spawn `python manage.py tailwind watch` in the background.                                                                                                                           |
 
 > 💡 `docker-compose-swarm.yml` pre-configures `TAILWIND_WATCH=0` and `COLLECTSTATIC_ON_START=0` on `django_wsgi`.
+
+#### Rebuilding the Tailwind CSS
+
+`orochi/static/css/tailwind_dist.css` is committed and baked into the image. After changing Tailwind classes in templates or JS, rebuild it inside the running container (the Tailwind CLI is installed there), then bump the `?v=` value in `orochi/templates/tailwind_cli/tailwind_css.html`: static files are served without a content hash, so browsers keep the old stylesheet until the query string changes.
+
+```bash
+docker compose exec django_wsgi python manage.py tailwind build --skip-checks
+# then edit ?v=YYYYMMDD_N (all three occurrences) in orochi/templates/tailwind_cli/tailwind_css.html
+```
+
+The same applies to the page scripts in `orochi/static/js/` that templates load with a `?v=` suffix (e.g. `orochi_theme_init.js?v=...` in `base.html`).
 
 ### Release Gates
 

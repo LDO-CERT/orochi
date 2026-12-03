@@ -5,7 +5,6 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user
 
 from orochi.website.models import (
     Dump,
@@ -13,6 +12,7 @@ from orochi.website.models import (
 )
 from orochi.website.views.common import (
     is_not_readonly,
+    user_can_see_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -177,7 +177,7 @@ def list_playbooks(request):
 def dump_playbooks(request, index):
     """View and trigger incident response auto-triage playbooks for a memory dump (Issue #1544)."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     from orochi.website.playbooks import (

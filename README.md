@@ -212,7 +212,7 @@ DASK_SCHEDULER_URL=tcp://scheduler:8786
 
 #### Fast Docker Startup Flags
 
-The `django_wsgi` startup script (`compose/local/django/start`) supports three environment variables to speed up container restarts in production or development:
+The `django_wsgi` startup script (`compose/local/django/start`) supports these environment variables to speed up container restarts in production or development (it also reads `GUNICORN_WORKERS` and `GUNICORN_THREADS`, see the [Admin Guide](docs/Admin-Guide.md#fast-docker-startup-flags), which also explains how to rebuild the Tailwind CSS):
 
 | Variable                 | Default | Description                                                                                                        |
 | :----------------------- | :-----: | :----------------------------------------------------------------------------------------------------------------- |

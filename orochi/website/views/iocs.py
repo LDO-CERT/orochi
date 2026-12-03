@@ -8,7 +8,6 @@ from django.http import HttpResponseForbidden, JsonResponse
 from django.http.response import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user
 
 from orochi.website.defaults import (
     SERVICE_ABUSEIPDB,
@@ -27,6 +26,7 @@ from orochi.website.models import (
 )
 from orochi.website.views.common import (
     is_not_readonly,
+    user_can_see_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def _views_pkg():
 def dump_iocs(request, index):
     """View and extract IOCs for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     if request.method == "POST":
@@ -104,7 +104,7 @@ def dump_iocs(request, index):
 def ioc_enrich(request, index, ioc_id):
     """Enrich a single IOC using configured threat intel services."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
@@ -128,7 +128,7 @@ def ioc_enrich(request, index, ioc_id):
 def ioc_enrich_all(request, index):
     """Batch enrich all IOCs for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
@@ -143,7 +143,7 @@ def ioc_enrich_all(request, index):
 def ioc_export_misp(request, index):
     """Export IOCs for a dump to MISP."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot export to MISP.")
@@ -179,7 +179,7 @@ def ioc_export_misp(request, index):
 def ioc_export_file(request, index):
     """Download IOCs in CSV, JSON, or STIX 2.1 format."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     fmt = request.GET.get("format", "json").lower()

@@ -179,7 +179,7 @@ Orochi enforces role-based execution boundaries (`Admin`, `Analyst`, `Reviewer`,
 | **Admin** (superuser/staff or `Admin` group)         | Everything, including the Django Admin, Symbols, plugin install and admin API endpoints.                                                                                                                                                    |
 | **Analyst** (default for users without a role group) | Upload, edit and delete the dumps they can see, run plugins whose minimum role is Analyst, work on cases.                                                                                                                                   |
 | **Reviewer**                                         | Open the dumps shared with them, create folders and cases, add evidence, findings and annotations; no upload, edit or delete of dumps and no plugin runs unless a plugin's minimum role is Reviewer or an Admin grants an override.         |
-| **ReadOnly**                                         | Browse shared dumps and the cases they collaborate on, and view `/playbooks` in Read-Only Mode; every create, edit, delete, or run action (including YARA Rules management at `/users/<username>/rules/`) is hidden and refused (HTTP 403). |
+| **ReadOnly**                                         | Browse shared dumps and the cases they collaborate on, and view `/playbooks` and `/watchlists` in Read-Only Mode; every create, edit, delete, or run action (including YARA Rules management at `/users/<username>/rules/`) is hidden and refused (HTTP 403). |
 
 - **Role Hierarchy**: Users assigned the **Analyst** role can execute standard analysis plugins (`PsList`, `NetScan`, `Malfind`, `Bash`, etc.). Intensive dumping plugins (such as `windows.dumpfiles.DumpFiles` and `windows.vadyarascan.VadYaraScan`) require **Admin** role or an explicit user override.
 - **Permission Badges & 403 Enforcement**: In the left sidebar dump tree, plugins that your account is not authorized to execute display a locked icon (🔒). Attempting to trigger a restricted plugin or open an Admin-only page (such as Symbols upload) while signed in returns an explicit **HTTP 403 Forbidden** response rather than redirecting to login.
@@ -283,7 +283,7 @@ To upload a memory dump:
 
 ### Folder Organization & Autocomplete
 
-The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on.
+The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on. The entries are shown in the bar on windows at least 1440 px wide; on narrower windows they move to the menu (☰) that opens below the bar. ReadOnly users only get **Cases** there, from 1440 px, and open the other pages they may view by URL (`/playbooks`, `/watchlists`, `/ctf/challenges`); the `Ctrl+K` `>` commands also include *Go to Playbooks* and *Go to CTF Challenges*.
 
 Orochi allows you to organize multiple memory dumps into collapsible folders in the sidebar:
 
@@ -399,7 +399,7 @@ The top navigation bar displays a live indicator:
 - **Queued Badge**: Indicates pending jobs awaiting worker availability.
 - **Animated Spinner**: Visually highlights active forensic tasks in progress.
 
-Clicking the **Activity** button opens a 38rem slide-out drawer with two tabs:
+Clicking the **Activity** button (at the right end of the top bar; below 640 px and between 1440 and 1535 px wide it shows only its icon and counters) opens the 38rem **Activity Center** slide-out drawer with two tabs:
 
 ### 1. Worker & Dask Tasks Tab
 
@@ -451,7 +451,7 @@ API: `GET /api/dumps/{index}/plugin/{name}/runs`, `GET|DELETE .../runs/{n}/snaps
 ![Run History of a plugin, with archived rows to download](images/115_result_run_history.png)
 
 ### Multi-Format Data Export
-Export the **whole plugin result** from the toolbar: the server writes every stored row (not only the page shown), restricted to the table's current search text. The file is named after the dump and plugin (`<dump>_<plugin>.<ext>`). Cells that a spreadsheet would run as a formula (`=`, `+`, `-`, `@` at the start, from attacker-controlled memory) are prefixed with `'` in CSV.
+Export the **whole plugin result** from the toolbar: the server writes every stored row (not only the page shown), restricted to the table's current search text. CSV, JSON and XML are streamed while they are written, so the download starts at once even on large results; Excel files are built first and then sent. The file is named after the dump and plugin (`<dump>_<plugin>.<ext>`). Cells that a spreadsheet would run as a formula (`=`, `+`, `-`, `@` at the start, from attacker-controlled memory) are prefixed with `'` in CSV.
 - **CSV**: Download clean comma-separated values for custom scripting.
 - **Excel**: Export formatted spreadsheets for stakeholder reporting.
 - **JSON**: Export complete JSON structures for ingestion into external threat intelligence tools.
@@ -479,7 +479,7 @@ Key capabilities:
 - **Ranked Match Results**: Results are returned grouped by dump and plugin, highlighted by relevance ranking.
 - **Result tabs**: **All Data**, **Cases**, **Dumps** and **Plugin Results**, each with its match count; **Inspect** opens the hit in its dump and plugin.
 - **Direct Investigation Linkage**: tick the result checkboxes (or **Select All Results**) and use **Add to Case** in the selection bar to attach them as evidence to an existing case or a new one.
-- **Quick Search & `>` Command Palette (`Ctrl+K` / `Cmd+K` / `/`)**: press `Ctrl+K` (macOS `Cmd+K`) or `/` from anywhere to open the search modal. Type `>` followed by a keyword to switch to **Command Palette** mode for instant navigation (*Go to Workbench*, *Go to Cases*, *Go to Playbooks*, *Go to Bookmarks*, *Go to CTF Challenges*, *Go to Operations Dashboard* / *Audit Trail Explorer* for staff, *Toggle Dark Mode*, *Toggle Sidebar*).
+- **Quick Search & `>` Command Palette (`Ctrl+K` / `Cmd+K` / `/`)**: press `Ctrl+K` (macOS `Cmd+K`) or `/` from anywhere to open the search modal. Type `>` followed by a keyword to switch to **Command Palette** mode for instant navigation (*Go to Workbench*, *Go to Cases*, *Go to Playbooks*, *Go to Bookmarks*, *Manage API Tokens*, *Go to CTF Challenges*, *Go to Operations Dashboard* / *Audit Trail Explorer* for staff, *Toggle Dark Mode*, *Toggle Sidebar*).
 - **DataTables Keyboard Shortcuts**: when viewing a plugin results table (outside text inputs), use `j` / `k` to step down/up through visible rows, `d` to open the **Process 360° Dossier** for the focused row, `a` to open **Row Annotations**, and `p` to **Add to Case / Promote**.
 
 ![global-search](images/071_global_search.png)
@@ -493,7 +493,7 @@ Key capabilities:
 - **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). A single word with no operators also matches as a substring, like the global search: `powershell` finds `powershell.exe`. In the global search, **Save as watchlist** creates one from the current query.
 - **YARA**: inline rules, one of your (or the public) custom rules, else your default ruleset; the rules are compiled when you save.
 
-Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.
+Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The **Hits** count and the hits panel only list matches on dumps you can still see: if a dump is no longer shared with you, its hits are hidden. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.
 
 ![Watchlists management table, hits panel, and creation form](images/126_watchlists.png)
 
@@ -503,7 +503,7 @@ Optional filters restrict a watchlist to one operating system or to specific plu
 
 ### 1. Single Plugin JSON Diff (Compare-2-Results)
 When two dumps are selected, choose a common plugin to compare their results side by side.  
-Colors help identify results per dump, and a JSON diff highlights differences.
+Colors help identify results per dump, and a JSON diff highlights differences. The diff runs in your browser, so it shows at most 1,000 rows per dump at a time: on larger results a notice gives the rows shown for each dump and **Previous** / **Next** links move through the pages (`?page=N`).
 
 ![result-compare](animations/diff.gif)
 
@@ -525,7 +525,7 @@ For timeline and delta analysis of the same machine captured at two points in ti
   - Lists all common plugins executed across both captures, indicating whether deltas were detected, with direct access to full side-by-side JSON diffs.
 
 ### 3. Host page & automatic diffs
-Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Analysts who can see every dump of the host (and Admins) can set the host **criticality** and **tags** there; with only some of its dumps visible the page is read-only.
+Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Admins, and non-ReadOnly users who can see every dump of the host, can set the host **criticality** and **tags** and run **Compute missing diffs** there; with only some of its dumps visible (or as ReadOnly) the page is read-only. The risk chart appears once at least two dumps are visible.
 
 When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
 
@@ -679,7 +679,7 @@ Orochi ships with 7 predefined incident response recipes:
 ### Custom Playbooks
 Non-ReadOnly users can create, edit, and delete their own custom playbooks from the **Playbooks** navigation page (`/playbooks`) — **ReadOnly** users see `/playbooks` in Read-Only Mode without the Create/Edit modal, delete buttons, or auto-run toggles:
 1. Click **New Custom Playbook**, set a name, target OS, icon/color, tags, and select one or more Volatility plugins.
-2. Filter playbooks by OS using the filter pills (`All`, `Windows`, `Linux`, `Mac`).
+2. Filter playbooks with the pills (`All`, `Windows`, `Linux`, `macOS`, `Custom`, `Built-in`) or the search box.
 3. From any dump's action menu, open **Playbooks** (`/dump/<index>/playbooks`) and click **Launch** to queue the chained plugins on Dask workers (or trigger via `POST /api/playbooks/{playbook_id}/launch/{index}`). Plugins that already completed on the dump are kept, not re-run: tick **Re-run completed**, next to **Launch Playbook** on each playbook card (API `?force=true`), to run them again; their previous rows go to the run History. The card shows which chained plugins are already done (green tick) before you launch.
 
    ![Re-run completed next to Launch Playbook](images/118_playbook_rerun_completed.png)
@@ -871,7 +871,7 @@ Starred bookmarks appear in the quick-access **Bookmarks** dropdown in the top b
 Orochi supports programmatic authentication via **Personal API Tokens** (`Authorization: Bearer oro_...`) for headless scripts, CI/CD pipelines, and DFIR orchestration platforms:
 
 1. Open **User Dropdown › API Tokens** (or **Account Settings › API Tokens** at `/users/tokens/`, or press `Ctrl+K` and type `>token`) — or call `POST /api/auth/tokens/`.
-2. Provide a descriptive label (e.g. `DFIR-Orchestrator`), choose optional **Scopes** (`read`, `write`, and `admin` for staff users; leave unchecked for full access), and pick an **Expiration** (`7`, `30`, `90`, `365` days, or `Never expires`).
+2. Provide a descriptive label (e.g. `DFIR-Orchestrator`), choose optional **Scopes** (`read`, `write`, and `admin` for staff users; leave unchecked for full access), and pick an **Expiration** (`30` days by default, `7`, `90`, `365` days, or `Never expires`). A token created through `POST /api/auth/tokens/` with another Bearer token cannot have broader scopes (`read` < `write` < `admin` or no scope) or a later expiry than that token, and inherits its expiry when none is given.
 3. Copy the generated token immediately from the emerald confirmation banner—due to zero-trust SHA-256 storage, the plaintext token is displayed only once.
 4. Revoke any token at any time from the **Active & Existing Tokens** table.
 5. Authenticate HTTP requests:

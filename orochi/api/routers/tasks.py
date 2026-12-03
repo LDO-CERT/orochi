@@ -32,6 +32,7 @@ from orochi.website.defaults import (
 )
 from orochi.website.models import Dump, Result, TaskLog
 from orochi.website.roles import ROLE_ADMIN
+from orochi.website.views.common import user_can_see_dump
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -630,10 +631,8 @@ def retry_task(request, task_id: str, priority: int = 0):
         if dump is None:
             return Status(404, {"errors": "Dump not found"})
 
-        if not is_superuser:
-            user_dumps = get_objects_for_user(request.user, "website.can_see")
-            if dump not in user_dumps:
-                return Status(403, {"errors": "Permission denied"})
+        if not is_superuser and not user_can_see_dump(request.user, dump):
+            return Status(403, {"errors": "Permission denied"})
 
         try:
             from orochi.website.tasks import manage_upload
@@ -654,10 +653,8 @@ def retry_task(request, task_id: str, priority: int = 0):
         except (ValueError, Result.DoesNotExist):
             return Status(404, {"errors": "Plugin result not found"})
 
-        if not is_superuser:
-            user_dumps = get_objects_for_user(request.user, "website.can_see")
-            if res.dump not in user_dumps:
-                return Status(403, {"errors": "Permission denied"})
+        if not is_superuser and not user_can_see_dump(request.user, res.dump):
+            return Status(403, {"errors": "Permission denied"})
 
         try:
             from orochi.utils.volatility_dask_elk import run_plugin

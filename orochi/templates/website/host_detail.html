@@ -83,10 +83,11 @@
           <a href="{% url 'website:temporal_diff' index_a=diff.dump_before.index index_b=diff.dump_after.index %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">Full diff</a>
         </div>
         <div class="flex flex-wrap gap-1.5 mt-2 text-[11px]">
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_processes|default:0 }} processes</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">-{{ diff.summary.terminated_processes|default:0 }} processes</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_injected|default:0 }} injected regions</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_connections|default:0 }} connections</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New processes">+{{ diff.summary.new_processes|default:0 }} processes</span>
+          {# A minus sign only when something was removed: "-0" read as a removal #}
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="Terminated processes">{% if diff.summary.terminated_processes %}-{{ diff.summary.terminated_processes }} processes{% else %}0 terminated{% endif %}</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New injected memory regions">+{{ diff.summary.new_injected|default:0 }} injected regions</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New network connections">+{{ diff.summary.new_connections|default:0 }} connections</span>
         </div>
         {% if diff.summary.new_process_names or diff.summary.new_connection_endpoints %}
         <p class="text-[11px] text-zinc-600 dark:text-zinc-300 mt-1.5">

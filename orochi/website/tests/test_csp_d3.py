@@ -244,3 +244,42 @@ def test_csp_defaults_to_report_only_script_src_self():
 
     assert base.CSP_MODE == "report-only" or base.env("CSP_MODE", default=None)
     assert "script-src 'self'" in base.CSP_DEFAULT_POLICY
+
+
+def test_error_message_reads_every_server_error_shape():
+    ninja_422 = {"detail": [{"type": "missing", "loc": ["file", "files"], "msg": "Field required"}]}
+    script = f"""
+      const s = require({json.dumps(str(SAFE_HTML_JS))});
+      console.log(JSON.stringify({{
+        ninja: s.errorMessage({{responseJSON: {json.dumps(ninja_422)}}}, "fb"),
+        detail: s.errorMessage({{responseJSON: {{detail: "Not allowed"}}}}, "fb"),
+        errors: s.errorMessage({{responseJSON: {{errors: {{name: ["Required"], __all__: ["Bad"]}}}}}}, "fb"),
+        message: s.errorMessage({{responseJSON: {{message: "Too big"}}}}, "fb"),
+        text: s.errorMessage({{responseText: '{{"errors": "From text"}}'}}, "fb"),
+        plain: s.errorMessage({{responseText: "Plain failure"}}, "fb"),
+        html: s.errorMessage({{responseText: "<!DOCTYPE html><p>500</p>"}}, "fb"),
+        empty: s.errorMessage({{responseJSON: {{}}}}, "fb"),
+        none: s.errorMessage(null, "fb"),
+      }}));
+    """
+    res = _run_node(script)
+    assert res["ninja"] == "files: Field required"
+    assert res["detail"] == "Not allowed"
+    assert res["errors"] == "name: Required; Bad"
+    assert res["message"] == "Too big"
+    assert res["text"] == "From text"
+    assert res["plain"] == "Plain failure"
+    assert res["html"] == res["empty"] == res["none"] == "fb"
+
+
+def test_rules_upload_checks_for_a_file_and_shows_the_server_error():
+    js = (SAFE_HTML_JS.parent / "orochi_rules.js").read_text()
+    assert "files.length === 0" in js and "No file selected" in js
+    assert 'errorMessage(data, "Failed to upload rules.")' in js
+
+
+def test_empty_rules_upload_returns_a_readable_error(client, admin):
+    client.force_login(admin)
+    resp = client.post("/api/rules/", {})
+    assert resp.status_code in (400, 422)
+    assert resp.json()["detail"][0]["msg"]

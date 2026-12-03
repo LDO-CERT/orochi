@@ -445,3 +445,42 @@ def test_session_token_creation_is_not_capped(client, admin):
     )
     assert resp.status_code == 201, resp.content
     assert APIToken.objects.get(pk=resp.json()["id"]).expires_at is None
+
+
+def test_bearer_calls_update_last_used_without_audit_events(client, user, django_capture_on_commit_callbacks):
+    """Token use is recorded with a queryset update: no easyaudit CRUD event per API request, one write per minute."""
+    from datetime import timedelta
+
+    from django.contrib.contenttypes.models import ContentType
+    from django.utils import timezone
+    from easyaudit.models import CRUDEvent
+
+    api_token, raw_token = APIToken.generate_token(user=user, name="Quiet Token")
+    token_ct = ContentType.objects.get_for_model(APIToken)
+
+    def call():
+        # easyaudit writes its events on commit: run those callbacks as a real request would
+        with django_capture_on_commit_callbacks(execute=True):
+            assert client.get("/api/cases/", HTTP_AUTHORIZATION=f"Bearer {raw_token}").status_code == 200
+
+    def token_updates():
+        return CRUDEvent.objects.filter(
+            content_type=token_ct, object_id=str(api_token.pk), event_type=CRUDEvent.UPDATE
+        ).count()
+
+    for _ in range(5):
+        call()
+    assert token_updates() == 0
+    api_token.refresh_from_db()
+    first_use = api_token.last_used_at
+    assert first_use is not None
+
+    # Within the same minute the timestamp is not rewritten; after it, it is
+    call()
+    api_token.refresh_from_db()
+    assert api_token.last_used_at == first_use
+    APIToken.objects.filter(pk=api_token.pk).update(last_used_at=timezone.now() - timedelta(minutes=2))
+    call()
+    api_token.refresh_from_db()
+    assert api_token.last_used_at > first_use
+    assert token_updates() == 0

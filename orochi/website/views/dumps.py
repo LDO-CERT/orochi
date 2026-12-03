@@ -509,9 +509,8 @@ def export_plugin_result(request):
     dumps = list(Dump.objects.filter(index__in=indexes).order_by("name"))
     if not dumps:
         return HttpResponseNotFound("Dump not found.")
-    for dump in dumps:
-        if dump not in allowed_dumps:
-            return HttpResponse("Unauthorized", status=403)
+    if allowed_dumps.filter(pk__in=[d.pk for d in dumps]).count() != len(dumps):
+        return HttpResponse("Unauthorized", status=403)
 
     qs = Value.objects.filter(
         result__dump__in=dumps,

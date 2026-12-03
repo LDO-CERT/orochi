@@ -236,7 +236,7 @@ Instructors can triage a dump normally (adding **Evidence** rows and **Findings*
 Adding students as collaborators lets everyone work in the same case, which also shows them the instructor's Golden Case Evidence. For classroom or competition use, publish the challenge instead:
 
 1. In **Scoring & Competition Settings**, tick **Publish challenge** and select the **Challenge dumps**. Dumps referenced by the case Evidence are always included.
-2. Students open **CTF** in the top bar (`/ctf/challenges`) and click **Start challenge** (`POST /ctf/challenges/<pk>/start`).
+2. Students open **CTF** in the top bar (`/ctf/challenges`; ReadOnly users have no CTF entry in the bar and open the URL directly, or `Ctrl+K` › *Go to CTF Challenges*) and click **Start challenge** (`POST /ctf/challenges/<pk>/start`).
 3. Orochi creates a private case owned by the student (`ctf_template` points to the challenge), grants `can_see` on the challenge dumps and opens it. Starting again returns the same case.
 4. The CTF panel of the private case shows the challenge objectives, questions and leaderboard; submissions and scores are recorded on the challenge, so the instructor sees every participant in one place. Students only see their own Evidence and cannot open the challenge case itself.
 

@@ -71,6 +71,7 @@ from orochi.website.roles import (
 )
 from orochi.website.storage import allowed_upload_source_roots, resolve_path_within, sanitize_filename
 from orochi.website.views import index_f_and_f, is_not_readonly
+from orochi.website.views.common import user_can_see_dump
 
 router = Router()
 
@@ -208,7 +209,7 @@ def api_promote_finding(request, payload: PromoteFindingIn):
             secret = DumpSecret.objects.get(pk=payload.item_id)
         except DumpSecret.DoesNotExist:
             return Status(404, {"errors": "Secret not found."})
-        if secret.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, secret.dump):
             return Status(403, {"errors": "Unauthorized to access this dump."})
         evidence = Evidence.objects.create(
             case=case,
@@ -222,7 +223,7 @@ def api_promote_finding(request, payload: PromoteFindingIn):
             tf = TriageFinding.objects.get(pk=payload.item_id)
         except TriageFinding.DoesNotExist:
             return Status(404, {"errors": "Triage finding not found."})
-        if tf.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, tf.dump):
             return Status(403, {"errors": "Unauthorized to access this dump."})
         evidence = Evidence.objects.create(
             case=case,
@@ -378,7 +379,7 @@ def get_dump_info(request, pk: str):
     - DumpInfoSchema object representing the detailed information of the dump.
     """
     dump = get_object_or_404(Dump, index=pk)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Forbidden"})
     return Status(200, dump)
 
@@ -552,7 +553,7 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
         if not has_role(request.user, ROLE_ANALYST):
             return Status(403, {"errors": "Permission Denied: Only Analysts and Admins can edit dumps."})
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Unauthorized"})
 
         auth_users = [
@@ -959,7 +960,7 @@ def reload_symbols(request, pk: str):
     """
     try:
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Unauthorized"})
 
         from orochi.utils.volatility_dask_elk import invalidate_vol3_config_cache
@@ -1006,7 +1007,7 @@ def dump_symbols_diagnosis(request, pk: str):
     """
     try:
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"message": "Unauthorized"})
 
         from orochi.website.symbols_assistant import diagnose_symbols
@@ -1029,7 +1030,7 @@ def dump_symbols_auto_resolve(request, pk: str, payload: SymbolsBannerIn | None 
     """
     try:
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"message": "Unauthorized"})
 
         from orochi.utils.volatility_dask_elk import invalidate_vol3_config_cache
@@ -1055,7 +1056,7 @@ def dump_symbols_auto_resolve(request, pk: str, payload: SymbolsBannerIn | None 
 def dump_symbols_retry(request, pk: str):
     """Re-run the plugins of a dump that ended Unsatisfied or Disabled for missing symbols (Issue #1553)."""
     dump = get_object_or_404(Dump, index=pk)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized"})
     from orochi.utils.volatility_dask_elk import invalidate_vol3_config_cache
     from orochi.website.symbols_assistant import retry_unsatisfied_plugins
