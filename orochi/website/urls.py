@@ -133,6 +133,7 @@ urlpatterns = [
     path("dump/<str:index>/iocs/enrich-all", views.ioc_enrich_all, name="ioc_enrich_all"),
     path("dump/<str:index>/iocs/export-misp", views.ioc_export_misp, name="ioc_export_misp"),
     path("dump/<str:index>/iocs/export-file", views.ioc_export_file, name="ioc_export_file"),
+    path("ioc/<str:ioc_type>/pivot", views.ioc_pivot_view, name="ioc_pivot"),
     path("service/test-connection", views.test_service_connection, name="test_service_connection"),
     path(
         "dump/<str:index>/narrative/<int:narrative_id>/export",

@@ -273,10 +273,10 @@
                                 <i class="fa-regular fa-copy text-[11px]"></i>
                             </button>
                             {% if ioc.corr_dumps > 1 or ioc.corr_cases > 0 %}
-                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-sans font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60" title="Cross-dump / cross-case sightings visible to you">
+                            <a href="{% url 'website:ioc_pivot' ioc_type=ioc.ioc_type %}?value={{ ioc.value|urlencode:'' }}" data-ioc-pivot class="inline-flex hover:underline items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-sans font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60" title="Cross-dump / cross-case sightings visible to you">
                                 <i class="fa-solid fa-diagram-project text-[9px]"></i>
                                 {{ ioc.corr_dumps }} dump{{ ioc.corr_dumps|pluralize }}{% if ioc.corr_cases %} · {{ ioc.corr_cases }} case{{ ioc.corr_cases|pluralize }}{% endif %}
-                            </span>
+                            </a>
                             {% endif %}
                         </div>
                     </td>

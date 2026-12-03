@@ -409,6 +409,64 @@ def compute_ioc_cross_correlations(user, iocs: list[DumpIOC]) -> dict[int, dict[
     return correlations
 
 
+def ioc_pivot(user, ioc_type: str, value: str, *, limit: int = 500) -> dict[str, Any]:
+    """Every sighting of one IOC in the dumps ``user`` can see, with host, cases and row context (P3).
+
+    Dumps the user cannot see are left out entirely, not counted: the pivot never reveals that an IOC exists
+    elsewhere on the platform.
+    """
+    from collections import defaultdict
+
+    from django.db.models import Q
+    from guardian.shortcuts import get_objects_for_user
+
+    from orochi.website.models import Case, Evidence
+
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump)
+    sightings = list(
+        DumpIOC.objects.filter(ioc_type=ioc_type, value=value, dump__in=visible)
+        .select_related("dump", "dump__host")
+        .order_by("-dump__created_at", "source_plugin")[:limit]
+    )
+    dump_ids = {s.dump_id for s in sightings}
+
+    cases_qs = (
+        Case.objects.all()
+        if getattr(user, "is_superuser", False)
+        else Case.objects.filter(Q(user=user) | Q(collaborators=user)).distinct()
+    )
+    dump_cases: dict[int, set[int]] = defaultdict(set)
+    cases_by_id = {}
+    if dump_ids:
+        for case in cases_qs.filter(Q(evidences__dump_id__in=dump_ids) | Q(folder__dump__pk__in=dump_ids)).distinct():
+            cases_by_id[case.pk] = case
+        for dump_id, case_id in Evidence.objects.filter(case_id__in=cases_by_id, dump_id__in=dump_ids).values_list(
+            "dump_id", "case_id"
+        ):
+            dump_cases[dump_id].add(case_id)
+        for case in cases_by_id.values():
+            if case.folder_id:
+                for dump_id in Dump.objects.filter(pk__in=dump_ids, folder_id=case.folder_id).values_list(
+                    "pk", flat=True
+                ):
+                    dump_cases[dump_id].add(case.pk)
+
+    for s in sightings:
+        s.cases = sorted((cases_by_id[c] for c in dump_cases.get(s.dump_id, ())), key=lambda c: c.name)
+
+    hosts = sorted({s.dump.host.name for s in sightings if s.dump.host_id})
+    return {
+        "ioc_type": ioc_type,
+        "value": value,
+        "sightings": sightings,
+        "dump_count": len(dump_ids),
+        "host_names": hosts,
+        "cases": sorted(cases_by_id.values(), key=lambda c: c.name),
+        "malicious": any(s.is_malicious for s in sightings),
+        "truncated": len(sightings) >= limit,
+    }
+
+
 def _get_with_rate_limit_retry(
     url: str, *, headers: dict, proxies=None, params=None, attempts: int = 4, timeout: int = 8
 ):

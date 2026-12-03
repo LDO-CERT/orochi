@@ -1,12 +1,14 @@
 import json
 import logging
 import sys
+from urllib.parse import urlencode
 
 import requests
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseForbidden, JsonResponse
+from django.http import HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.http.response import HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.defaults import (
@@ -341,3 +343,41 @@ def test_service_connection(request):
 
     except Exception as exc:
         return JsonResponse({"success": False, "detail": str(exc)}, status=500)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def ioc_pivot_view(request, ioc_type):
+    """Cross-dump pivot of one IOC (P3): dumps, hosts and cases you can see, with the row context."""
+    from orochi.website.ioc import ioc_pivot
+    from orochi.website.models import DumpIOC, Watchlist
+
+    if ioc_type not in dict(DumpIOC.IOC_TYPE_CHOICES):
+        return HttpResponseBadRequest("Unknown IOC type.")
+    value = (request.GET.get("value") or request.POST.get("value") or "").strip()
+    if not value:
+        return HttpResponseBadRequest("Missing IOC value.")
+
+    if request.method == "POST":
+        if not is_not_readonly(request.user):
+            return HttpResponseForbidden("Read-only users cannot create watchlists.")
+        if ioc_type == "yara":
+            messages.error(request, "YARA matches are rule names: create a YARA watchlist from the Watchlists page.")
+        else:
+            watchlist, created = Watchlist.objects.get_or_create(
+                owner=request.user,
+                name=f"IOC {value}"[:150],
+                defaults={"kind": Watchlist.KIND_TEXT, "query": value[:500]},
+            )
+            if created:
+                messages.success(
+                    request, f"Watchlist '{watchlist.name}' created: new dumps containing it will alert you."
+                )
+            else:
+                messages.info(request, f"You already watch this IOC ('{watchlist.name}').")
+        return redirect(f"{request.path}?{urlencode({'value': value})}")
+
+    context = ioc_pivot(request.user, ioc_type, value)
+    context["readonly"] = not is_not_readonly(request.user)
+    context["ioc_type_label"] = dict(DumpIOC.IOC_TYPE_CHOICES)[ioc_type]
+    return render(request, "website/ioc_pivot.html", context)

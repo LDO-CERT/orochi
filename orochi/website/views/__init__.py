@@ -85,6 +85,7 @@ from orochi.website.views.iocs import (
     ioc_enrich_all,
     ioc_export_file,
     ioc_export_misp,
+    ioc_pivot_view,
     test_service_connection,
 )
 from orochi.website.views.operations import operations_dashboard
@@ -167,6 +168,7 @@ __all__ = [
     "ioc_enrich",
     "ioc_enrich_all",
     "ioc_export_file",
+    "ioc_pivot_view",
     "ioc_export_misp",
     "is_admin",
     "is_analyst_or_admin",
