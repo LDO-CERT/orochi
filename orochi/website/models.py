@@ -794,6 +794,16 @@ class TriageFinding(models.Model):
         blank=True,
         related_name="suppressed_findings",
     )
+    # sha256 of (rule_id, entity, canonical raw_data): the finding's identity across re-evaluations (R1/U2)
+    fingerprint = models.CharField(max_length=64, default="", blank=True)
+    # Case finding this triage finding was promoted to (U2)
+    case_finding = models.ForeignKey(
+        Finding,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triage_findings",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -802,10 +812,20 @@ class TriageFinding(models.Model):
             models.Index(fields=["dump", "severity"]),
             models.Index(fields=["dump", "status"]),
         ]
+        constraints = [
+            models.UniqueConstraint(fields=["dump", "fingerprint"], name="triagefinding_unique_fingerprint"),
+        ]
 
     @property
     def is_suppressed(self) -> bool:
         return self.status in (self.STATUS_FALSE_POSITIVE, self.STATUS_ACCEPTED)
+
+    def save(self, *args, **kwargs):
+        if not self.fingerprint:
+            from orochi.website.detection.fingerprint import finding_fingerprint
+
+            self.fingerprint = finding_fingerprint(self.rule_id, self.entity, self.raw_data)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         try:

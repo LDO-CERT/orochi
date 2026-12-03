@@ -26,7 +26,7 @@ from orochi.website.defaults import (
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_NOT_STARTED,
 )
-from orochi.website.detection.engine import evaluate_dump_triage
+from orochi.website.detection.engine import evaluate_dump_triage, request_triage
 from orochi.website.models import Dump, Plugin, Result, SymbolStatus, UserPlugin
 from orochi.website.notifications import send_external_notifications
 from orochi.website.notifier import bold, notify_user
@@ -686,7 +686,7 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
 
     # Initial triage evaluation
     try:
-        evaluate_dump_triage(dump)
+        request_triage(dump)
     except Exception as triage_err:
         logger.warning(f"Error updating triage during playbook run: {triage_err}")
 
@@ -794,11 +794,11 @@ def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = No
             _send_task_notification(
                 user,
                 "Triage complete",
-                f"Dump {bold(dump.name)} scored {dump.risk_score}/100 ({len(findings)} findings).",
+                f"Dump {bold(dump.name)} scored {dump.risk_score}/100 ({findings['active_findings']} active findings).",
                 event_type="task",
                 kind="dump",
             )
-        return {"dump_pk": dump.pk, "risk_score": dump.risk_score, "findings": len(findings)}
+        return {"dump_pk": dump.pk, "risk_score": dump.risk_score, "findings": findings["active_findings"]}
     finally:
         cache.delete(lock_key)
 

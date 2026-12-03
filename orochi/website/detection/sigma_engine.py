@@ -169,67 +169,67 @@ def match_sigma_rule_on_row(parsed_rule: dict[str, Any], row: dict[str, Any]) ->
     return _evaluate_condition(str(condition), block_results)
 
 
+def _rule_plugin_filter(rule: HuntingRule, parsed: dict[str, Any]) -> str:
+    """The plugin suffix a rule applies to; ``*`` means every plugin."""
+    logsource = parsed.get("logsource") if isinstance(parsed.get("logsource"), dict) else {}
+    # The rule's own filter wins only when set; "*" (the default) defers to the YAML logsource
+    plugin_filter = (rule.plugin_filter or "*").strip()
+    if plugin_filter in {"*", ""}:
+        plugin_filter = str(logsource.get("plugin") or "*").strip()
+    return plugin_filter or "*"
+
+
 def evaluate_hunting_rules(dump: Dump) -> list[DetectionResult]:
-    """Evaluate all enabled HuntingRule definitions against a dump's successful plugin rows (#1545)."""
-    rules = list(HuntingRule.objects.filter(enabled=True))
-    if not rules:
-        return []
+    """Evaluate all enabled HuntingRule definitions against a dump's successful plugin rows (#1545).
 
-    results_qs = list(Result.objects.filter(dump=dump, result=RESULT_STATUS_SUCCESS).select_related("plugin"))
-    if not results_qs:
-        return []
-
-    findings: list[DetectionResult] = []
-    rows_cache: dict[int, list[dict[str, Any]]] = {}
-
-    for rule in rules:
+    Each result's rows are streamed from the database once and tested against every rule that applies to its
+    plugin, instead of loading every row of every plugin in memory (R1).
+    """
+    compiled: list[tuple[HuntingRule, dict[str, Any], str, str, int]] = []
+    for rule in HuntingRule.objects.filter(enabled=True):
         try:
             parsed = parse_and_validate_sigma_rule(rule.yaml_content)
         except SigmaRuleValidationError as exc:
             logger.warning("Skipping invalid HuntingRule '%s': %s", rule.slug, exc)
             continue
-
-        logsource = parsed.get("logsource") if isinstance(parsed.get("logsource"), dict) else {}
-        # The rule's own filter wins only when set; "*" (the default) defers to the YAML logsource
-        plugin_filter = (rule.plugin_filter or "*").strip()
-        if plugin_filter in {"*", ""}:
-            plugin_filter = str(logsource.get("plugin") or "*").strip()
-
-        matching_results = [
-            r for r in results_qs if plugin_filter in {"*", ""} or r.plugin.name.lower().endswith(plugin_filter.lower())
-        ]
-        if not matching_results:
-            continue
-
         # A ``level`` in the YAML sets severity and score; otherwise the rule's own fields apply
         level = str(parsed.get("level") or "").lower()
         severity, score = LEVEL_TO_SEVERITY.get(level, (rule.severity, rule.score))
+        compiled.append((rule, parsed, _rule_plugin_filter(rule, parsed).lower(), severity, score))
+    if not compiled:
+        return []
 
-        for res in matching_results:
-            if res.pk not in rows_cache:
-                rows_cache[res.pk] = list(Value.objects.filter(result=res).values_list("value", flat=True))
-            for row in rows_cache[res.pk]:
-                if not isinstance(row, dict):
+    findings: list[DetectionResult] = []
+    for res in Result.objects.filter(dump=dump, result=RESULT_STATUS_SUCCESS).select_related("plugin"):
+        plugin_name = res.plugin.name.lower()
+        applicable = [c for c in compiled if c[2] == "*" or plugin_name.endswith(c[2])]
+        if not applicable:
+            continue
+        rows = Value.objects.filter(result=res).values_list("value", flat=True).iterator(chunk_size=2000)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            for rule, parsed, _filter, severity, score in applicable:
+                if not match_sigma_rule_on_row(parsed, row):
                     continue
-                if match_sigma_rule_on_row(parsed, row):
-                    pid = row.get("PID") or row.get("Pid")
-                    proc = row.get("ImageFileName") or row.get("Process") or row.get("COMM") or res.plugin.name
-                    entity = f"{proc} (PID {pid})" if pid else str(proc)
-                    findings.append(
-                        DetectionResult(
-                            rule_id=f"HUNT_{rule.slug.upper()}",
-                            rule_name=parsed.get("title") or rule.name,
-                            category="Hunting Rule (Sigma)",
-                            severity=severity,
-                            score=score,
-                            mitre_technique=rule.mitre_technique or "",
-                            description=parsed.get("description")
-                            or rule.description
-                            or f"Matched hunting rule '{rule.name}'.",
-                            evidence_snippet=f"Plugin: {res.plugin.name} | Row: {str(row)[:200]}",
-                            entity=entity,
-                            raw_data=row,
-                        )
+                pid = row.get("PID") or row.get("Pid")
+                proc = row.get("ImageFileName") or row.get("Process") or row.get("COMM") or res.plugin.name
+                entity = f"{proc} (PID {pid})" if pid else str(proc)
+                findings.append(
+                    DetectionResult(
+                        rule_id=f"HUNT_{rule.slug.upper()}",
+                        rule_name=parsed.get("title") or rule.name,
+                        category="Hunting Rule (Sigma)",
+                        severity=severity,
+                        score=score,
+                        mitre_technique=rule.mitre_technique or "",
+                        description=parsed.get("description")
+                        or rule.description
+                        or f"Matched hunting rule '{rule.name}'.",
+                        evidence_snippet=f"Plugin: {res.plugin.name} | Row: {str(row)[:200]}",
+                        entity=entity,
+                        raw_data=row,
                     )
+                )
 
     return findings

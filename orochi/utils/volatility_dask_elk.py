@@ -807,9 +807,9 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
             )
             if any(k in plugin_obj.name.lower() for k in core_triage_plugins):
                 try:
-                    from orochi.website.detection.engine import evaluate_dump_triage
+                    from orochi.website.detection.engine import request_triage
 
-                    evaluate_dump_triage(result.dump)
+                    request_triage(result.dump)
                 except Exception as e:
                     logging.warning(
                         "Auto-triage evaluation for dump %s deferred: %s",

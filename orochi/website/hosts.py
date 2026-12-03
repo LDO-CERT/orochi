@@ -156,7 +156,10 @@ def host_timeline(user, host: Host) -> dict[str, Any]:
         visible_host_dumps(user, host).annotate(
             triage_high=Count(
                 "triage_findings",
-                filter=Q(triage_findings__severity__in=["High", "Critical"]),
+                filter=Q(
+                    triage_findings__severity__in=["High", "Critical"],
+                    triage_findings__status__in=["open", "escalated"],
+                ),
                 distinct=True,
             ),
             malicious_iocs=Count("iocs", filter=Q(iocs__is_malicious=True), distinct=True),

@@ -495,7 +495,7 @@ def _metric(dump: Dump, metric: str):
     if metric == "risk_score":
         return dump.risk_score
     if metric == "triage_high_critical":
-        return dump.triage_findings.filter(severity__in=["High", "Critical"]).count()
+        return dump.triage_findings.filter(severity__in=["High", "Critical"], status__in=["open", "escalated"]).count()
     if metric == "malicious_iocs":
         return dump.iocs.filter(is_malicious=True).count()
     if metric == "os":
