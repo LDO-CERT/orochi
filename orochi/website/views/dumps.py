@@ -1193,8 +1193,10 @@ def export(request):
         proxy_dict = misp_info.proxy if (misp_info.proxy and isinstance(misp_info.proxy, dict)) else None
         misp = _views_pkg().PyMISP(misp_info.url, misp_info.decrypted_key, misp_info.verify_ssl, proxies=proxy_dict)
         event = MISPEvent()
+        from orochi.website.tlp import misp_distribution
+
         event.info = f"From orochi: {plugin.name}@{dump.name}"
-        event.distribution = 0
+        event.distribution = misp_distribution(dump.tlp)
         event.threat_level_id = 1 if dump.risk_score >= 75 else 2 if dump.risk_score >= 50 else 3
         event.analysis = 2
         event.add_tag("orochi")

@@ -724,7 +724,7 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
     except Service.DoesNotExist:
         raise ValueError("MISP service is not configured in Admin > Services.")
 
-    from orochi.website.tlp import guard_external_export, misp_tags
+    from orochi.website.tlp import guard_external_export, misp_distribution, misp_tags
 
     guard_external_export(dump.tlp, "MISP", user=author, target=f"dump:{dump.index}", iocs=len(iocs))
     proxy_dict = misp_info.proxy if (misp_info.proxy and isinstance(misp_info.proxy, dict)) else None
@@ -732,7 +732,7 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
 
     event = MISPEvent()
     event.info = f"[Orochi] Threat Intel IOC Report: {dump.name}"
-    event.distribution = 0  # Your organisation only
+    event.distribution = misp_distribution(dump.tlp)  # MISP_EVENT_DISTRIBUTION, capped by the TLP
     event.threat_level_id = 1 if dump.risk_score >= 75 else 2 if dump.risk_score >= 50 else 3
     event.analysis = 2  # Completed
 

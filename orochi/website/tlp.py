@@ -92,6 +92,23 @@ def misp_tags(tlp: str, pap: str) -> list[str]:
     return [f"tlp:{tlp}", f"PAP:{pap.upper()}"]
 
 
+# Widest MISP event distribution each TLP allows (0 organisation, 1 community, 2 connected, 3 all)
+TLP_MAX_MISP_DISTRIBUTION = {TLP_CLEAR: 3, TLP_GREEN: 1, TLP_AMBER: 0, TLP_AMBER_STRICT: 0, TLP_RED: 0}
+
+
+def misp_distribution(tlp: str | None) -> int:
+    """Distribution of a MISP event: ``MISP_EVENT_DISTRIBUTION`` (default 0, your organisation only), never
+    wider than the data's TLP allows (AMBER and RED stay in the organisation, GREEN at most in the community)."""
+    from orochi.website.settings_registry import get_runtime_setting
+
+    try:
+        configured = int(get_runtime_setting("MISP_EVENT_DISTRIBUTION", 0))
+    except (TypeError, ValueError):
+        configured = 0
+    configured = min(max(configured, 0), 3)
+    return min(configured, TLP_MAX_MISP_DISTRIBUTION.get(tlp or "", 0))
+
+
 class TLPExportBlocked(ValueError):
     """An export to a system outside Orochi is not allowed for the data's TLP marking."""
 

@@ -7,6 +7,7 @@ findings and recalculates the dump's risk score once.
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 
@@ -43,7 +44,13 @@ def set_disposition(
         raise DispositionError(f"Invalid status '{status}'.")
     scopes = {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}
     scope = suppression_scope if suppression_scope in scopes else TriageSuppressionRule.SCOPE_GLOBAL
+    from orochi.website.detection.suppressions import can_use_scope, default_expires_at, enqueue_reapply
+
     if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
+        if not can_use_scope(user, scope):
+            raise DispositionError(
+                "Only administrators create global suppression rules: choose the host or case scope."
+            )
         if scope == TriageSuppressionRule.SCOPE_HOST and not dump.host_id:
             raise DispositionError("This dump has no host: choose the global or case scope.")
         if scope == TriageSuppressionRule.SCOPE_CASE:
@@ -66,19 +73,31 @@ def set_disposition(
             finding.disposition_by = user
             finding.disposition_at = now
             if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
-                rule = TriageSuppressionRule.objects.create(
-                    name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
-                    rule_id=finding.rule_id,
-                    entity_pattern=(finding.entity or "")[:255],
-                    scope=scope,
-                    host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
-                    case=suppression_case if scope == TriageSuppressionRule.SCOPE_CASE else None,
-                    reason=note or f"Marked false positive on dump {dump.name}",
-                    created_by=user,
-                    is_active=True,
+                target = {
+                    "rule_id": finding.rule_id,
+                    "entity_pattern": (finding.entity or "")[:255],
+                    "scope": scope,
+                    "host": dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
+                    "case": suppression_case if scope == TriageSuppressionRule.SCOPE_CASE else None,
+                }
+                # An identical active rule is reused instead of piling up duplicates.
+                rule = (
+                    TriageSuppressionRule.objects.filter(is_active=True, **target)
+                    .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+                    .first()
                 )
+                if rule is None:
+                    rule = TriageSuppressionRule.objects.create(
+                        name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
+                        reason=note or f"Marked false positive on dump {dump.name}",
+                        created_by=user,
+                        is_active=True,
+                        expires_at=default_expires_at(),
+                        **target,
+                    )
                 finding.suppressed_by_rule = rule
-                rule_ids.append(rule.pk)
+                if rule.pk not in rule_ids:
+                    rule_ids.append(rule.pk)
             elif status == TriageFinding.STATUS_OPEN:
                 finding.suppressed_by_rule = None
             updated.append(finding)
@@ -86,6 +105,8 @@ def set_disposition(
             updated, ["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"]
         )
     score = recalculate_dump_risk_score(dump) if updated else dump.risk_score
+    for rule_pk in rule_ids:  # the rule also covers the other dumps of its scope
+        enqueue_reapply(rule_pk)
     return {"updated": len(updated), "suppression_rule_ids": rule_ids, "risk_score": score}
 
 

@@ -121,6 +121,7 @@ urlpatterns = [
     path("operations", views.operations_dashboard, name="operations"),
     path("audit", views.audit_log_view, name="audit_log"),
     path("hosts/", views.hosts_list, name="hosts_list"),
+    path("triage/suppressions", views.triage_suppressions, name="triage_suppressions"),
     path("host/<int:pk>/", views.host_detail, name="host_detail"),
     path("host/by-name", views.host_by_name, name="host_by_name"),
     path("watchlists", views.watchlists, name="watchlists"),

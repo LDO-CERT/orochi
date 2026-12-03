@@ -223,7 +223,7 @@ def _import_suppressions(items, user, report) -> None:
         ).exists():
             report["skipped"].append(f"suppression '{rule_id}': already present")
             continue
-        TriageSuppressionRule.objects.create(
+        imported = TriageSuppressionRule.objects.create(
             name=str(item.get("name") or f"Suppress {rule_id}")[:255],
             rule_id=rule_id[:100],
             entity_pattern=pattern,
@@ -233,6 +233,9 @@ def _import_suppressions(items, user, report) -> None:
             created_by=user,
             is_active=True,
         )
+        from orochi.website.detection.suppressions import enqueue_reapply
+
+        enqueue_reapply(imported.pk)  # on commit: a dry run rolls back and never applies it
         report["created"]["suppressions"] += 1
 
 

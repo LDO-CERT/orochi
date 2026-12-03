@@ -199,6 +199,18 @@ class OrochiClient:
         }
         return self._request("POST", f"/api/dumps/{dump_index}/triage/bulk", json=body).json()
 
+    def list_suppressions(self, *, state: str = "active", scope: str = "") -> list[dict[str, Any]]:
+        """Triage suppression rules you can see (``state``: active, expired, revoked or all)."""
+        params = {"state": state}
+        if scope:
+            params["scope"] = scope
+        return self._request("GET", "/api/triage/suppressions/", params=params).json()
+
+    def update_suppression(self, rule_id: int, action: str, *, expires_at: str | None = None) -> dict[str, Any]:
+        """``revoke``, ``reactivate`` or ``set_expiry`` (ISO ``expires_at``, ``None`` = never) on a rule."""
+        body = {"action": action, "expires_at": expires_at}
+        return self._request("POST", f"/api/triage/suppressions/{rule_id}", json=body).json()
+
     # ------------------------------------------------------------------ retro-hunt
 
     def start_hunt(

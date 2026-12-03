@@ -281,10 +281,11 @@
             <option value="">No suppression rule</option>
             {% if dump.host_id %}<option value="host">Suppress on this host</option>{% endif %}
             <option value="case">Suppress in the selected case</option>
-            <option value="global">Suppress everywhere</option>
+            {% if can_suppress_global %}<option value="global">Suppress everywhere</option>{% endif %}
         </select>
         <input name="disposition_note" placeholder="Note (optional)" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5 w-44">
         <button type="submit" class="px-3 py-1.5 font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer">Apply to selected</button>
+        <a href="{% url 'website:triage_suppressions' %}" class="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"><i class="fa-solid fa-filter-circle-xmark"></i> Suppression rules</a>
     </form>
     {% endif %}
 
@@ -376,14 +377,16 @@
                                     class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 rounded-lg transition-colors cursor-pointer">
                                 <i class="fa-solid fa-ban text-[10px]"></i> FP
                             </button>
+                            {% if suppress_scope %}
                             <button type="button"
                                     hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
-                                    hx-vals='{"status": "false_positive", "create_suppression": "1", "suppression_scope": "{% if dump.host_id %}host{% else %}global{% endif %}"}'
+                                    hx-vals='{"status": "false_positive", "create_suppression": "1", "suppression_scope": "{{ suppress_scope }}", "suppression_case_id": "{{ suppress_case_id }}"}'
                                     {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
-                                    title="Mark FP &amp; create suppression rule"
+                                    title="Mark FP &amp; create a {{ suppress_scope }} suppression rule"
                                     class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 rounded-lg transition-colors cursor-pointer">
                                 <i class="fa-solid fa-filter-circle-xmark text-[10px]"></i> Suppress
                             </button>
+                            {% endif %}
                             {% else %}
                             <span class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">
                                 <i class="fa-solid fa-ban text-[10px] mr-1"></i>False Positive{% if f.suppressed_by_rule %} (Rule){% endif %}

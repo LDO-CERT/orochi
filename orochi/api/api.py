@@ -15,6 +15,7 @@ from orochi.api.routers.playbooks import router as playbooks_router
 from orochi.api.routers.plugins import router as plugins_router
 from orochi.api.routers.rules import router as rules_router
 from orochi.api.routers.search import router as search_router
+from orochi.api.routers.suppressions import router as suppressions_router
 from orochi.api.routers.symbols import router as symbols_router
 from orochi.api.routers.tasks import router as tasks_router
 from orochi.api.routers.users import router as users_router
@@ -43,3 +44,4 @@ api.add_router("/symbols/", symbols_router, tags=["Symbols"])
 api.add_router("/search/", search_router, tags=["Search"])
 api.add_router("/watchlists/", watchlists_router, tags=["Watchlists"])
 api.add_router("/hunts/", hunts_router, tags=["Hunts"])
+api.add_router("/triage/suppressions/", suppressions_router, tags=["Triage"])

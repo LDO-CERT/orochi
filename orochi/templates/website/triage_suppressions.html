@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Suppression rules — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="w-11 h-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center text-lg">
+      <i class="fa-solid fa-filter-circle-xmark"></i>
+    </div>
+    <div>
+      <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Suppression rules</h1>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">Rules that mark matching triage findings as false positives on every dump of their scope. New rules expire after {% if default_days %}{{ default_days }} days{% else %}no time (no default expiry){% endif %}. Global rules are reserved to administrators; you manage the host and case rules you created. Every change re-evaluates the dumps the rule covers.</p>
+    </div>
+  </div>
+
+  <form method="get" class="flex flex-wrap items-end gap-2 text-xs" id="suppressions-filters">
+    <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">State</span>
+      <select name="state" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
+        <option value="active" {% if filters.state == "active" %}selected{% endif %}>Active</option>
+        <option value="expired" {% if filters.state == "expired" %}selected{% endif %}>Expired</option>
+        <option value="revoked" {% if filters.state == "revoked" %}selected{% endif %}>Revoked</option>
+        <option value="all" {% if filters.state == "all" %}selected{% endif %}>All</option>
+      </select></label>
+    <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Scope</span>
+      <select name="scope" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
+        <option value="">Any</option>
+        {% for value, label in scope_choices %}<option value="{{ value }}" {% if filters.scope == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+    <button type="submit" class="px-3 py-2 font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700"><i class="fa-solid fa-filter"></i> Filter</button>
+  </form>
+
+  <div class="overflow-x-auto rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
+    <table class="w-full text-left text-xs text-zinc-700 dark:text-zinc-300" id="suppressions-table">
+      <thead class="bg-zinc-50 dark:bg-zinc-800/80 text-[10px] uppercase tracking-wider text-zinc-500">
+        <tr>
+          <th class="px-3 py-2">Rule</th><th class="px-3 py-2">Matches</th><th class="px-3 py-2">Scope</th>
+          <th class="px-3 py-2">Findings</th><th class="px-3 py-2">Created</th><th class="px-3 py-2">Expires</th>
+          <th class="px-3 py-2">State</th><th class="px-3 py-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700/60">
+        {% for row in rows %}
+        <tr class="suppression-row" data-rule="{{ row.rule.pk }}" data-state="{{ row.state }}">
+          <td class="px-3 py-2 font-semibold">{{ row.rule.name }}
+            {% if row.rule.reason %}<div class="text-[10px] font-normal text-zinc-400 truncate max-w-[260px]" title="{{ row.rule.reason }}">{{ row.rule.reason }}</div>{% endif %}
+          </td>
+          <td class="px-3 py-2 font-mono text-[11px]">{{ row.rule.rule_id }}{% if row.rule.entity_pattern %}<div class="text-zinc-400 truncate max-w-[200px]" title="{{ row.rule.entity_pattern }}">{{ row.rule.entity_pattern }}</div>{% endif %}</td>
+          <td class="px-3 py-2">
+            <span class="px-2 py-0.5 rounded-full font-semibold {% if row.rule.scope == 'global' %}bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300{% elif row.rule.scope == 'host' %}bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300{% else %}bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300{% endif %}">{{ row.rule.get_scope_display }}</span>
+            {% if row.rule.scope == 'host' and row.rule.host %}<a class="ml-1 text-indigo-600 dark:text-indigo-400 hover:underline" href="{% url 'website:host_detail' row.rule.host.pk %}">{{ row.rule.host.name }}</a>{% endif %}
+            {% if row.rule.scope == 'case' and row.rule.case %}<a class="ml-1 text-purple-600 dark:text-purple-400 hover:underline" href="{% url 'website:case_detail' row.rule.case.pk %}">{{ row.rule.case.name }}</a>{% endif %}
+          </td>
+          <td class="px-3 py-2 font-mono">{{ row.rule.findings }}</td>
+          <td class="px-3 py-2">{{ row.rule.created_at|date:"Y-m-d" }}{% if row.rule.created_by %} <span class="text-zinc-400">· @{{ row.rule.created_by.username }}</span>{% endif %}</td>
+          <td class="px-3 py-2">{% if row.rule.expires_at %}{{ row.rule.expires_at|date:"Y-m-d" }}{% else %}<span class="text-zinc-400">never</span>{% endif %}</td>
+          <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold {% if row.state == 'active' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300{% elif row.state == 'expired' %}bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300{% else %}bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300{% endif %}">{{ row.state|capfirst }}</span></td>
+          <td class="px-3 py-2 text-right whitespace-nowrap">
+            {% if row.can_manage %}
+            <form method="post" class="inline-flex items-center gap-1">
+              {% csrf_token %}<input type="hidden" name="rule" value="{{ row.rule.pk }}"><input type="hidden" name="action" value="set_expiry">
+              <input type="date" name="expires_at" value="{% if row.rule.expires_at %}{{ row.rule.expires_at|date:'Y-m-d' }}{% endif %}" aria-label="Expiry of {{ row.rule.name }}" class="text-[11px] rounded-md border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1">
+              <button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" title="Save the expiry (blank = never)">Save</button>
+            </form>
+            <form method="post" class="inline" {% if row.state != 'revoked' %}data-confirm="Revoke '{{ row.rule.name }}'? Findings it suppressed go back to open."{% endif %}>
+              {% csrf_token %}<input type="hidden" name="rule" value="{{ row.rule.pk }}">
+              {% if row.state == 'revoked' %}
+              <input type="hidden" name="action" value="reactivate">
+              <button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Reactivate</button>
+              {% else %}
+              <input type="hidden" name="action" value="revoke">
+              <button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">Revoke</button>
+              {% endif %}
+            </form>
+            {% else %}<span class="text-zinc-400 text-[11px]">—</span>{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="px-3 py-6 text-center text-zinc-500 italic">No suppression rule matches.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock content %}

@@ -180,6 +180,26 @@ def dump_secrets(request, index):
     )
 
 
+def _suppress_defaults(user, dump, readonly) -> dict:
+    """Scope of the one-click "Suppress" button (G2): the dump's host, else its only linked case the user can
+    work on, else global for administrators; ``suppress_scope`` is blank when no scope is allowed."""
+    from orochi.website.case_sharing import dump_case_ids
+    from orochi.website.detection.suppressions import can_use_scope
+    from orochi.website.models import Case
+
+    can_global = not readonly and can_use_scope(user, "global")
+    scope, case_id = "", ""
+    if not readonly:
+        cases = list(Case.objects.visible_to(user).filter(pk__in=dump_case_ids(dump)).values_list("pk", flat=True)[:2])
+        if dump.host_id:
+            scope = "host"
+        elif len(cases) == 1:
+            scope, case_id = "case", str(cases[0])
+        elif can_global:
+            scope = "global"
+    return {"can_suppress_global": can_global, "suppress_scope": scope, "suppress_case_id": case_id}
+
+
 def _render_triage(request, dump, *, task_enqueued=False, task_running=False, message=None):
     from orochi.website.models import Case
 
@@ -202,6 +222,7 @@ def _render_triage(request, dump, *, task_enqueued=False, task_running=False, me
             "task_enqueued": task_enqueued,
             "task_running": task_running,
             "bulk_cases": [] if readonly else Case.objects.visible_to(request.user).order_by("name"),
+            **_suppress_defaults(request.user, dump, readonly),
         },
     )
     if message:

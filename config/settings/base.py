@@ -556,6 +556,18 @@ EXTRA_SETTINGS_DEFAULTS = [
         "value": env.int("HOST_DIFF_RETENTION_DAYS", default=0),
     },
     {
+        "description": "Days after which a new triage suppression rule expires. 0 = never.",
+        "name": "TRIAGE_SUPPRESSION_DEFAULT_DAYS",
+        "type": "int",
+        "value": env.int("TRIAGE_SUPPRESSION_DEFAULT_DAYS", default=90),
+    },
+    {
+        "description": "MISP event distribution (0 organisation, 1 community, 2 connected, 3 all), capped by the TLP.",
+        "name": "MISP_EVENT_DISTRIBUTION",
+        "type": "int",
+        "value": env.int("MISP_EVENT_DISTRIBUTION", default=0),
+    },
+    {
         "description": "Path for custom login logo",
         "name": "CUSTOM_LOGO",
         "type": "image",

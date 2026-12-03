@@ -250,7 +250,7 @@ def test_retention_deletes_old_rows_only(owner):
 
     deleted = apply_retention()
 
-    assert deleted == {"watchlist_hits": 1, "playbook_runs": 1, "host_diffs": 0}
+    assert deleted == {"watchlist_hits": 1, "playbook_runs": 1, "host_diffs": 0, "expired_suppression_rules": 0}
     assert WatchlistHit.objects.count() == 1 and PlaybookRun.objects.count() == 1 and HostDiff.objects.count() == 1
 
 

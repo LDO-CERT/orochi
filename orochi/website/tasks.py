@@ -1161,6 +1161,14 @@ def retro_run_watchlist_task(watchlist_pk: int | str):
 
 
 @task(queue_name="default")
+def reapply_suppression_rule_task(rule_pk: int):
+    """Apply a created or changed triage suppression rule to every dump of its scope (G2)."""
+    from orochi.website.detection.suppressions import reapply_rule
+
+    return reapply_rule(rule_pk)
+
+
+@task(queue_name="default")
 def run_hunt_task(run_pk: int):
     """Run a retro-hunt (P2) in the background."""
     from orochi.website.hunting import run_hunt

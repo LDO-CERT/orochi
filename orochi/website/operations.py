@@ -50,7 +50,7 @@ PERIODIC_JOBS: dict[str, dict[str, Any]] = {
     },
     "retention": {
         "label": "Apply Retention",
-        "description": "Deletes watchlist hits, finished workflow runs and host diffs past their retention days.",
+        "description": "Deletes watchlist hits, finished workflow runs and host diffs past their retention days; reopens findings of expired suppression rules.",
         "setting_name": "PERIODIC_RETENTION_HOURS",
         "default_hours": 24,
     },
@@ -145,6 +145,9 @@ def apply_retention() -> dict[str, int]:
     ):
         days = _int_setting(setting, default)
         deleted[label] = qs.filter(created_at__lt=now - timedelta(days=days)).delete()[0] if days else 0
+    from orochi.website.detection.suppressions import release_expired_rules
+
+    deleted["expired_suppression_rules"] = release_expired_rules()  # their findings go back to open (G2)
     return deleted
 
 
