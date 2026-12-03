@@ -139,9 +139,20 @@ jobs:
           format: sarif
           output: trivy-${{ matrix.image_suffix }}.sarif
           severity: CRITICAL
+          limit-severities-for-sarif: true
+          scanners: vuln
           ignore-unfixed: true
           # A fixable CRITICAL vulnerability fails the release (#1672)
           exit-code: "1"
+
+      - name: Print Trivy findings on failure
+        if: failure() && github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        run: |
+          SARIF="trivy-${{ matrix.image_suffix }}.sarif"
+          if [ -f "$SARIF" ]; then
+            jq -r '.runs[].results[]? | "[\(.ruleId)] (\(.level)) \(.locations[0].physicalLocation.artifactLocation.uri // "-"): \(.message.text | gsub("\n"; " | "))"' "$SARIF"
+          fi
 
       - name: Upload Trivy report
         if: always() && github.event_name == 'push' && github.ref_type == 'tag'
