@@ -54,6 +54,28 @@ def get_user_role(user) -> str:
     return ROLE_ANALYST
 
 
+def token_allows_admin(request) -> bool:
+    """False when the request is authenticated by an API token without the ``admin`` scope (G3)."""
+    token = getattr(request, "api_token", None)
+    return token is None or token.allows_admin()
+
+
+def is_platform_admin(request) -> bool:
+    """Platform-wide powers (every dump, every task, kill, settings): a superuser, and an admin-capable token (G3).
+
+    Sessions of superusers always qualify; a superuser's ``read``/``write`` token does not, so a token handed to an
+    automation never carries more than its scope says.
+    """
+    user = getattr(request, "user", None)
+    return bool(user and user.is_authenticated and user.is_superuser and token_allows_admin(request))
+
+
+def is_role_admin(request) -> bool:
+    """Admin role inside Orochi (superuser, staff or Admin group), restricted by the token scope like above."""
+    user = getattr(request, "user", None)
+    return bool(user and get_user_role(user) == ROLE_ADMIN and token_allows_admin(request))
+
+
 def has_role(user, min_role: str) -> bool:
     """
     Check whether the user's role satisfies the minimum required role.

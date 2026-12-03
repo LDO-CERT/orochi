@@ -161,7 +161,7 @@
                         {% if token.expires_at %}{{ token.expires_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
                     </td>
                     <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
-                        {% if token.last_used_at %}{{ token.last_used_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
+                        {% if token.last_used_at %}{{ token.last_used_at|date:"Y-m-d H:i" }}{% if token.last_used_ip %}<span class="block text-[10px] font-mono text-zinc-400">{{ token.last_used_ip }}</span>{% endif %}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
                     </td>
                     <td class="px-4 py-3 text-right">
                         <form method="post" class="inline" style="margin:0;" onsubmit="return confirm('Revoke API token \'{{ token.name|escapejs }}\'? Any client using it will immediately lose access.');">

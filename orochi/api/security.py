@@ -47,12 +47,27 @@ def validate_public_https_url(url: str) -> str:
 LAST_USED_RESOLUTION = timedelta(minutes=1)
 
 
-def _touch_last_used(api_token: APIToken) -> None:
+def _client_ip(request) -> str | None:
+    """The address the request came from (REMOTE_ADDR, as set by the trusted reverse proxy)."""
+    raw = (getattr(request, "META", {}) or {}).get("REMOTE_ADDR") or ""
+    try:
+        return str(ipaddress.ip_address(raw.strip()))
+    except ValueError:
+        return None
+
+
+def _touch_last_used(api_token: APIToken, request=None) -> None:
     """Record token use with a queryset update: no model signals, so no audit-log event per API request."""
     now = timezone.now()
-    if api_token.last_used_at and now - api_token.last_used_at < LAST_USED_RESOLUTION:
+    ip = _client_ip(request) if request is not None else None
+    recent = api_token.last_used_at and now - api_token.last_used_at < LAST_USED_RESOLUTION
+    if recent and (ip is None or ip == api_token.last_used_ip):
         return
-    APIToken.objects.filter(pk=api_token.pk).update(last_used_at=now)
+    fields = {"last_used_at": now}
+    if ip is not None:
+        fields["last_used_ip"] = ip
+        api_token.last_used_ip = ip
+    APIToken.objects.filter(pk=api_token.pk).update(**fields)
     api_token.last_used_at = now
 
 
@@ -75,7 +90,7 @@ class APIKeyBearer(HttpBearer):
                 return None
             if not api_token.allows_method(getattr(request, "method", "GET")):
                 raise HttpError(403, "API token scope does not permit this operation.")
-            _touch_last_used(api_token)
+            _touch_last_used(api_token, request)
             request.api_token = api_token
             request.user = api_token.user
             return api_token.user

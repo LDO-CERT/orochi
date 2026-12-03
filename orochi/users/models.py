@@ -23,6 +23,9 @@ class User(AbstractUser):
     notify_on_dump_completion = models.BooleanField(default=True)
     notify_on_task_completion = models.BooleanField(default=True)
 
+    # Non-interactive account for automations (SOAR, SIEM, scripts): no password, sees only what is shared with it
+    is_service_account = models.BooleanField(default=False)
+
     def get_absolute_url(self):
         """URL of the user's bookmarks page."""
         return reverse("users:bookmarks", kwargs={"username": self.username})
@@ -48,6 +51,7 @@ class APIToken(models.Model):
     expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+    last_used_ip = models.GenericIPAddressField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:

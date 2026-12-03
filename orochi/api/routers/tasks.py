@@ -31,7 +31,7 @@ from orochi.website.defaults import (
     RESULT_STATUS_RUNNING,
 )
 from orochi.website.models import Dump, Result, TaskLog
-from orochi.website.roles import ROLE_ADMIN
+from orochi.website.roles import ROLE_ADMIN, is_platform_admin, is_role_admin
 from orochi.website.views.common import user_can_see_dump
 
 logger = logging.getLogger(__name__)
@@ -192,8 +192,8 @@ def list_tasks(request, filters: Query[TaskFilterQuery] = None):
         with contextlib.suppress(Exception):
             reconcile_stale_tasks(set(scheduler_tasks) | set(task_to_worker))
     now = timezone.now()
-    is_superuser = request.user.is_superuser
-    is_admin = is_superuser or request.user.is_staff or request.user.groups.filter(name="Admin").exists()
+    is_superuser = is_platform_admin(request)
+    is_admin = is_role_admin(request)
 
     all_tasks: list[UnifiedTaskOut] = []
 
@@ -620,8 +620,8 @@ def retry_task(request, task_id: str, priority: int = 0):
     Supports retrying background system jobs (TaskLog), failed plugin executions (Result),
     and failed memory dump ingestion jobs.
     """
-    is_superuser = request.user.is_superuser
-    is_admin = is_superuser or request.user.is_staff or request.user.groups.filter(name="Admin").exists()
+    is_superuser = is_platform_admin(request)
+    is_admin = is_role_admin(request)
 
     # Case 1: Dump task
     if task_id.startswith("dump_"):
@@ -757,7 +757,7 @@ def prioritize_task(request, task_id: str, priority: int = 10):
                 cancel_dask_keys(queued)
         return retry_task(request, task_id=task_id, priority=priority)
 
-    is_admin = request.user.is_superuser or request.user.is_staff or request.user.groups.filter(name="Admin").exists()
+    is_admin = is_role_admin(request)
     if not is_admin:
         return Status(403, {"errors": "Administrator role required to reprioritize scheduler tasks"})
 

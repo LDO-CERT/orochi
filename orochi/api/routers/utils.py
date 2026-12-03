@@ -30,6 +30,7 @@ from orochi.website.defaults import (
     RESULT_STATUS_RUNNING,
 )
 from orochi.website.models import Dump, Result, TaskLog
+from orochi.website.roles import is_platform_admin
 from orochi.website.views.common import user_can_see_dump
 
 logger = logging.getLogger(__name__)
@@ -143,7 +144,7 @@ def dask_status(request):
     now = timezone.now()
 
     # 1. Active Dumps (Created or Unzipping)
-    is_superuser = request.user.is_superuser
+    is_superuser = is_platform_admin(request)
     if is_superuser:
         active_dumps = Dump.objects.filter(status__in=[DUMP_STATUS_CREATED, DUMP_STATUS_UNZIPPING]).order_by(
             "-created_at"
@@ -357,7 +358,7 @@ def task_info(request, task_id: str):
         except (ValueError, Dump.DoesNotExist):
             return Status(404, {"errors": "Dump task not found"})
 
-        if not request.user.is_superuser and not user_can_see_dump(request.user, dump):
+        if not is_platform_admin(request) and not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Permission denied"})
 
         is_unzip = dump.status == DUMP_STATUS_UNZIPPING
@@ -399,7 +400,7 @@ def task_info(request, task_id: str):
         except (ValueError, Result.DoesNotExist):
             return Status(404, {"errors": "Plugin task not found"})
 
-        if not request.user.is_superuser and not user_can_see_dump(request.user, result.dump):
+        if not is_platform_admin(request) and not user_can_see_dump(request.user, result.dump):
             return Status(403, {"errors": "Permission denied"})
 
         duration = max(0.0, (now - result.updated_at).total_seconds())
@@ -441,13 +442,13 @@ def task_info(request, task_id: str):
                 duration=round(duration, 1),
                 started_at=log.created_at.strftime("%Y-%m-%d %H:%M:%S"),
                 description=f"Background system job '{log.name}'",
-                can_kill=request.user.is_superuser,
+                can_kill=is_platform_admin(request),
                 error=log.error,
                 result=log.result,
             ),
         )
     # Raw Dask task
-    if request.user.is_superuser:
+    if is_platform_admin(request):
         try:
             dask_client = _get_dask_client(timeout="2s")
 
@@ -505,7 +506,7 @@ def kill_task(request, task_id: str):
         except Exception as e:
             logger.error(f"Failed to cancel {key_or_keys} in Dask: {e}")
 
-    is_superuser = request.user.is_superuser
+    is_superuser = is_platform_admin(request)
     is_readonly = not is_superuser and request.user.groups.filter(name="ReadOnly").exists()
     if is_readonly:
         return Status(403, {"errors": "Read-only users cannot cancel tasks"})

@@ -77,6 +77,7 @@ class APITokenOut(Schema):
     expires_at: datetime | None = None
     created_at: datetime
     last_used_at: datetime | None = None
+    last_used_ip: str | None = None
     is_active: bool
 
 
