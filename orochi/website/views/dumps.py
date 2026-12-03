@@ -116,11 +116,20 @@ def parameters(request):
     elif not has_role(request.user, ROLE_ANALYST):
         return HttpResponseForbidden("Permission Denied: Execution restricted for this plugin.")
 
+    from orochi.website.models import ValueAnnotation
+
+    indexes = request.GET.getlist("selected_indexes[]")
     context = {
         "form": ParametersForm(dynamic_fields=get_parameters(plugin_name)),
         "plugin_name": plugin_name,
         "plugin_obj": plugin,
-        "pks": ",".join(request.GET.getlist("selected_indexes[]")),
+        "pks": ",".join(indexes),
+        # U3: the re-run replaces the rows; annotations follow identical rows, the others become orphaned
+        "annotation_count": ValueAnnotation.objects.filter(
+            result__plugin__name=plugin_name, result__dump__index__in=indexes, value__isnull=False
+        ).count()
+        if plugin_name
+        else 0,
     }
 
     if getattr(request, "htmx", False):
@@ -369,7 +378,13 @@ def _render_result_history(request, plugin, indexes, message=None):
         .order_by("dump__name")
     )
     entries = [
-        (r, list(ResultRun.objects.filter(result=r).select_related("user", "snapshot_deleted_by"))) for r in results
+        (
+            r,
+            list(ResultRun.objects.filter(result=r).select_related("user", "snapshot_deleted_by")),
+            # U3: annotations whose row did not come back after a re-run (or that wait for the run to finish)
+            list(r.annotations.filter(value__isnull=True).select_related("user").order_by("-created_at")[:200]),
+        )
+        for r in results
     ]
     response = render(
         request,

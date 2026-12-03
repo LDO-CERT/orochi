@@ -205,3 +205,38 @@ def test_reexecute_stores_the_parameters_on_the_result(client, admin, dump, cmdl
         )
     assert Result.objects.get(dump=dump, plugin=cmdline).parameter == {"pid": [4]}
     assert launch.call_args.args[2] == {"pid": [4]}
+
+
+def test_annotations_survive_reruns_by_row_hash(client, admin, dump, cmdline, tmp_path, settings):
+    """U3: annotations follow identical rows across a re-run; the others are orphaned, still visible."""
+    from orochi.website.models import ValueAnnotation
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    kept_row = {"PID": 1, "Args": "evil.exe -enc", "__children": []}
+    gone_row = {"PID": 2, "Args": "temp.exe", "__children": []}
+    result = _run(dump, cmdline, [kept_row, gone_row], tmp_path, user_pk=admin.pk)
+    kept_value = Value.objects.get(result=result, value__PID=1)
+    gone_value = Value.objects.get(result=result, value__PID=2)
+    kept = ValueAnnotation.objects.create(value=kept_value, user=admin, status="verified_threat", comment="C2 beacon")
+    reply = ValueAnnotation.objects.create(value=kept_value, user=admin, parent=kept, comment="confirmed")
+    gone = ValueAnnotation.objects.create(value=gone_value, user=admin, status="suspicious", comment="check later")
+    assert kept.result_id == result.pk and len(kept.row_sha256) == 64
+
+    client.force_login(admin)
+    modal = client.get(
+        reverse("website:parameters"), {"selected_plugin": cmdline.name, "selected_indexes[]": dump.index}
+    )
+    assert b"rerun-annotation-warning" in modal.content and b"3 annotations" in modal.content
+
+    _run(dump, cmdline, [{"PID": 3, "Args": "new", "__children": []}, kept_row], tmp_path, user_pk=admin.pk)
+    new_value = Value.objects.get(result=result, value__PID=1)
+    assert new_value.pk != kept_value.pk
+    for annotation in (kept, reply, gone):
+        annotation.refresh_from_db()
+    assert kept.value_id == new_value.pk and reply.value_id == new_value.pk and not kept.orphaned
+    assert gone.value_id is None and gone.orphaned and gone.row["Args"] == "temp.exe"
+
+    history = client.get(reverse("website:result_history"), {"indexes[]": dump.index, "plugin": cmdline.name})
+    assert b"orphaned-annotations" in history.content and b"check later" in history.content
+    api = client.get(f"/api/dumps/values/{new_value.pk}/annotations").json()
+    assert api[0]["comment"] == "C2 beacon" and api[0]["replies"]

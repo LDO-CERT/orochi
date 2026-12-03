@@ -642,7 +642,13 @@ class ValueAnnotation(models.Model):
         ("verified_threat", "Verified Threat"),
         ("resolved", "Resolved"),
     )
-    value = models.ForeignKey(Value, on_delete=models.CASCADE, related_name="annotations")
+    # U3: a re-run replaces the rows of a Result. Annotations are detached first (value -> NULL, row kept),
+    # then re-attached by ``row_sha256`` to the identical new row; those left without a match are ``orphaned``.
+    value = models.ForeignKey(Value, on_delete=models.SET_NULL, null=True, blank=True, related_name="annotations")
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, null=True, blank=True, related_name="annotations")
+    row_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    row = models.JSONField(null=True, blank=True)
+    orphaned = models.BooleanField(default=False)
     parent = models.ForeignKey(
         "self",
         on_delete=models.CASCADE,
@@ -665,6 +671,16 @@ class ValueAnnotation(models.Model):
         indexes = [
             models.Index(fields=["value", "created_at"]),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.value_id and (not self.result_id or not self.row_sha256):
+            from orochi.website.result_history import row_hash
+
+            row = Value.objects.filter(pk=self.value_id).values_list("result_id", "value").first()
+            if row:
+                self.result_id = self.result_id or row[0]
+                self.row_sha256 = self.row_sha256 or row_hash(row[1])
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Annotation #{self.pk} on Value {self.value_id} by {self.user}"

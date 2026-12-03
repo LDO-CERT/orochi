@@ -15,6 +15,11 @@
         </button>
     </div>
     <div class="p-4 md:p-5 space-y-4">
+        {% if annotation_count %}
+        <div class="rerun-annotation-warning text-xs rounded-lg p-2.5 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+            <i class="fa-solid fa-comment-dots"></i> {{ annotation_count }} annotation{{ annotation_count|pluralize }} on the current rows. The re-run archives these rows: annotations move to identical new rows, and those whose row no longer appears stay visible as <b>orphaned</b> in Run History.
+        </div>
+        {% endif %}
         {% for field in form.visible_fields %}
         {% if field|is_checkbox %}
         <div class="flex items-center">

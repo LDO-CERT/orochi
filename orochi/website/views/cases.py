@@ -1189,6 +1189,8 @@ def delete_value_annotation(request, pk):
         return HttpResponseForbidden("Cannot delete another user's annotation.")
     value_id = annotation.value_id
     annotation.delete()
+    if value_id is None:  # orphaned annotation (U3), deleted from the run history
+        return HttpResponse(status=204)
     return redirect(f"{reverse('website:value_annotations', kwargs={'value_id': value_id})}?updated=1")
 
 

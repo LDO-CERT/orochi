@@ -1218,7 +1218,7 @@ class ValueAnnotationOut(Schema):
     """Stored annotation of a plugin row, with optional parent_id and threaded replies (#1669)."""
 
     id: int
-    value_id: int
+    value_id: int | None = None
     parent_id: int | None = None
     user: str
     status: str

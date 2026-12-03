@@ -788,6 +788,12 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
             # export, report, or notification observing SUCCESS immediately sees all rows (#1666).
             values_create_list = [Value(value=x, result=result) for x in json_data]
             Value.objects.bulk_create(values_create_list, batch_size=5000)
+            try:
+                from orochi.website.result_history import reattach_annotations
+
+                reattach_annotations(result)
+            except Exception as exc:  # never fail a plugin run because of annotations
+                logging.warning("Annotations of %s not re-attached: %s", result.pk, exc)
             result._rows = json_data
             save_result_status(result, RESULT_STATUS_SUCCESS, error, "Data saved")
 
