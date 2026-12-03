@@ -218,6 +218,7 @@ The **MISP** service allows forensic investigators to export extracted memory du
    From orochi: <plugin_name>@<dump_name>
    ```
 4. It attaches a `FileObject` containing the actual dumped binary artifact.
+   The event distribution is `MISP_EVENT_DISTRIBUTION` (default `0`, your organisation only), never wider than the dump's TLP allows: AMBER, AMBER+STRICT and RED stay in your organisation, GREEN at most in your community. IOC exports from the IOC Hub use the same rule.
 5. **Automated Signature Correlation:**
    - If **ClamAV** scanned the dumped file and discovered malware, Orochi automatically attaches an `av-signature` object (`software: clamav`, `signature: <signature_name>`) and references it to the file with an `attributed-to` relationship.
    - If **VirusTotal** analysis exists (`<filepath>.vt.json`), detection counts and permalinks are included in the event notes.

@@ -307,7 +307,7 @@ GET /api/dumps/win10_compromised_host/triage HTTP/1.1
 PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positive&create_suppression=true&suppression_scope=host HTTP/1.1
 ```
 
-`suppression_scope` is `global`, `host` (refused when the dump has no host) or `case`; a `case` rule needs `suppression_case_id`, a case you can work on that is linked to the dump (by evidence or by its folder), and then suppresses the finding on every dump of that case.
+`suppression_scope` is `global` (Admin role only), `host` (refused when the dump has no host) or `case`; a `case` rule needs `suppression_case_id`, a case you can work on that is linked to the dump (by evidence or by its folder), and then suppresses the finding on every dump of that case.
 
 **Response:**
 ```json
@@ -354,6 +354,18 @@ Content-Type: application/json
 ```
 
 `action` is a status (`open`, `false_positive`, `accepted`, `escalated`) → `{"updated", "suppression_rule_ids", "risk_score"}`, or `promote` with `case_id` → `{"promoted", "skipped", "risk_score"}`. Promoted findings are linked to the new case finding and escalated; findings already in a case are skipped. `create_suppression` and `suppression_scope` work as in the single endpoint; for `suppression_scope: "case"` the case is `case_id`.
+
+#### Suppression rules (`/api/triage/suppressions/`)
+
+```http
+GET /api/triage/suppressions/?state=active&scope=host HTTP/1.1
+POST /api/triage/suppressions/12 HTTP/1.1
+Content-Type: application/json
+
+{"action": "set_expiry", "expires_at": "2027-03-31T23:59:59Z"}
+```
+
+`GET` lists the rules you can see (`state`: `active`, `expired`, `revoked` or `all`; optional `scope`), each with `state`, `findings` (how many it suppresses) and `can_manage`. `POST /{id}` takes `action` `revoke`, `reactivate` or `set_expiry` (`expires_at` null = never) on a rule you manage (administrators: all; others: the host and case rules they created; global rules also need an admin-scoped token) and returns the updated rule. The dumps the rule covers are re-evaluated in the background. New rules expire after `TRIAGE_SUPPRESSION_DEFAULT_DAYS` (default 90).
 
 #### Interactive Process Tree Visualization
 Retrieve the complete hierarchical process tree derived from `windows.pstree.PsTree` / `linux.pstree.PsTree` and `pslist`, enriched with command-line strings, behavioral triage detections, memory secrets, and suspicious lineage indicators.

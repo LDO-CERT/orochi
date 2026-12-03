@@ -29,6 +29,13 @@
   * The triage report returns each finding's `fingerprint`, `status`, `disposition_note` and `case_id`/`case_finding_id`.
   * **`orochi-client` 0.2.0**: triage (`get_triage`, `triage_bulk`, `set_triage_disposition`), Retro-Hunt (`start_hunt`, `wait_for_hunt`, `get_hunt_hits`), `get_workflow_run`, automation packs, watchlists, hosts, `update_case` (TLP/PAP), `create_service_account`. New CLI commands: `triage`, `hunt`, `pack`, `playbook run-status`.
 
+  #### Triage governance
+  * **Suppression rules page** (`/triage/suppressions`, API `/api/triage/suppressions/`, client `list_suppressions`/`update_suppression`): the rules you can see with their state and suppressed findings; revoke, reactivate and change the expiry of the rules you manage.
+  * **Behaviour change:** global suppression rules are reserved to the Admin role (analysts get host and case rules), and new rules expire after `TRIAGE_SUPPRESSION_DEFAULT_DAYS` (default 90, `0` = never). An identical active rule is reused instead of being duplicated.
+  * A new, revoked, reactivated or re-dated rule is re-applied in the background to every dump of its scope; the daily `retention` job reopens the findings of expired rules.
+  * The one-click **Suppress** button picks the dump's host, else its only case, else (admins) global, and is hidden when no scope is allowed.
+  * `MISP_EVENT_DISTRIBUTION` sets the distribution of MISP events (default `0`, organisation only), capped by the TLP.
+
   #### Fixes & cleanups
   * **Case-scoped suppression rules** can now be created: the triage bulk bar has a suppression choice (this host, the selected case, everywhere) and the disposition API takes `suppression_case_id`. The case must be linked to the dump. A host-scoped rule on a dump without host is refused instead of being saved without effect.
   * One definition of "the dumps of a case" (evidence and case folder) for sharing, TLP/PAP, SIEM and ticketing export, retro-hunts and suppressions; the case report also includes the dumps of its graph nodes.

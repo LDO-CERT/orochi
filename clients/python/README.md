@@ -42,6 +42,8 @@ report = client.get_triage(dump["index"])
 noisy = [f["id"] for f in report["findings"] if f["rule_id"] == "PROC_X"]
 client.triage_bulk(dump["index"], "false_positive", finding_ids=noisy, note="lab tool")
 client.triage_bulk(dump["index"], "promote", finding_ids=[report["findings"][0]["id"]], case_id=1)
+rules = client.list_suppressions(state="active")
+client.update_suppression(rules[0]["id"], "revoke")
 
 # Retro-hunt over every dump you can see (text, yara or sigma)
 hunt = client.start_hunt("text", "powershell -enc", name="encoded PS")

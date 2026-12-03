@@ -174,6 +174,8 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `WATCHLIST_HIT_RETENTION_DAYS`    | int    | next `retention` job             | Days watchlist hits are kept. `0` = forever. Default `180`. |
 | `PLAYBOOK_RUN_RETENTION_DAYS`     | int    | next `retention` job             | Days finished (completed or aborted) workflow runs are kept; running ones are never deleted. `0` = forever. Default `90`. |
 | `HOST_DIFF_RETENTION_DAYS`        | int    | next `retention` job             | Days host diffs are kept. `0` = forever (default). |
+| `TRIAGE_SUPPRESSION_DEFAULT_DAYS` | int    | next suppression rule            | Days after which a new triage suppression rule expires. `0` = never. Default `90`. |
+| `MISP_EVENT_DISTRIBUTION`         | int    | next MISP export                 | Distribution of the MISP events Orochi creates: `0` your organisation (default), `1` this community, `2` connected communities, `3` all communities. Capped by the TLP: AMBER, AMBER+STRICT and RED stay `0`, GREEN at most `1`. |
 | `THREAD_NO`                       | int    | next YARA sync                   | Threads used to download and index YARA rulesets.                                                                                                                                |
 | `AWESOME_PATH`                    | string | next YARA sync                   | URL of the awesome-yara README listing the public rulesets.                                                                                                                      |
 | `DEFAULT_YARA_RULE_PATH`          | string | next scan                        | Path of the compiled default YARA rule; after changing it, rebuild the rule (`python manage.py generate_default_rule`).                                                          |
@@ -925,9 +927,11 @@ Since 2.8.3 one check decides administrative power everywhere (website, API, bac
 
 ### Triage Dispositions & Suppression Rules
 
-Analysts can mark individual triage findings as **Open**, **False Positive**, **Accepted**, or **Escalated** directly from the Triage Risk Dashboard or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`. When a finding is marked as a false positive, a **Suppression Rule** (`TriageSuppressionRule`) can be created automatically and managed under **Admin › Triage Suppression Rules**:
+Analysts can mark individual triage findings as **Open**, **False Positive**, **Accepted**, or **Escalated** directly from the Triage Risk Dashboard or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`. When a finding is marked as a false positive, a **Suppression Rule** (`TriageSuppressionRule`) can be created automatically. Users manage rules on the **Suppression rules** page (`/triage/suppressions`, API `/api/triage/suppressions/`); **Admin › Triage Suppression Rules** remains available to administrators:
 
-- **Scopes**: `Global` (all dumps), `Host` (specific host entity), or `Case` (dumps linked to a specific investigation case).
+- **Scopes**: `Global` (all dumps), `Host` (specific host entity), or `Case` (dumps linked to a specific investigation case). **Only the Admin role creates, edits and revokes global rules** (an API token also needs the `admin` scope); analysts create host and case rules and manage the ones they created.
+- **Default expiry**: new rules expire after `TRIAGE_SUPPRESSION_DEFAULT_DAYS` days (default `90`, `0` = never). The daily `retention` job reopens the findings still held by expired rules.
+- **Re-application**: creating, revoking, reactivating or changing the expiry of a rule re-applies it in the background (`reapply_suppression_rule_task`) to every dump of its scope: open matching findings are suppressed, findings of a rule that no longer applies are reopened (or moved to another rule that matches).
 - **Matching**: matches `rule_id` and an optional substring/pattern on `entity_pattern`, with an optional `expires_at` timestamp and `is_active` toggle.
 - **Risk Score Recalculation**: active, non-expired suppression rules automatically mark matching findings as `false_positive` and exclude them from the dump's cumulative `risk_score`.
 - **Stable findings**: triage evaluations of a dump are serialized (PostgreSQL advisory lock) and upsert findings by fingerprint (SHA-256 of rule, entity and canonical row): a finding seen again keeps its id, disposition and case link; findings no longer detected are removed. Automatic re-evaluations requested while one is running are coalesced.
