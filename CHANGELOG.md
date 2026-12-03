@@ -1,5 +1,37 @@
 ## Changelog
 <details open>
+  <summary><b>OROCHI 2.8.3</b> (unreleased)</summary>
+
+  ### New Features
+
+  #### Detection & Triage
+  * **Transactional triage with stable findings**: a triage evaluation runs in one transaction under a per-dump lock, and automatic requests for the same dump are coalesced. Findings are upserted by a `fingerprint` (SHA-256 of rule, entity and canonical row), so a finding seen again keeps its id, disposition and case link. Sigma hunting rules stream each result once.
+  * **Triage bulk actions & case loop**: select findings (**Select visible**) and mark them false positive, accepted, escalated or open, or add them to a case, with a single risk recalculation. Promoted findings show an **In case X** badge and are marked escalated. New `POST /api/dumps/{index}/triage/bulk` (by id or fingerprint).
+  * **Retro-Hunt** (`/hunt/`): one text, YARA or Sigma query over every row of every dump you can see (optionally one host or case), run in the background with live progress. Hits are stored up to 10,000, and the run says when that cap is reached. Hits can be promoted to case evidence, saved as a watchlist or turned into a hunting rule (analysts' rules start disabled). API `/api/hunts/`.
+  * **Cross-dump IOC pivot** (`/ioc/<type>/pivot?value=`): every visible dump and case where an indicator was seen, with a one-click watchlist.
+
+  #### Governance & Security
+  * **TLP 2.0 / PAP marking** on cases and dumps (default `OROCHI_DEFAULT_TLP`/`OROCHI_DEFAULT_PAP`, *green*). The effective marking of a case is the most restrictive of its dumps. Exports carry it (STIX markings, MISP tags, TheHive tlp/pap, SIEM fields, Markdown/PDF banner, case bundle). The levels in `OROCHI_TLP_BLOCK_EXTERNAL` (default `red`, `amber+strict`) cannot be sent to MISP, TheHive, Cortex, sandboxes, SIEM or a remote LLM; every attempt is audited.
+  * **Unified privileges & service accounts**: the token `admin` scope is reserved to superusers, and one privilege check covers the website, the API and the tasks. `manage.py create_service_account` / `POST /api/admin/service-accounts` create non-interactive accounts limited to chosen cases, with a scoped token. API tokens record the last IP they were used from.
+  * **Annotations survive re-runs**: before a re-run replaces the rows of a plugin, their annotations are kept with the row's hash and re-attached to the identical new row. Annotations whose row is gone stay visible as *orphaned* in **Run History**, and the re-run dialog says how many annotations are affected.
+
+  #### Operations
+  * **Scheduler on by default**: a `cron` service in `docker-compose.yml` and `docker-compose-swarm.yml` runs `run_scheduled_jobs --loop`. **Operations** shows each job's next run and warns when the scheduler heartbeat is missing.
+  * **New maintenance jobs**: `stalled_results` (plugin runs still running after `STALLED_RESULT_HOURS`, default 6, are marked failed), `integrity_sweep` (re-hashes the dump verified least recently) and `log_retention` (task logs older than `TASKLOG_RETENTION_DAYS`, default 90; audit events only if `AUDIT_RETENTION_DAYS` is set).
+  * **Fleet Host Directory** (`/hosts/`): every visible host with its dumps, maximum and latest risk, and last diff, with filters by name, criticality and tag, and delete. On hosts with criticality *high*, triage notifications are flagged `[PRIORITY]` and include Medium findings.
+
+  #### Automation
+  * **Team playbooks & automation packs**: playbooks can be *private*, *team* or *global* (global for admins only). **Export/Import** moves playbooks, watchlists and, for admins, hunting and suppression rules between instances as an `orochi-automation-pack/v1` JSON file, with a dry run (`/api/playbooks/pack/export`, `/api/playbooks/pack/import`).
+  * **Workflow run viewer** (`/playbooks/run/<id>`): the graph of a workflow run, with each block coloured by what it did (done, yes/no branch, waiting, error, not reached), the execution log and earlier runs. It refreshes every 3 seconds while running, and **View run** on the dump's Playbooks page opens it.
+
+  ### Upgrade notes
+  * Migrations `website 0100`–`0104` and `users 0008`: the triage fingerprint migration removes duplicate findings, keeping the ones with a disposition. The annotation migration records the result and hash of existing annotations.
+  * The new `cron` container needs the same image and environment as `django_wsgi`. If you already run `run_scheduled_jobs` from the host crontab, remove that entry.
+  * `ValueAnnotation.value_id` can now be `null` in the API (orphaned annotations).
+
+</details>
+
+<details>
   <summary><b>OROCHI 2.8.2</b></summary>
 
   ### New Features

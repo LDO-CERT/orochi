@@ -341,6 +341,18 @@ PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positi
 }
 ```
 
+The disposition response returns `finding_id`, `fingerprint`, `status`, `risk_score` and `suppression_rule_id`. A finding's `id` and `fingerprint` (SHA-256 of rule, entity and canonical row) stay the same across triage re-evaluations.
+
+**Bulk disposition or promotion to a case** (one risk recalculation):
+```http
+POST /api/dumps/win10_compromised_host/triage/bulk HTTP/1.1
+Content-Type: application/json
+
+{"finding_ids": [4, 7], "fingerprints": [], "action": "false_positive", "disposition_note": "lab tool"}
+```
+
+`action` is a status (`open`, `false_positive`, `accepted`, `escalated`) → `{"updated", "suppression_rule_ids", "risk_score"}`, or `promote` with `case_id` → `{"promoted", "skipped", "risk_score"}`. Promoted findings are linked to the new case finding and escalated; findings already in a case are skipped. `create_suppression` and `suppression_scope` work as in the single endpoint.
+
 #### Interactive Process Tree Visualization
 Retrieve the complete hierarchical process tree derived from `windows.pstree.PsTree` / `linux.pstree.PsTree` and `pslist`, enriched with command-line strings, behavioral triage detections, memory secrets, and suspicious lineage indicators.
 
@@ -582,7 +594,9 @@ Content-Type: application/json
 }
 ```
 
-**Status Choices**: `under_review`, `suspicious`, `malicious`, `benign`.
+**Status Choices**: `comment`, `false_positive`, `suspicious`, `verified_threat`, `resolved`.
+
+Annotations follow their row across plugin re-runs (matched by the row's canonical SHA-256). An annotation whose row disappeared in a re-run is *orphaned*: it is no longer listed under any row, so `value_id` can be `null` where annotations are returned.
 
 #### AI First-Pass Forensic Triage Narrative
 Retrieve or generate an executive forensic narrative summarizing structured plugin evidence via local Ollama inference, complete with anti-hallucination verification telemetry and cited plugin rows.
@@ -639,6 +653,10 @@ POST /api/dumps/{index}/sandbox/submit?filepath={index}/windows.pslist/pid.4242.
 - The response contains the sandbox `task_id` and the raw sandbox answer.
 
 ---
+
+### 3b. TLP & PAP fields
+
+Cases and dumps expose `tlp` (`clear`, `green`, `amber`, `amber+strict`, `red`) and `pap` (`clear`, `green`, `amber`, `red`) and accept them on update; any other value returns `400`. Exports to MISP, TheHive, Cortex, sandboxes, SIEM and remote LLMs of a case or dump whose effective level is in `OROCHI_TLP_BLOCK_EXTERNAL` return an error (and are audited).
 
 ### 4. Cases API (`/api/cases/`)
 
@@ -1023,6 +1041,10 @@ Chained execution recipes for rapid incident response triage based on target OS 
 | `GET`    | `/api/playbooks/{playbook_id}/status/{index}`         | Per-plugin state and row count of the playbook's plugins on a dump   | Dump Viewer   |
 | `GET`    | `/api/playbooks/workflow/blocks`                      | Workflow blocks with their outputs, filter operators and `If` metrics | Authenticated |
 | `POST`   | `/api/playbooks/workflow/validate`                    | Errors of a workflow for an OS (`{"operating_system", "workflow"}`)  | Authenticated |
+| `GET`    | `/api/playbooks/pack/export`                          | Download an `orochi-automation-pack/v1` JSON (visible custom playbooks, your watchlists; admins also hunting and global suppression rules); `?ids=a,b` narrows it, `include_rules=false` leaves rules out | Authenticated |
+| `POST`   | `/api/playbooks/pack/import`                          | Import a pack (`{"pack": {...}, "dry_run": false}`) → `created`, `skipped`, `errors`; rules need a superuser | Non-ReadOnly |
+
+Custom playbooks accept `visibility`: `private` (default), `team` (every user can see and launch it) or `global` (superusers only). Workflow runs can be followed in the browser at `/playbooks/run/{run_id}` (the run id is in `GET /api/playbooks/{playbook_id}/status/{index}`), and as JSON at `/playbooks/run/{run_id}?format=json` (status, steps, per-node `state`, log).
 
 Custom playbooks carry a `version` that increases at every edit.
 
@@ -1117,6 +1139,16 @@ A YARA watchlist whose rules do not compile, or a text watchlist without a query
 
 ---
 
+### 12c. Retro-Hunt API (`/api/hunts/`)
+
+| Method | Endpoint | Description |
+| ------ | -------- | ----------- |
+| `POST` | `/api/hunts/` | Start a hunt: `kind` (`text`, `yara`, `sigma`), `query`, optional `name`, `host_id`, `case_id`, `plugin_filter`. Invalid YARA or Sigma returns `400`; ReadOnly users get `403` |
+| `GET`  | `/api/hunts/` | Your hunts (all hunts for superusers) with status, progress, `hits_count` and `truncated` |
+| `GET`  | `/api/hunts/{id}` | One hunt |
+| `GET`  | `/api/hunts/{id}/hits` | Its hits (dump, plugin, row, matches), paginated with `limit`/`offset` |
+| `POST` | `/api/hunts/{id}/cancel` | Stop a queued or running hunt after the dump it is scanning |
+
 ### 13. Admin API (`/api/admin/`)
 
 Trigger administrative synchronization and default YARA rule compilation jobs.
@@ -1128,6 +1160,7 @@ Trigger administrative synchronization and default YARA rule compilation jobs.
 | `GET`  | `/api/admin/plugins/update` | Trigger Volatility plugins sync (`plugins_sync`)                                                         | **Superuser Only** |
 | `GET`  | `/api/admin/symbols/update` | Trigger Volatility symbols sync (`symbols_sync`)                                                         | **Superuser Only** |
 | `GET`  | `/api/admin/settings`       | Runtime settings and configured services. Service keys are masked (`abcd...yz`), never returned in clear | **Superuser Only** |
+| `POST` | `/api/admin/service-accounts` | Create a service account (`username`, `cases`, `scopes` = `read`/`write`, optional `expires_at`); returns its token once | **Superuser Only** |
 
 ---
 

@@ -907,6 +907,22 @@ detection:
 
 ![Add hunting rule in the admin](images/114_hunting_rule_admin.png)
 
+### TLP & PAP Export Guardrails
+
+Every case and dump has a TLP 2.0 and a PAP marking (see the Users Guide). Settings, read from the environment:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `OROCHI_DEFAULT_TLP` | `green` | TLP of new cases and dumps |
+| `OROCHI_DEFAULT_PAP` | `green` | PAP of new cases and dumps |
+| `OROCHI_TLP_BLOCK_EXTERNAL` | `red,amber+strict` | Levels that may not be sent to MISP, TheHive, Cortex, sandboxes, SIEM or a remote LLM |
+
+A blocked export returns an error to the user and is recorded in the audit trail (and forwarded to the SIEM audit stream when configured). Allowed exports carry the marking: STIX marking definitions, MISP `tlp:`/`PAP:` tags, TheHive `tlp`/`pap`, SIEM fields, report banners and the case bundle.
+
+### Privileges of API tokens
+
+Since 2.8.3 one check decides administrative power everywhere (website, API, background tasks): a superuser acting through a token has admin power only if the token carries the `admin` scope (or no scope), and only superusers can create tokens with the `admin` scope. Staff users without superuser rights can no longer request it.
+
 ### Triage Dispositions & Suppression Rules
 
 Analysts can mark individual triage findings as **Open**, **False Positive**, **Accepted**, or **Escalated** directly from the Triage Risk Dashboard or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`. When a finding is marked as a false positive, a **Suppression Rule** (`TriageSuppressionRule`) can be created automatically and managed under **Admin › Triage Suppression Rules**:
@@ -914,6 +930,9 @@ Analysts can mark individual triage findings as **Open**, **False Positive**, **
 - **Scopes**: `Global` (all dumps), `Host` (specific host entity), or `Case` (dumps linked to a specific investigation case).
 - **Matching**: matches `rule_id` and an optional substring/pattern on `entity_pattern`, with an optional `expires_at` timestamp and `is_active` toggle.
 - **Risk Score Recalculation**: active, non-expired suppression rules automatically mark matching findings as `false_positive` and exclude them from the dump's cumulative `risk_score`.
+- **Stable findings**: triage evaluations of a dump are serialized (PostgreSQL advisory lock) and upsert findings by fingerprint (SHA-256 of rule, entity and canonical row): a finding seen again keeps its id, disposition and case link; findings no longer detected are removed. Automatic re-evaluations requested while one is running are coalesced.
+- **Bulk actions**: `POST /api/dumps/{index}/triage/bulk` (and the bulk bar of the Triage page) apply one disposition, or promotion to a case, to many findings with one risk recalculation.
+- **Host criticality**: on hosts with criticality *High* new Medium findings are notified as well, and the notification is flagged `[PRIORITY]`.
 
 ---
 
@@ -1024,12 +1043,18 @@ Administrators can also run specialized management commands via `docker compose 
   ```
 
 - **`reencrypt_service_keys`**: re-encrypt the service API keys with the current `DJANGO_SECRET_KEY` after a key rotation (see [Symmetric Secrets Encryption](#symmetric-secrets-encryption-aes-256-gcm)).
-- **`run_scheduled_jobs`**: Run due periodic maintenance jobs (recycle bin purge, YARA feed sync, Volatility symbols & plugins sync, closing stuck workflow runs, retention of watchlist hits / workflow runs / host diffs) using Redis locks to prevent duplicate runs across multiple replicas:
+- **`run_scheduled_jobs`**: Run due periodic maintenance jobs (recycle bin purge, YARA feed sync, Volatility symbols & plugins sync, closing stuck workflow runs, retention of watchlist hits / workflow runs / host diffs, failing stalled plugin runs, integrity sweep, log retention) using Redis locks to prevent duplicate runs across multiple replicas:
   ```bash
   python manage.py run_scheduled_jobs
   python manage.py run_scheduled_jobs --force recycle_bin
   python manage.py run_scheduled_jobs --loop --interval 300
   ```
+  Since 2.8.3 the stacks run it for you: the **`cron`** service of `docker-compose.yml` and `docker-compose-swarm.yml` (same image and environment as `django_wsgi`) runs `run_scheduled_jobs --loop --interval 300`. Remove any host crontab entry that runs it, or scale `cron` to 0 if you schedule it elsewhere.
+- **`create_service_account`**: create a non-interactive account for an integration (SOAR, SIEM, CI) that sees only the dumps of the cases it collaborates on, and print its scoped API token once:
+  ```bash
+  python manage.py create_service_account soar-bot --case 12 --case 15 --scope read
+  ```
+  A `read`-only account gets the ReadOnly role, `write` the Analyst role; the `admin` scope is refused. The account has no usable password (it cannot log in to the website). The same is available to superusers as `POST /api/admin/service-accounts` (`username`, `cases`, `scopes`, optional `expires_at`). API tokens record the last IP they were used from (shown in *Account Settings › API Tokens*).
 
 ### Operations & Periodic Maintenance Dashboard (`/operations`)
 
@@ -1038,7 +1063,10 @@ Superusers and staff can monitor system health and trigger periodic maintenance 
 - **Media Storage (`MEDIA_ROOT`)**: total, used, and free disk space with visual utilization bar.
 - **Dask Workers**: live scheduler connectivity and active worker count.
 - **Recycle Bin & Snapshots**: count of soft-deleted dumps awaiting retention purge and stored `ResultRun` history snapshots.
-- **Periodic Maintenance Jobs**: status of `recycle_bin`, `yara_sync`, `symbols_sync`, `plugins_sync`, `workflow_runs` and `retention` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers.
+- **Periodic Maintenance Jobs**: status, last and **next run** of `recycle_bin`, `yara_sync`, `symbols_sync`, `plugins_sync`, `workflow_runs`, `retention`, `stalled_results`, `integrity_sweep` and `log_retention` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers. A warning appears when the scheduler has not reported a heartbeat recently (the `cron` service is not running).
+  - `stalled_results` (every hour): plugin runs still *running* after `STALLED_RESULT_HOURS` (default 6) are marked as failed, so a lost worker does not leave them spinning.
+  - `integrity_sweep` (every 6 hours): re-hashes one completed dump, the one verified least recently, and alerts on a mismatch.
+  - `log_retention` (daily): deletes task logs older than `TASKLOG_RETENTION_DAYS` (default 90). Audit events (`audit:*` task logs and easyaudit) are deleted only when `AUDIT_RETENTION_DAYS` is set (default 0 = keep forever).
 - **PostgreSQL Table Footprint**: `pg_total_relation_size` for `website_value`, `website_resultrun`, `website_dump`, `website_tasklog`, and `easyaudit_crudevent` (cached in Redis for 60 seconds).
 
 ![Operations and Periodic Maintenance Dashboard](images/122_admin_operations.png)
