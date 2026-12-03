@@ -449,20 +449,47 @@ The **Webhook** service dispatches outbound HTTP POST requests to third-party en
 - **Proxy:** Optional proxy JSON object
 
 #### Outbound Headers, Payload & Reliable Delivery:
-Every webhook request includes `X-Orochi-Event: <event_type>` and `X-Orochi-Schema: 1.0`, and is dispatched asynchronously with exponential backoff retry (up to 3 attempts on `5xx` or network errors; `4xx` responses are not retried). Every delivery attempt and final status is audited in `TaskLog` (`webhook:<event_type>`).
+Every webhook request includes `X-Orochi-Event: <dump|task|finding>`, `X-Orochi-Schema: 1.0`, `X-Orochi-Event-Schema: orochi.event/v1` and `X-Orochi-Event-Type: <type>`, and is dispatched asynchronously with exponential backoff retry (up to 3 attempts on `5xx` or network errors; `4xx` responses are not retried). Every delivery attempt and final status is audited in `TaskLog` (`webhook:<event_type>`).
+
+The body is an `orochi.event/v1` document plus the legacy keys (`schema_version`, `timestamp`, `event`, `title`, `message`, `user`), so receivers written for earlier versions keep working:
 
 ```json
 {
+  "schema": "orochi.event/v1",
+  "id": "5f0c3e9e-2b1a-4c4e-9d6f-0f5b3f1f9a10",
+  "type": "triage.findings",
+  "event": "finding",
+  "occurred_at": "2026-12-03T10:00:00+00:00",
+  "severity": "High",
+  "title": "New triage findings on WS-01-mem",
+  "message": "2 High findings ...",
+  "actor": null,
+  "dump": {"index": "b3c1...", "name": "WS-01-mem", "operating_system": "Windows", "host": "WS-01",
+           "host_criticality": "high", "tlp": "amber", "pap": "green", "risk_score": 72},
+  "case": null,
+  "findings": [{"fingerprint": "9e1f...", "rule_id": "PROC_UNUSUAL_PARENT", "rule_name": "Unusual parent",
+                "severity": "High", "entity": "powershell.exe", "mitre_technique": "T1059.001"}],
+  "url": "https://orochi.example/dump/b3c1.../triage",
+  "data": {"counts": {"High": 2}, "priority": true},
   "schema_version": "1.0",
-  "timestamp": "2026-11-30T12:00:00+00:00",
-  "event": "dump",
-  "title": "Dump Analysis Complete",
-  "message": "Memory dump 'WORKSTATION-01' processing completed successfully.",
+  "timestamp": "2026-12-03T10:00:00+00:00",
   "user": "analyst_alice"
 }
 ```
 
-*Events emitted:* `dump` (dump analysis ready) and `task` (general background maintenance or plugin job).
+| `type`            | `event` (legacy) | When |
+| ----------------- | ---------------- | ---- |
+| `triage.findings` | `finding`        | New High/Critical triage findings on a dump (Medium too on high-criticality hosts) |
+| `watchlist.hit`   | `finding`        | New watchlist matches in a plugin result |
+| `workflow.notify` | `finding`        | A workflow playbook reached a **Notify** block |
+| `hunt.finished`   | `task`           | A retro-hunt finished (done, error or hit cap reached) |
+| `dump.status`     | `dump`           | A dump changed status (processed, deleted, ...) |
+| `task.finished`   | `task`           | Any other background task finished |
+| `notification`    | `finding`        | Any other notification |
+
+`url` is absolute when `OROCHI_BASE_URL` is set (Admin > Settings), otherwise a path. `findings` holds at most 50 items.
+
+**Event types filter:** the service's **Event types** field (JSON list) restricts what it receives, e.g. `["triage.*", "watchlist.hit"]`. `family.*` matches every type of the family; an empty list sends everything. Webhooks still follow each user's notification preferences: a user with `notify_via_webhook` enabled triggers one delivery per event they are notified of.
 
 ---
 
@@ -571,7 +598,7 @@ These incident response integrations send case data out of Orochi. Leave **Verif
 | **Proxy** | Optional. Add `"provider": "splunk" \| "elastic" \| "sentinel"` to force the format, otherwise it is guessed from the URL (default Splunk).                                                                                                                                          |
 
 What is sent:
-- **Every notification event** (dump processed, task completed) for every user. The SIEM is an organisation audit stream, so personal notification preferences do not apply.
+- **Every event** (`orochi.event/v1`, see [Webhook Notifications](#4-webhook-notifications)) once per occurrence, asynchronously, whoever is notified. The SIEM is an organisation audit stream, so personal notification preferences do not apply. The **Event types** field of the service filters the types it receives (empty = all).
 - **On demand**, a case summary (findings, severity, up to 200 IOCs) from the **SIEM** button of the case page or `POST /api/cases/{id}/siem/forward`.
 
 Formats: Splunk HEC envelope (`sourcetype=orochi:forensics:json`), Elastic Common Schema document (`event.dataset=orochi.forensics`), Sentinel record array (`TimeGenerated`, `Title`, `Severity`, `Payload`).

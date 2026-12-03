@@ -796,6 +796,8 @@ Both require the corresponding service in **Admin > Services** (see the [Service
 
 The same actions are available from the case page (**TheHive** / **SIEM** buttons, shown only when the service is configured).
 
+Besides these on-demand exports, Orochi pushes every notification to the SIEM and to webhooks as an `orochi.event/v1` document (type, severity, dump, case, findings with `fingerprint`, `url`). The schema, the event types and the per-service **Event types** filter are described in the [Services Guide](Services-and-MaxMind-Guide.md#4-webhook-notifications).
+
 #### Graded Exercise / CTF Mode
 Turn a case into a training exercise: the owner defines questions with an expected answer, collaborators submit answers and get points, hints cost points.
 

@@ -29,6 +29,13 @@
   * The triage report returns each finding's `fingerprint`, `status`, `disposition_note` and `case_id`/`case_finding_id`.
   * **`orochi-client` 0.2.0**: triage (`get_triage`, `triage_bulk`, `set_triage_disposition`), Retro-Hunt (`start_hunt`, `wait_for_hunt`, `get_hunt_hits`), `get_workflow_run`, automation packs, watchlists, hosts, `update_case` (TLP/PAP), `create_service_account`. New CLI commands: `triage`, `hunt`, `pack`, `playbook run-status`.
 
+  #### Events & IOCs
+* **IOCs extracted automatically**: when a plugin result finishes, its indicators (public IPs, hashes, YARA matches, URLs, domains) are added to the dump's IOC Hub at once, before workflows advance. Opening the IOC tab is no longer needed, so the workflow blocks `enrich_iocs` and `malicious_iocs` work on unattended dumps. Background enrichment first catches up results processed before the upgrade.
+* **Structured events `orochi.event/v1`** for webhooks and SIEM: every notification is one document with `schema`, `id`, `type` (`triage.findings`, `watchlist.hit`, `workflow.notify`, `hunt.finished`, `dump.status`, `task.finished`, ...), `severity`, `dump` (with host, criticality, TLP/PAP, risk), `case`, `findings` (with `fingerprint`), `url` and `data`. Webhook bodies keep the old `event`, `title`, `message` and `user` keys and add the `X-Orochi-Event-Schema` and `X-Orochi-Event-Type` headers.
+* **Behaviour change:** the SIEM receives each event once, asynchronously, instead of once per user who could see the dump. Retro-hunts that finish are now sent too.
+* **Event filter per service**: `Service.event_types` (Admin > Services) lists the types a Webhook or SIEM receives (`triage.*` matches a family; empty = all).
+* `OROCHI_BASE_URL` (e.g. `https://orochi.example`) makes the event `url` absolute.
+
   #### Triage governance
   * **Suppression rules page** (`/triage/suppressions`, API `/api/triage/suppressions/`, client `list_suppressions`/`update_suppression`): the rules you can see with their state and suppressed findings; revoke, reactivate and change the expiry of the rules you manage.
   * **Behaviour change:** global suppression rules are reserved to the Admin role (analysts get host and case rules), and new rules expire after `TRIAGE_SUPPRESSION_DEFAULT_DAYS` (default 90, `0` = never). An identical active rule is reused instead of being duplicated.
@@ -46,9 +53,10 @@
   * Importing an automation pack where nothing would be created no longer asks for confirmation.
 
   ### Upgrade notes
-  * Migrations `website 0100`–`0104` and `users 0008`: the triage fingerprint migration removes duplicate findings, keeping the ones with a disposition. The annotation migration records the result and hash of existing annotations.
+  * Migrations `website 0100`–`0105` and `users 0008`: the triage fingerprint migration removes duplicate findings, keeping the ones with a disposition. The annotation migration records the result and hash of existing annotations.
   * The new `cron` container needs the same image and environment as `django_wsgi`. If you already run `run_scheduled_jobs` from the host crontab, remove that entry.
   * `ValueAnnotation.value_id` can now be `null` in the API (orphaned annotations).
+  * Webhook and SIEM receivers: the body is now the `orochi.event/v1` document. The old keys are still there, but a SIEM that counted one event per user now gets one per occurrence. Set `OROCHI_BASE_URL` to get absolute links.
 
 </details>
 

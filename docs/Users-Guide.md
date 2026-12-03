@@ -771,7 +771,7 @@ On a dump's **Playbooks** page each chained plugin shows its state on that dump 
 Identifying and cataloging indicators of compromise (IOCs) across memory artifacts is essential for incident attribution and enterprise threat intelligence sharing. Orochi introduces an automated per-dump **Threat Intelligence & IOC Extraction Hub** accessible from the dump card menu, behavioral triage view, process tree, and narrative screens.
 
 ### Automated Indicator Extraction
-The extraction engine continuously scans Volatility plugin outputs and extracts high-confidence indicators:
+Each Volatility plugin result is scanned as soon as it finishes, so the IOC Hub is filled without opening it and the workflow **Enrich IOCs** block and **Malicious IOCs** condition see the indicators of unattended dumps. The extraction engine keeps high-confidence indicators:
 - **Public Network IPs**: Extracts foreign endpoints from `windows.netscan.NetScan`, `windows.netstat.NetStat`, and `linux.sockstat.Sockstat`. Automatically excludes RFC 1918 private subnets, loopbacks, link-local, multicast, documentation ranges (RFC 5737), and wildcards (`0.0.0.0`, `255.255.255.255`).
 - **File Hashes**: Gathers SHA-256 and MD5 checksums of files extracted by `windows.dumpfiles.DumpFiles`, `windows.malfind.Malfind`, and `windows.procdump.ProcDump`.
 - **YARA Matches**: Catalogs detected YARA rules and signatures from `windows.vadyarascan.VadYaraScan` and memory scans with corresponding PIDs and virtual memory offsets.

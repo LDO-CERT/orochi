@@ -176,6 +176,7 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `HOST_DIFF_RETENTION_DAYS`        | int    | next `retention` job             | Days host diffs are kept. `0` = forever (default). |
 | `TRIAGE_SUPPRESSION_DEFAULT_DAYS` | int    | next suppression rule            | Days after which a new triage suppression rule expires. `0` = never. Default `90`. |
 | `MISP_EVENT_DISTRIBUTION`         | int    | next MISP export                 | Distribution of the MISP events Orochi creates: `0` your organisation (default), `1` this community, `2` connected communities, `3` all communities. Capped by the TLP: AMBER, AMBER+STRICT and RED stay `0`, GREEN at most `1`. |
+| `OROCHI_BASE_URL`                 | string | next event                       | Public URL of Orochi (e.g. `https://orochi.example`), used to make the `url` of webhook and SIEM events absolute. Empty = relative paths. |
 | `THREAD_NO`                       | int    | next YARA sync                   | Threads used to download and index YARA rulesets.                                                                                                                                |
 | `AWESOME_PATH`                    | string | next YARA sync                   | URL of the awesome-yara README listing the public rulesets.                                                                                                                      |
 | `DEFAULT_YARA_RULE_PATH`          | string | next scan                        | Path of the compiled default YARA rule; after changing it, rebuild the rule (`python manage.py generate_default_rule`).                                                          |
@@ -371,6 +372,7 @@ Sends outbound HTTP POST notifications to third-party endpoints, SIEMs, or SOAR 
   - **Url:** Destination endpoint URL (e.g. `https://soar.internal/webhook/orochi`)
   - **Key:** Optional Bearer Token. If provided, Orochi sends `Authorization: Bearer <key>`.
   - **Proxy:** Optional JSON proxy configuration
+  - **Event types:** Optional list of the event types to send (e.g. `["triage.*", "hunt.finished"]`); empty = all. See the [Services Guide](Services-and-MaxMind-Guide.md#4-webhook-notifications) for the `orochi.event/v1` body.
 - **User Preference:** Analysts must enable `notify_via_webhook` in their account profile (`/users/notifications/`).
 
 #### Slack
@@ -395,7 +397,7 @@ Dispatches notification emails when memory dump analysis or tasks complete.
 #### Threat Intelligence, SIEM, TheHive & CAPE Sandbox Services
 In addition to the core services above, Orochi supports six additional integrations under **WEBSITE -> Services**:
 - **AbuseIPDB**, **AlienVault OTX**, and **GreyNoise**: Multi-source IOC enrichment inside the per-dump IOC Extraction Hub (`/dump/<index>/iocs`).
-- **SIEM (Splunk HEC / Elastic / Sentinel)**: Forwards dump/task notifications and on-demand case summaries (`POST /api/cases/{id}/siem/forward`).
+- **SIEM (Splunk HEC / Elastic / Sentinel)**: Forwards every `orochi.event/v1` event once, asynchronously (filtered by the service's **Event types**), and on-demand case summaries (`POST /api/cases/{id}/siem/forward`).
 - **TheHive**: Exports cases with findings as tasks, MITRE techniques as tags, and IOCs as observables (`POST /api/cases/{id}/export/thehive`).
 - **Cortex**: Lists enabled file analyzers and submits extracted evidence files (`POST /api/cases/{id}/cortex/analyze`).
 - **CAPE / Cuckoo Sandbox**: Allows non-ReadOnly analysts to submit extracted dump files directly from plugin result rows, case evidence, or `POST /api/dumps/{index}/sandbox/submit`.
