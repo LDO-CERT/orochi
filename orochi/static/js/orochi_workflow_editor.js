@@ -45,8 +45,13 @@
     try {
       var parsed = new URL(trimmed, "https://orochi.invalid");
       if (parsed.origin !== "https://orochi.invalid") return fb;
-      // Constant "/" prefix: the result can only be a same-origin path, never a javascript: or remote URL.
-      return "/" + (parsed.pathname + parsed.search + parsed.hash).replace(/^\/+/, "");
+      // Rebuilt from parts: a same-origin path, with every query and fragment value re-encoded.
+      var query = [];
+      parsed.searchParams.forEach(function (value, key) {
+        query.push(encodeURIComponent(key) + "=" + encodeURIComponent(value));
+      });
+      var hash = parsed.hash ? "#" + encodeURIComponent(decodeURIComponent(parsed.hash.slice(1))) : "";
+      return "/" + parsed.pathname.replace(/^\/+/, "") + (query.length ? "?" + query.join("&") : "") + hash;
     } catch (e) {
       return fb;
     }
@@ -63,7 +68,7 @@
 
   function WorkflowEditor(root, data) {
     this.root = root;
-    this.data = data;
+    this.editorConfig = data;
     this.blocks = data.blocks;
     this.selected = null;
     this.counter = 1;
@@ -153,7 +158,7 @@
 
   WorkflowEditor.prototype.osPlugins = function () {
     var os = this.root.querySelector("#wf-os").value;
-    return this.data.plugins_by_os[os] || [];
+    return this.editorConfig.plugins_by_os[os] || [];
   };
 
   WorkflowEditor.prototype.load = function (graph) {
@@ -257,13 +262,13 @@
         html += field("Minimum rows", '<input type="number" min="0" data-cfg="min_rows" value="' + esc(cfg.min_rows === undefined ? 1 : cfg.min_rows) + '" ' + cls + dis + ">");
       } else {
         html += field("Column", '<input data-cfg="field" value="' + esc(cfg.field || "") + '" placeholder="e.g. PID, Process" ' + cls + dis + ">");
-        html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.data.filter_operators, OPERATOR_LABELS, cfg.operator || "equals") + "</select>");
+        html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.editorConfig.filter_operators, OPERATOR_LABELS, cfg.operator || "equals") + "</select>");
         html += field("Value", '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">",
           "Yes when at least one row matches; its distinct column values (max 20) go to the next blocks.");
       }
     } else if (type === "if") {
-      html += field("Compare", "<select data-cfg=\"metric\" " + cls + dis + ">" + options(this.data.if_metrics, METRIC_LABELS, cfg.metric) + "</select>");
-      html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.data.if_operators, OPERATOR_LABELS, cfg.operator || "gte") + "</select>");
+      html += field("Compare", "<select data-cfg=\"metric\" " + cls + dis + ">" + options(this.editorConfig.if_metrics, METRIC_LABELS, cfg.metric) + "</select>");
+      html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.editorConfig.if_operators, OPERATOR_LABELS, cfg.operator || "gte") + "</select>");
       html += field("Value", '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">");
     } else if (type === "notify") {
       html += field("Message", '<input data-cfg="message" maxlength="300" value="' + esc(cfg.message || "") + '" ' + cls + dis + ">",
@@ -346,7 +351,7 @@
     if (save) save.addEventListener("click", function () { self.save(); });
     var dup = root.querySelector("#wf-duplicate");
     if (dup) dup.addEventListener("click", function () {
-      self.data.playbook_id = null;
+      self.editorConfig.playbook_id = null;
       root.querySelector("#wf-name").value = (root.querySelector("#wf-name").value || "Workflow") + " (copy)";
       self.setEditable(true);
     });
@@ -452,7 +457,7 @@
       tags: tags,
       workflow: this.toGraph(),
     };
-    var id = this.data.playbook_id;
+    var id = this.editorConfig.playbook_id;
     var call = id ? this.request("PUT", "/api/playbooks/" + encodeURIComponent(id), body)
       : this.request("POST", "/api/playbooks/", Object.assign({ plugin_names: [], icon: "fa-diagram-project", color: "indigo" }, body));
     call.then(function (res) {

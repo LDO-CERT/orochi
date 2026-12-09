@@ -22,8 +22,13 @@
     try {
       var parsed = new URL(trimmed, "https://orochi.invalid");
       if (parsed.origin !== "https://orochi.invalid") return fb;
-      // Constant "/" prefix: the result can only be a same-origin path, never a javascript: or remote URL.
-      return "/" + (parsed.pathname + parsed.search + parsed.hash).replace(/^\/+/, "");
+      // Rebuilt from parts: a same-origin path, with every query and fragment value re-encoded.
+      var query = [];
+      parsed.searchParams.forEach(function (value, key) {
+        query.push(encodeURIComponent(key) + "=" + encodeURIComponent(value));
+      });
+      var hash = parsed.hash ? "#" + encodeURIComponent(decodeURIComponent(parsed.hash.slice(1))) : "";
+      return "/" + parsed.pathname.replace(/^\/+/, "") + (query.length ? "?" + query.join("&") : "") + hash;
     } catch (e) {
       return fb;
     }
