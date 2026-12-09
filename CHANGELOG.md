@@ -1,6 +1,6 @@
 ## Changelog
 <details open>
-  <summary><b>OROCHI 2.8.3</b> (unreleased)</summary>
+  <summary><b>OROCHI 2.8.3</b></summary>
 
   ### Highlights
   * **Unified Detection Rules Hub & Engine (`/rules-hub/`, `/api/detection-rules/`)**: new canonical `DetectionRule` model and `rules_engine/` unifying Triage (Sigma), Reactive Watchlists, Standing Hunts, and Suppression Rules with centralized validation (`safe_regex`, YARA-X, Sigma YAML, RBAC visibility `private`/`team`/`global`), resilient `WatchlistHit` snapshots (`row_sha256` + `row` JSON surviving plugin re-runs), 1-click **Hunt** from any rule, and `orochi-automation-pack/v2` support. Legacy tables (`Watchlist`, `HuntingRule`, `TriageSuppressionRule`) are migrated and physically dropped (`0111`–`0112`) while preserving all existing REST/UI endpoints (`/watchlists`, `/triage/suppressions`, `/api/watchlists/`, `/api/triage/suppressions/`, `orochi-automation-pack/v1`).
