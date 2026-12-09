@@ -22,7 +22,8 @@
     try {
       var parsed = new URL(trimmed, "https://orochi.invalid");
       if (parsed.origin !== "https://orochi.invalid") return fb;
-      return parsed.pathname + parsed.search + parsed.hash;
+      // Constant "/" prefix: the result can only be a same-origin path, never a javascript: or remote URL.
+      return "/" + (parsed.pathname + parsed.search + parsed.hash).replace(/^\/+/, "");
     } catch (e) {
       return fb;
     }

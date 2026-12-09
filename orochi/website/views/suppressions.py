@@ -1,6 +1,7 @@
 """Triage suppression rules page (G2): list, revoke, reactivate and change the expiry of the visible rules."""
 
 from datetime import datetime, time
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -47,9 +48,9 @@ def triage_suppressions(request):
             messages.error(request, str(exc))
         except ValueError as exc:
             messages.error(request, f"Not updated: {exc}")
-        query = request.GET.urlencode()
-        target = reverse("website:triage_suppressions")
-        return redirect(f"{target}?{query}" if query else target)
+        # Rebuilt from the route plus the page's own filters, never from request.get_full_path()
+        filters = {key: request.GET[key] for key in ("state", "scope") if request.GET.get(key)}
+        return redirect(f"{reverse('website:triage_suppressions')}?{urlencode(filters)}")
 
     state = request.GET.get("state") or "active"
     scope = request.GET.get("scope") or ""
