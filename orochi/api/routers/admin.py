@@ -1,6 +1,8 @@
+from datetime import datetime
+
 from django.contrib import messages
 from django.core import management
-from ninja import Router, Status
+from ninja import Router, Schema, Status
 
 from orochi.api.models import ErrorsOut, SuccessResponse
 from orochi.api.security import dual_auth_superuser
@@ -135,3 +137,47 @@ def get_unified_settings(request):
     from orochi.website.settings_registry import export_unified_settings
 
     return Status(200, export_unified_settings())
+
+
+class ServiceAccountIn(Schema):
+    """New service account: name, cases it may read, token scopes and optional expiry."""
+
+    username: str
+    cases: list[int] = []
+    scopes: list[str] = ["read"]
+    expires_at: datetime | None = None
+
+
+class ServiceAccountOut(Schema):
+    """Created service account and its token, shown only once."""
+
+    username: str
+    role: str
+    cases: list[int]
+    token: str
+
+
+@router.post(
+    "/service-accounts",
+    auth=dual_auth_superuser,
+    response={201: ServiceAccountOut, 400: ErrorsOut},
+    url_name="create_service_account",
+)
+def create_service_account_api(request, payload: ServiceAccountIn):
+    """Create a service account (no password) limited to the dumps of the given cases (G3)."""
+    from orochi.users.service_accounts import ServiceAccountError, create_service_account
+    from orochi.website.models import Case
+    from orochi.website.roles import get_user_role
+
+    cases = list(Case.objects.filter(pk__in=payload.cases))
+    if missing := set(payload.cases) - {c.pk for c in cases}:
+        return Status(400, {"errors": f"Unknown case id(s): {sorted(missing)}"})
+    try:
+        user, raw = create_service_account(
+            payload.username, actor=request.user, cases=cases, scopes=payload.scopes, expires_at=payload.expires_at
+        )
+    except ServiceAccountError as exc:
+        return Status(400, {"errors": str(exc)})
+    return Status(
+        201, {"username": user.username, "role": get_user_role(user), "cases": [c.pk for c in cases], "token": raw}
+    )

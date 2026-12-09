@@ -59,7 +59,9 @@ from orochi.website.views.common import (
     DUMP_ORDER_BY,
     INDEX_VALUES_LIST,
     is_not_readonly,
+    pk_param,
     role_required,
+    user_can_see_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -175,7 +177,7 @@ def case_edit(request):
     """Render or save the edit form of a case the user can access (``?pk=`` query parameter)."""
     case = get_object_or_404(
         _accessible_cases_qs(request.user),
-        pk=request.GET.get("pk"),
+        pk=pk_param(request.GET.get("pk")),
     )
     edit_url = reverse("website:case_edit") + f"?pk={case.pk}"
     if request.method == "POST":
@@ -314,6 +316,7 @@ def sandbox_submit(request):
                 filepath=form.cleaned_data["path"],
                 machine=form.cleaned_data["machine"] or None,
                 tags=form.cleaned_data["tags"] or None,
+                user=request.user,
             )
         except requests.RequestException as exc:
             logger.warning("Sandbox submission to %s failed: %s", service.url, exc)
@@ -367,7 +370,7 @@ def cortex_submit(request, pk, evidence_id):
             context["error"] = "This evidence does not reference a file extracted from a dump."
         else:
             try:
-                context["job"] = run_cortex_analyzer(evidence.dump, filepath, analyzer_id)
+                context["job"] = run_cortex_analyzer(evidence.dump, filepath, analyzer_id, user=request.user)
             except requests.RequestException as exc:
                 context["error"] = f"Cannot reach Cortex: {exc.__class__.__name__}. Check the service URL and proxy."
             except (ValueError, FileNotFoundError, RuntimeError) as exc:
@@ -444,11 +447,9 @@ def case_detail(request, pk):
         elif action == "delete_timeline_event":
             from orochi.website.defaults import ACTIVITY_EVENT_TYPES
 
-            ev_id = request.POST.get("event_id")
-            if ev_id and str(ev_id).isdigit():
-                TimelineEvent.objects.filter(case=case, pk=int(ev_id)).exclude(
-                    event_type__in=ACTIVITY_EVENT_TYPES
-                ).delete()
+            ev_pk = pk_param(request.POST.get("event_id"))
+            if ev_pk:
+                TimelineEvent.objects.filter(case=case, pk=ev_pk).exclude(event_type__in=ACTIVITY_EVENT_TYPES).delete()
                 messages.success(request, "Timeline event deleted.")
             return redirect("website:case_detail", pk=case.pk)
 
@@ -1024,7 +1025,7 @@ def add_to_case_from_search(request):
     if not value_ids and request.POST.get("selected_values_str"):
         value_ids = [v.strip() for v in request.POST.get("selected_values_str").split(",") if v.strip()]
     # Primary keys only: a stray non-numeric id must not turn into a 500
-    value_ids = [v for v in value_ids if str(v).isdigit()]
+    value_ids = [pk for v in value_ids if (pk := pk_param(v))]
 
     allowed_dumps = get_objects_for_user(request.user, "website.can_see")
     created_evidences = []
@@ -1068,7 +1069,7 @@ def add_to_case_from_search(request):
     dump_ids = request.POST.getlist("selected_dumps[]") or request.POST.getlist("selected_dumps")
     if not dump_ids and request.POST.get("selected_dumps_str"):
         dump_ids = [d.strip() for d in request.POST.get("selected_dumps_str").split(",") if d.strip()]
-    dump_ids = [d for d in dump_ids if str(d).isdigit()]
+    dump_ids = [pk for d in dump_ids if (pk := pk_param(d))]
 
     if dump_ids:
         dumps = allowed_dumps.filter(pk__in=dump_ids)
@@ -1112,7 +1113,7 @@ def value_annotations(request, value_id):
         pk=value_id,
     )
     dump = val.result.dump
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to view this dump.")
 
     if request.method == "POST":
@@ -1187,6 +1188,8 @@ def delete_value_annotation(request, pk):
         return HttpResponseForbidden("Cannot delete another user's annotation.")
     value_id = annotation.value_id
     annotation.delete()
+    if value_id is None:  # orphaned annotation (U3), deleted from the run history
+        return HttpResponse(status=204)
     return redirect(f"{reverse('website:value_annotations', kwargs={'value_id': value_id})}?updated=1")
 
 
@@ -1203,7 +1206,7 @@ def promote_to_finding(request):
 
         if item_type == "secret":
             secret = get_object_or_404(DumpSecret, pk=item_id)
-            if secret.dump not in get_objects_for_user(request.user, "website.can_see"):
+            if not user_can_see_dump(request.user, secret.dump):
                 return HttpResponseForbidden("Unauthorized to access this dump.")
             title = f"Exposed {secret.get_category_display()}: {secret.rule_name}"
             severity = "High"
@@ -1219,7 +1222,7 @@ def promote_to_finding(request):
             )
         elif item_type == "triage":
             tf = get_object_or_404(TriageFinding, pk=item_id)
-            if tf.dump not in get_objects_for_user(request.user, "website.can_see"):
+            if not user_can_see_dump(request.user, tf.dump):
                 return HttpResponseForbidden("Unauthorized to access this dump.")
             title = f"[{tf.severity}] {tf.rule_name}"
             severity = tf.severity if tf.severity in ["Low", "Medium", "High", "Critical"] else "Medium"
@@ -1295,7 +1298,7 @@ def promote_to_finding(request):
     evidence = None
     if item_type == "secret":
         secret = get_object_or_404(DumpSecret, pk=item_id)
-        if secret.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, secret.dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
         evidence = Evidence.objects.create(
             case=case,
@@ -1306,16 +1309,17 @@ def promote_to_finding(request):
         )
     elif item_type == "triage":
         tf = get_object_or_404(TriageFinding, pk=item_id)
-        if tf.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, tf.dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
-        evidence = Evidence.objects.create(
-            case=case,
-            dump=tf.dump,
-            plugin=tf.category,
-            result_row=tf.raw_data,
-            name=f"Triage: {tf.rule_name}"[:250],
-            description=tf.description,
+        # U2: the triage finding is linked to the case finding ("In case X") and escalated
+        from orochi.website.detection.disposition import promote_triage_finding
+        from orochi.website.detection.engine import recalculate_dump_risk_score
+
+        promote_triage_finding(
+            tf, case, request.user, severity=severity, mitre_technique=mitre_technique, note=note, tags=tags
         )
+        recalculate_dump_risk_score(tf.dump)
+        return render(request, "website/partial_promote_to_finding.html", {"success": True, "case": case})
 
     Finding.objects.create(
         case=case,

@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from orochi.ctf import views
 
@@ -24,6 +25,7 @@ urlpatterns = [
         views.case_ctf_objective_unlock,
         name="case_ctf_objective_unlock",
     ),
+    path("ctf/", RedirectView.as_view(pattern_name="ctf:ctf_challenges", query_string=True)),
     path("ctf/challenges", views.ctf_challenges, name="ctf_challenges"),
     path("ctf/challenges/<int:pk>/start", views.ctf_challenge_start, name="ctf_challenge_start"),
     path("case/<int:pk>/ctf/settings", views.case_ctf_settings, name="case_ctf_settings"),

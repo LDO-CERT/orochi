@@ -36,7 +36,7 @@ _Comprehensive Integration Manual for External Threat Intelligence, Local LLMs, 
       - [Hardware Acceleration (GPU Passthrough)](#hardware-acceleration-gpu-passthrough)
     - [4. Webhook Notifications](#4-webhook-notifications)
       - [Admin Form Configuration:](#admin-form-configuration-2)
-      - [Outbound JSON Payload Structure:](#outbound-json-payload-structure)
+      - [Outbound Headers, Payload & Reliable Delivery](#outbound-headers-payload--reliable-delivery)
     - [5. Slack Alerts](#5-slack-alerts)
       - [Admin Form Configuration:](#admin-form-configuration-3)
       - [Slack Message Format:](#slack-message-format)
@@ -218,6 +218,7 @@ The **MISP** service allows forensic investigators to export extracted memory du
    From orochi: <plugin_name>@<dump_name>
    ```
 4. It attaches a `FileObject` containing the actual dumped binary artifact.
+   The event distribution is `MISP_EVENT_DISTRIBUTION` (default `0`, your organisation only), never wider than the dump's TLP allows: AMBER, AMBER+STRICT and RED stay in your organisation, GREEN at most in your community. IOC exports from the IOC Hub use the same rule.
 5. **Automated Signature Correlation:**
    - If **ClamAV** scanned the dumped file and discovered malware, Orochi automatically attaches an `av-signature` object (`software: clamav`, `signature: <signature_name>`) and references it to the file with an `attributed-to` relationship.
    - If **VirusTotal** analysis exists (`<filepath>.vt.json`), detection counts and permalinks are included in the event notes.
@@ -446,22 +447,53 @@ The **Webhook** service dispatches outbound HTTP POST requests to third-party en
   - `Authorization: Bearer <key>`
   - `X-Orochi-Signature: sha256=<hmac-sha256-hex>` (computed over the compact sorted-key UTF-8 JSON request body)
 - **Proxy:** Optional proxy JSON object
+- **Verify ssl:** Enabled by default (`Service.verify_ssl`); uncheck only for internal endpoints using self-signed certificates.
 
 #### Outbound Headers, Payload & Reliable Delivery:
-Every webhook request includes `X-Orochi-Event: <event_type>` and `X-Orochi-Schema: 1.0`, and is dispatched asynchronously with exponential backoff retry (up to 3 attempts on `5xx` or network errors; `4xx` responses are not retried). Every delivery attempt and final status is audited in `TaskLog` (`webhook:<event_type>`).
+Every webhook request includes `X-Orochi-Event: <dump|task|finding>`, `X-Orochi-Schema: 1.0`, `X-Orochi-Event-Schema: orochi.event/v1`, `X-Orochi-Event-Type: <type>` and `X-Orochi-Event-Id: <id>`.
+
+**One delivery per event.** Each event is sent to the webhook **once**, however many users are notified of it: Orochi queues it in an outbox (one *Event delivery* row per event and service, unique on the event `id`) and sends it after the change is saved. Use the event `id` (body or `X-Orochi-Event-Id` header) to de-duplicate on the receiver side if a retry arrives after a timeout. A failed attempt is retried by the scheduler (`cron` service) on its next loops, after 5 min, 15 min, 1 h and 4 h: at most **5 attempts** on network errors, `5xx`, `408` and `429`; any other `4xx` fails at once. Pending and failed deliveries are listed on the **Operations** page and in *Admin › Website › Event deliveries* (with a **Retry the selected deliveries now** action). Errors are stored without the URL path and query, which may hold a token.
+
+The body is an `orochi.event/v1` document plus the legacy keys (`schema_version`, `timestamp`, `event`, `title`, `message`, `user`) and `recipients`, so receivers written for earlier versions keep working. `title` and `message` are plain text. `user` is the user the event is about (`actor`) or, when there is none, the first recipient; `recipients` lists the users who asked for webhook notifications of this event:
 
 ```json
 {
+  "schema": "orochi.event/v1",
+  "id": "5f0c3e9e-2b1a-4c4e-9d6f-0f5b3f1f9a10",
+  "type": "triage.findings",
+  "event": "finding",
+  "occurred_at": "2026-12-03T10:00:00+00:00",
+  "severity": "High",
+  "title": "New triage findings on WS-01-mem",
+  "message": "2 High findings ...",
+  "actor": null,
+  "dump": {"index": "b3c1...", "name": "WS-01-mem", "operating_system": "Windows", "host": "WS-01",
+           "host_criticality": "high", "tlp": "amber", "pap": "green", "risk_score": 72},
+  "case": null,
+  "findings": [{"fingerprint": "9e1f...", "rule_id": "PROC_UNUSUAL_PARENT", "rule_name": "Unusual parent",
+                "severity": "High", "entity": "powershell.exe", "mitre_technique": "T1059.001"}],
+  "url": "https://orochi.example/dump/b3c1.../triage",
+  "data": {"counts": {"High": 2}, "priority": true},
   "schema_version": "1.0",
-  "timestamp": "2026-11-30T12:00:00+00:00",
-  "event": "dump",
-  "title": "Dump Analysis Complete",
-  "message": "Memory dump 'WORKSTATION-01' processing completed successfully.",
-  "user": "analyst_alice"
+  "timestamp": "2026-12-03T10:00:00+00:00",
+  "user": "analyst_alice",
+  "recipients": ["analyst_alice", "analyst_bob"]
 }
 ```
 
-*Events emitted:* `dump` (dump analysis ready) and `task` (general background maintenance or plugin job).
+| `type`            | `event` (legacy) | When |
+| ----------------- | ---------------- | ---- |
+| `triage.findings` | `finding`        | New High/Critical triage findings on a dump (Medium too on high-criticality hosts) |
+| `watchlist.hit`   | `finding`        | New watchlist matches in a plugin result |
+| `workflow.notify` | `finding`        | A workflow playbook reached a **Notify** block |
+| `hunt.finished`   | `task`           | A retro-hunt finished (done, error or hit cap reached) |
+| `dump.status`     | `dump`           | A dump changed status (processed, deleted, ...) |
+| `task.finished`   | `task`           | Any other background task finished |
+| `notification`    | `finding`        | Any other notification |
+
+`url` is absolute when `OROCHI_BASE_URL` is set (Admin > Settings), otherwise a path. `findings` holds at most 50 items.
+
+**Event types filter:** the service's **Event types** field (JSON list) restricts what it receives, e.g. `["triage.*", "watchlist.hit"]`. `family.*` matches every type of the family; an empty list sends everything. The webhook still depends on the users' notification preferences: an event is sent only if at least one of the users notified of it has `notify_via_webhook` enabled (and accepts that kind of notification), and then it is sent once for all of them.
 
 ---
 
@@ -475,6 +507,7 @@ Posts real-time forensic activity notifications directly into a designated Slack
   *(e.g., `https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX`)*
 - **Key:** Leave blank (not required)
 - **Proxy:** Optional proxy JSON object
+- **Verify ssl:** Enabled by default (`Service.verify_ssl`); uncheck only for internal/self-signed Slack-compatible webhooks. Services without a configured URL are skipped.
 
 #### Slack Message Format:
 Orochi formats messages with markdown styling and user attribution:
@@ -570,7 +603,7 @@ These incident response integrations send case data out of Orochi. Leave **Verif
 | **Proxy** | Optional. Add `"provider": "splunk" \| "elastic" \| "sentinel"` to force the format, otherwise it is guessed from the URL (default Splunk).                                                                                                                                          |
 
 What is sent:
-- **Every notification event** (dump processed, task completed) for every user. The SIEM is an organisation audit stream, so personal notification preferences do not apply.
+- **Every event** (`orochi.event/v1`, see [Webhook Notifications](#4-webhook-notifications)) once per occurrence, asynchronously, whoever is notified, through the same outbox and retries as the webhook. The SIEM is an organisation audit stream, so personal notification preferences do not apply. The **Event types** field of the service filters the types it receives (empty = all).
 - **On demand**, a case summary (findings, severity, up to 200 IOCs) from the **SIEM** button of the case page or `POST /api/cases/{id}/siem/forward`.
 
 Formats: Splunk HEC envelope (`sourcetype=orochi:forensics:json`), Elastic Common Schema document (`event.dataset=orochi.forensics`), Sentinel record array (`TimeGenerated`, `Title`, `Severity`, `Payload`).

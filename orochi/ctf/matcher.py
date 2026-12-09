@@ -17,6 +17,26 @@ import json
 import re
 from typing import Any
 
+from orochi.utils import safe_regex
+
+_MAX_REGEX_LEN = 256
+
+
+def regex_safety_error(pattern: str) -> str | None:
+    """Return why an instructor-configured regex is refused, or ``None`` when it is safe to run."""
+    return safe_regex.regex_safety_error(pattern, max_len=_MAX_REGEX_LEN)
+
+
+def criteria_regex_error(criteria: dict[str, Any]) -> str | None:
+    """Validate the optional ``regex`` / ``pattern`` of objective criteria (``None`` when absent or safe)."""
+    pattern = criteria.get("regex") or criteria.get("pattern") if isinstance(criteria, dict) else None
+    return regex_safety_error(str(pattern)) if pattern else None
+
+
+def _safe_regex_search(pattern: str, haystack: str) -> bool:
+    """Run an instructor-configured regex with the bounded engine of :mod:`orochi.utils.safe_regex`."""
+    return safe_regex.safe_search(pattern, haystack, re.IGNORECASE, max_len=_MAX_REGEX_LEN)
+
 
 def _ci_get(row: dict[str, Any], *keys: str) -> Any:
     """Return the first non-empty value among ``keys``, matching row keys case- and whitespace-insensitively."""
@@ -347,10 +367,7 @@ def matches_objective(
     regex_pattern = criteria.get("regex") or criteria.get("pattern")
     if regex_pattern:
         haystack = json.dumps(row, default=str) + " " + (extracted_file or "")
-        try:
-            if not re.search(str(regex_pattern), haystack, re.IGNORECASE):
-                return False
-        except re.error:
+        if not _safe_regex_search(str(regex_pattern), haystack):
             return False
 
     # Tier 1 & Tier 2: Canonical + raw row field matching

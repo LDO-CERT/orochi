@@ -74,6 +74,7 @@ def test_download_symbols_task_success(admin, dump, plugin):
     with (
         patch("orochi.utils.download_symbols.Downloader.download_list") as mock_dl,
         patch("orochi.website.symbols_assistant.distribute_symbols_to_workers") as mock_dist,
+        patch("orochi.utils.volatility_dask_elk.refresh_symbols"),
         patch("orochi.utils.volatility_dask_elk.check_runnable", return_value=True) as mock_chk,
         patch("orochi.website.tasks._send_task_notification") as mock_notify,
     ):
@@ -111,6 +112,7 @@ def test_download_symbols_task_file_cleanup(admin):
     with (
         patch("orochi.utils.download_symbols.Downloader.process_list") as mock_pl,
         patch("orochi.website.symbols_assistant.distribute_symbols_to_workers"),
+        patch("orochi.utils.volatility_dask_elk.refresh_symbols"),
         patch("orochi.website.tasks._send_task_notification"),
     ):
         download_symbols_task.call(

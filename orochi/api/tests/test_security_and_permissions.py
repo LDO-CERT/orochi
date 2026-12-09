@@ -103,6 +103,61 @@ class TestSuperuserDualAuth403:
             )
         assert resp.status_code == 200
 
+    @pytest.mark.parametrize("scopes", [[APIToken.SCOPE_READ], [APIToken.SCOPE_WRITE]])
+    def test_superuser_token_without_admin_scope_returns_403(self, client, admin, scopes):
+        _, raw_token = APIToken.generate_token(user=admin, name="Limited Admin Token", scopes=scopes)
+        with patch("orochi.api.routers.admin.management.call_command") as call_command:
+            resp = client.get(
+                "/api/admin/rules/update",
+                HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+            )
+        assert resp.status_code == 403
+        assert "admin" in resp.json()["detail"]
+        call_command.assert_not_called()
+
+    @pytest.mark.parametrize("scopes", [[APIToken.SCOPE_ADMIN], [APIToken.SCOPE_READ, APIToken.SCOPE_ADMIN], []])
+    def test_superuser_token_with_admin_or_full_scope_succeeds(self, client, admin, scopes):
+        _, raw_token = APIToken.generate_token(user=admin, name="Admin Scoped Token", scopes=scopes)
+        with patch("orochi.api.routers.admin.management.call_command"):
+            resp = client.get(
+                "/api/admin/rules/update",
+                HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+            )
+        assert resp.status_code == 200
+
+    def test_write_scoped_superuser_token_cannot_delete_user(self, client, admin, analyst_user):
+        _, raw_token = APIToken.generate_token(user=admin, name="Write Token", scopes=[APIToken.SCOPE_WRITE])
+        resp = client.delete(
+            f"/api/users/{analyst_user.username}",
+            HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+        )
+        assert resp.status_code == 403
+        assert type(analyst_user).objects.filter(pk=analyst_user.pk).exists()
+
+    def test_superuser_session_still_succeeds(self, client, admin):
+        client.force_login(admin)
+        with patch("orochi.api.routers.admin.management.call_command"):
+            resp = client.get("/api/admin/rules/update")
+        assert resp.status_code == 200
+
+
+class TestAPITokenAllowsAdmin:
+    """Unit tests for APIToken.allows_admin."""
+
+    @pytest.mark.parametrize(
+        ("scopes", "expected"),
+        [
+            ([], True),
+            (["admin"], True),
+            (["read", "admin"], True),
+            (["read"], False),
+            (["write"], False),
+            (["read", "write"], False),
+        ],
+    )
+    def test_allows_admin(self, scopes, expected):
+        assert APIToken(scopes=scopes).allows_admin() is expected
+
 
 class TestCustomRuleIsolation:
     """Verify cross-user isolation on custom YARA rules API."""

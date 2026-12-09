@@ -273,10 +273,10 @@
                                 <i class="fa-regular fa-copy text-[11px]"></i>
                             </button>
                             {% if ioc.corr_dumps > 1 or ioc.corr_cases > 0 %}
-                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-sans font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60" title="Cross-dump / cross-case sightings visible to you">
+                            <a href="{% url 'website:ioc_pivot' ioc_type=ioc.ioc_type %}?value={{ ioc.value|urlencode:'' }}" data-ioc-pivot class="inline-flex hover:underline items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-sans font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60" title="Cross-dump / cross-case sightings visible to you">
                                 <i class="fa-solid fa-diagram-project text-[9px]"></i>
                                 {{ ioc.corr_dumps }} dump{{ ioc.corr_dumps|pluralize }}{% if ioc.corr_cases %} · {{ ioc.corr_cases }} case{{ ioc.corr_cases|pluralize }}{% endif %}
-                            </span>
+                            </a>
                             {% endif %}
                         </div>
                     </td>
@@ -310,6 +310,12 @@
                         {% endif %}
                         {% if ioc.context.offset %}
                         <div class="text-[11px] text-zinc-400 font-mono">Offset: {{ ioc.context.offset }}</div>
+                        {% endif %}
+                        {% if ioc.indicator and ioc.indicator.source %}
+                        <div class="mt-1 flex flex-wrap items-center gap-1">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">Feed: {{ ioc.indicator.source }}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">TLP:{{ ioc.indicator.tlp }}</span>
+                        </div>
                         {% endif %}
                     </td>
                     <td class="p-3 text-xs min-w-[200px]" id="enrich-cell-{{ ioc.id }}">
@@ -428,7 +434,7 @@
     <!-- Panel Footer -->
     <div class="p-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50/50 dark:bg-zinc-900/50">
         <div class="flex items-center gap-2">
-            <span>Showing <strong id="ioc-visible-count" class="text-zinc-800 dark:text-zinc-200 font-mono">{{ iocs.count }}</strong> of <span class="font-mono">{{ iocs.count }}</span> extracted indicators</span>
+            <span>Showing <strong id="ioc-visible-count" class="text-zinc-800 dark:text-zinc-200 font-mono">{{ iocs|length }}</strong> of <span class="font-mono">{{ iocs|length }}</span> extracted indicators</span>
         </div>
 
         <div class="flex items-center gap-2">

@@ -98,197 +98,295 @@ def clean_address(raw_addr: Any) -> tuple[str | None, int | None]:
     return raw_addr, None
 
 
-def extract_dump_iocs(dump: Dump) -> list[DumpIOC]:
-    """Extract IOCs across network, dumped files, YARA hits, and command lines for a dump."""
-    created_or_updated: list[DumpIOC] = []
-    values_qs = Value.objects.filter(result__dump=dump).select_related("result__plugin")
+def _iocs_from_row(plugin_name: str, row: dict):
+    """Yield ``(ioc_type, value, defaults)`` for the indicators in one plugin row (network, hashes, YARA, URLs)."""
+    plugin = plugin_name.lower()
 
-    # Group values by plugin name
-    for val in values_qs.iterator(chunk_size=1000):
-        row = val.value
-        plugin = val.result.plugin.name.lower()
-        if not isinstance(row, dict):
-            continue
-
-        # 1. Network IOCs
-        if "netscan" in plugin or "sockstat" in plugin or "netstat" in plugin:
-            foreign_addr_raw = (
-                row.get("ForeignAddr")
-                or row.get("Foreign Address")
-                or row.get("Destination Addr")
-                or row.get("Remote Address")
-                or row.get("foreign_ip")
-            )
-            foreign_ip, parsed_port = clean_address(foreign_addr_raw)
-            foreign_port = row.get("ForeignPort") or row.get("Foreign Port") or parsed_port
-            local_addr = row.get("LocalAddr") or row.get("Local Address") or row.get("Source Addr")
-            local_port = row.get("LocalPort") or row.get("Local Port")
-            proto = row.get("Proto") or row.get("Protocol") or "TCP"
-            pid = row.get("Pid") or row.get("PID")
-            process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
-
-            if foreign_ip and is_public_ip(foreign_ip):
-                context = {
-                    "pid": pid,
-                    "process": process,
-                    "foreign_port": foreign_port,
-                    "local_addr": local_addr,
-                    "local_port": local_port,
-                    "proto": str(proto),
-                }
-                ioc, _ = DumpIOC.objects.update_or_create(
-                    dump=dump,
-                    ioc_type="ip",
-                    value=foreign_ip,
-                    defaults={
-                        "source_plugin": val.result.plugin.name,
-                        "context": context,
-                    },
-                )
-                created_or_updated.append(ioc)
-
-        # 2. Dumped File Hashes & ClamAV
-        down_path = row.get("down_path")
-        sha256 = row.get("sha256") or row.get("File SHA256") or row.get("SHA256")
-        md5 = row.get("md5") or row.get("File MD5") or row.get("MD5")
-        clamav = row.get("clamav") or row.get("ClamAV")
-        filename = (
-            row.get("File output")
-            or row.get("Filename")
-            or row.get("FileName")
-            or row.get("file_name")
-            or row.get("Name")
+    # 1. Network IOCs
+    if "netscan" in plugin or "sockstat" in plugin or "netstat" in plugin:
+        foreign_addr_raw = (
+            row.get("ForeignAddr")
+            or row.get("Foreign Address")
+            or row.get("Destination Addr")
+            or row.get("Remote Address")
+            or row.get("foreign_ip")
         )
+        foreign_ip, parsed_port = clean_address(foreign_addr_raw)
+        foreign_port = row.get("ForeignPort") or row.get("Foreign Port") or parsed_port
+        local_addr = row.get("LocalAddr") or row.get("Local Address") or row.get("Source Addr")
+        local_port = row.get("LocalPort") or row.get("Local Port")
+        proto = row.get("Proto") or row.get("Protocol") or "TCP"
         pid = row.get("Pid") or row.get("PID")
         process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
 
-        if sha256 and isinstance(sha256, str) and len(sha256) == 64 and sha256 != "-" and not sha256.startswith("0000"):
+        if foreign_ip and is_public_ip(foreign_ip):
             context = {
                 "pid": pid,
                 "process": process,
-                "filename": filename,
-                "down_path": down_path if down_path != "-" else None,
-                "clamav": clamav if clamav != "-" else None,
+                "foreign_port": foreign_port,
+                "local_addr": local_addr,
+                "local_port": local_port,
+                "proto": str(proto),
             }
-            is_mal = bool(clamav and clamav != "-")
-            threat_score = 90 if is_mal else 0
-            ioc, _ = DumpIOC.objects.update_or_create(
-                dump=dump,
-                ioc_type="hash_sha256",
-                value=sha256.lower(),
-                defaults={
-                    "source_plugin": val.result.plugin.name,
+            yield (
+                "ip",
+                foreign_ip,
+                {
+                    "source_plugin": plugin_name,
                     "context": context,
-                    "is_malicious": is_mal,
-                    "threat_score": threat_score,
                 },
             )
-            created_or_updated.append(ioc)
 
-        if md5 and isinstance(md5, str) and len(md5) == 32 and md5 != "-" and not md5.startswith("0000"):
+    # 2. Dumped File Hashes & ClamAV
+    down_path = row.get("down_path")
+    sha256 = row.get("sha256") or row.get("File SHA256") or row.get("SHA256")
+    md5 = row.get("md5") or row.get("File MD5") or row.get("MD5")
+    clamav = row.get("clamav") or row.get("ClamAV")
+    filename = (
+        row.get("File output") or row.get("Filename") or row.get("FileName") or row.get("file_name") or row.get("Name")
+    )
+    pid = row.get("Pid") or row.get("PID")
+    process = row.get("Owner") or row.get("Process") or row.get("ImageFileName")
+
+    if sha256 and isinstance(sha256, str) and len(sha256) == 64 and sha256 != "-" and not sha256.startswith("0000"):
+        context = {
+            "pid": pid,
+            "process": process,
+            "filename": filename,
+            "down_path": down_path if down_path != "-" else None,
+            "clamav": clamav if clamav != "-" else None,
+        }
+        is_mal = bool(clamav and clamav != "-")
+        threat_score = 90 if is_mal else 0
+        yield (
+            "hash_sha256",
+            sha256.lower(),
+            {
+                "source_plugin": plugin_name,
+                "context": context,
+                "is_malicious": is_mal,
+                "threat_score": threat_score,
+            },
+        )
+
+    if md5 and isinstance(md5, str) and len(md5) == 32 and md5 != "-" and not md5.startswith("0000"):
+        context = {
+            "pid": pid,
+            "process": process,
+            "filename": filename,
+            "down_path": down_path if down_path != "-" else None,
+            "clamav": clamav if clamav != "-" else None,
+        }
+        is_mal = bool(clamav and clamav != "-")
+        threat_score = 90 if is_mal else 0
+        yield (
+            "hash_md5",
+            md5.lower(),
+            {
+                "source_plugin": plugin_name,
+                "context": context,
+                "is_malicious": is_mal,
+                "threat_score": threat_score,
+            },
+        )
+
+    # 3. YARA Rules
+    if "yara" in plugin:
+        rule_name = row.get("Rule") or row.get("rule")
+        offset = row.get("Offset") or row.get("offset")
+        hexdump = row.get("Hexdump") or row.get("Value") or ""
+        pid = row.get("Pid") or row.get("PID")
+        process = row.get("Process") or row.get("ImageFileName")
+
+        if rule_name and isinstance(rule_name, str) and len(rule_name) > 1:
             context = {
                 "pid": pid,
                 "process": process,
-                "filename": filename,
-                "down_path": down_path if down_path != "-" else None,
-                "clamav": clamav if clamav != "-" else None,
+                "offset": hex(offset) if isinstance(offset, int) else str(offset),
+                "hexdump": str(hexdump)[:120],
             }
-            is_mal = bool(clamav and clamav != "-")
-            threat_score = 90 if is_mal else 0
-            ioc, _ = DumpIOC.objects.update_or_create(
-                dump=dump,
-                ioc_type="hash_md5",
-                value=md5.lower(),
-                defaults={
-                    "source_plugin": val.result.plugin.name,
+            yield (
+                "yara",
+                rule_name,
+                {
+                    "source_plugin": plugin_name,
                     "context": context,
-                    "is_malicious": is_mal,
-                    "threat_score": threat_score,
+                    "is_malicious": True,
+                    "threat_score": 80,
                 },
             )
-            created_or_updated.append(ioc)
 
-        # 3. YARA Rules
-        if "yara" in plugin:
-            rule_name = row.get("Rule") or row.get("rule")
-            offset = row.get("Offset") or row.get("offset")
-            hexdump = row.get("Hexdump") or row.get("Value") or ""
+    # 4. Command line URLs & Domains
+    if "cmdline" in plugin or "consoles" in plugin:
+        args = row.get("Args") or row.get("args") or row.get("CommandLine") or ""
+        if isinstance(args, str) and len(args) > 5:
             pid = row.get("Pid") or row.get("PID")
             process = row.get("Process") or row.get("ImageFileName")
 
-            if rule_name and isinstance(rule_name, str) and len(rule_name) > 1:
-                context = {
-                    "pid": pid,
-                    "process": process,
-                    "offset": hex(offset) if isinstance(offset, int) else str(offset),
-                    "hexdump": str(hexdump)[:120],
-                }
-                ioc, _ = DumpIOC.objects.update_or_create(
-                    dump=dump,
-                    ioc_type="yara",
-                    value=rule_name,
-                    defaults={
-                        "source_plugin": val.result.plugin.name,
-                        "context": context,
-                        "is_malicious": True,
-                        "threat_score": 80,
-                    },
-                )
-                created_or_updated.append(ioc)
+            for url in URL_REGEX.findall(args):
+                if len(url) < 500:
+                    yield (
+                        "url",
+                        url,
+                        {
+                            "source_plugin": plugin_name,
+                            "context": {"pid": pid, "process": process},
+                        },
+                    )
 
-        # 4. Command line URLs & Domains
-        if "cmdline" in plugin or "consoles" in plugin:
-            args = row.get("Args") or row.get("args") or row.get("CommandLine") or ""
-            if isinstance(args, str) and len(args) > 5:
-                pid = row.get("Pid") or row.get("PID")
-                process = row.get("Process") or row.get("ImageFileName")
+            for dom in DOMAIN_REGEX.findall(args):
+                dom_clean = dom.lower()
+                if not dom_clean.endswith(".exe") and not dom_clean.endswith(".dll") and len(dom_clean) < 250:
+                    yield (
+                        "domain",
+                        dom_clean,
+                        {
+                            "source_plugin": plugin_name,
+                            "context": {"pid": pid, "process": process},
+                        },
+                    )
 
-                for url in URL_REGEX.findall(args):
-                    if len(url) < 500:
-                        ioc, _ = DumpIOC.objects.update_or_create(
-                            dump=dump,
-                            ioc_type="url",
-                            value=url,
-                            defaults={
-                                "source_plugin": val.result.plugin.name,
-                                "context": {"pid": pid, "process": process},
-                            },
-                        )
-                        created_or_updated.append(ioc)
 
-                for dom in DOMAIN_REGEX.findall(args):
-                    dom_clean = dom.lower()
-                    if not dom_clean.endswith(".exe") and not dom_clean.endswith(".dll") and len(dom_clean) < 250:
-                        ioc, _ = DumpIOC.objects.update_or_create(
-                            dump=dump,
-                            ioc_type="domain",
-                            value=dom_clean,
-                            defaults={
-                                "source_plugin": val.result.plugin.name,
-                                "context": {"pid": pid, "process": process},
-                            },
-                        )
-                        created_or_updated.append(ioc)
+def _save_iocs(dump: Dump, found) -> list[DumpIOC]:
+    """Bulk-upsert indicators for ``dump`` (ARC-1): one write batch per (type, value), last row wins."""
+    from django.db.models import Q
+
+    unique = {(ioc_type, value): defaults for ioc_type, value, defaults in found}
+    if not unique:
+        return []
+    # Like update_or_create(defaults=...): a field is overwritten only when the extractor supplied it (YARA hits
+    # carry is_malicious/threat_score, network rows do not), so rows are upserted in groups of identical fields.
+    groups: dict[tuple[str, ...], list[DumpIOC]] = {}
+    for (ioc_type, value), defaults in unique.items():
+        fields = tuple(sorted({"source_plugin", "context", *defaults}))
+        attrs = {"source_plugin": "", **defaults}
+        attrs["context"] = attrs.get("context") or {}
+        groups.setdefault(fields, []).append(DumpIOC(dump=dump, ioc_type=ioc_type, value=value, **attrs))
+    for fields, rows in groups.items():
+        DumpIOC.objects.bulk_create(
+            rows,
+            batch_size=500,
+            update_conflicts=True,
+            unique_fields=["dump", "ioc_type", "value"],
+            update_fields=list(fields),
+        )
+    saved: list[DumpIOC] = []
+    keys = list(unique.keys())
+    for i in range(0, len(keys), 200):
+        q = Q()
+        for ioc_type, value in keys[i : i + 200]:
+            q |= Q(ioc_type=ioc_type, value=value)
+        saved.extend(DumpIOC.objects.filter(dump=dump).filter(q).select_related("indicator"))
+    return saved
+
+
+def bulk_sync_dump_ioc_indicators(iocs: list[DumpIOC]) -> None:
+    """Link a batch of DumpIOC rows to their canonical global Indicator and inherit fresh enrichment (ARC-1)."""
+    from django.db.models import Q
+
+    from orochi.website.models import Indicator
+
+    if not iocs:
+        return
+    pairs = {(ioc.ioc_type, ioc.value): ioc for ioc in iocs}
+    Indicator.objects.bulk_create(
+        [
+            Indicator(
+                ioc_type=ioc_type,
+                value=value,
+                enrichment=ioc.enrichment or {},
+                is_malicious=bool(ioc.is_malicious),
+                threat_score=int(ioc.threat_score or 0),
+            )
+            for (ioc_type, value), ioc in pairs.items()
+        ],
+        batch_size=500,
+        ignore_conflicts=True,
+    )
+    indicators: dict[tuple[str, str], Indicator] = {}
+    keys = list(pairs.keys())
+    for i in range(0, len(keys), 200):
+        q = Q()
+        for ioc_type, value in keys[i : i + 200]:
+            q |= Q(ioc_type=ioc_type, value=value)
+        for ind in Indicator.objects.filter(q):
+            indicators[(ind.ioc_type, ind.value)] = ind
+
+    to_update: list[DumpIOC] = []
+    for ioc in iocs:
+        indicator = indicators.get((ioc.ioc_type, ioc.value))
+        if indicator is None:
+            continue
+        changed = False
+        if ioc.indicator_id != indicator.pk:
+            ioc.indicator = indicator
+            changed = True
+        if _indicator_cache_is_fresh(indicator) and not ioc.enrichment:
+            ioc.enrichment = dict(indicator.enrichment)
+            ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+            ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+            changed = True
+        if changed:
+            to_update.append(ioc)
+    if to_update:
+        DumpIOC.objects.bulk_update(
+            to_update,
+            fields=["indicator", "enrichment", "is_malicious", "threat_score"],
+            batch_size=500,
+        )
+
+
+def extract_result_iocs(result) -> list[DumpIOC]:
+    """Extract the indicators of one plugin result (P1 phase 0: run when the result finishes, so workflows and
+    automations see the IOCs without anyone opening the IOC Hub). Returns the new or updated DumpIOCs."""
+    plugin_name = result.plugin.name
+    found = []
+    for row in Value.objects.filter(result=result).values_list("value", flat=True).iterator(chunk_size=1000):
+        if isinstance(row, dict):
+            found.extend(_iocs_from_row(plugin_name, row))
+    saved = _save_iocs(result.dump, found)
+    bulk_sync_dump_ioc_indicators(saved)
+    if saved:
+        try:
+            from orochi.website.ioc_feeds import match_ioc_watchlists_on_dump
+
+            match_ioc_watchlists_on_dump(result.dump, result=result)
+        except Exception:
+            logger.debug("IOC watchlist matching skipped for result %s", result.pk, exc_info=True)
+    return saved
+
+
+def extract_dump_iocs(dump: Dump) -> list[DumpIOC]:
+    """Extract IOCs across network, dumped files, YARA hits, and command lines for a dump."""
+    values_qs = Value.objects.filter(result__dump=dump).select_related("result__plugin")
+    found = []
+    for val in values_qs.iterator(chunk_size=1000):
+        if isinstance(val.value, dict):
+            found.extend(_iocs_from_row(val.result.plugin.name, val.value))
 
     # 5. Extract URLs/Domains from DumpSecret records
     for secret in DumpSecret.objects.filter(dump=dump):
         if secret.matched_data:
             for url in URL_REGEX.findall(secret.matched_data):
                 if len(url) < 500:
-                    ioc, _ = DumpIOC.objects.update_or_create(
-                        dump=dump,
-                        ioc_type="url",
-                        value=url,
-                        defaults={
-                            "source_plugin": f"Secrets Scanner ({secret.rule_name})",
-                            "context": {"pid": secret.pid, "process": secret.process_name, "category": secret.category},
-                        },
+                    found.append(
+                        (
+                            "url",
+                            url,
+                            {
+                                "source_plugin": f"Secrets Scanner ({secret.rule_name})",
+                                "context": {
+                                    "pid": secret.pid,
+                                    "process": secret.process_name,
+                                    "category": secret.category,
+                                },
+                            },
+                        )
                     )
-                    created_or_updated.append(ioc)
 
-    all_iocs = list(DumpIOC.objects.filter(dump=dump))
-    for ioc in all_iocs:
-        sync_dump_ioc_indicator(ioc)
+    _save_iocs(dump, found)
+    all_iocs = list(DumpIOC.objects.filter(dump=dump).select_related("indicator"))
+    bulk_sync_dump_ioc_indicators(all_iocs)
     return all_iocs
 
 
@@ -407,6 +505,64 @@ def compute_ioc_cross_correlations(user, iocs: list[DumpIOC]) -> dict[int, dict[
             c_ids.update(dump_to_cases.get(d_id, set()))
         correlations[ioc.pk] = {"dump_count": len(d_ids), "case_count": len(c_ids)}
     return correlations
+
+
+def ioc_pivot(user, ioc_type: str, value: str, *, limit: int = 500) -> dict[str, Any]:
+    """Every sighting of one IOC in the dumps ``user`` can see, with host, cases and row context (P3).
+
+    Dumps the user cannot see are left out entirely, not counted: the pivot never reveals that an IOC exists
+    elsewhere on the platform.
+    """
+    from collections import defaultdict
+
+    from django.db.models import Q
+    from guardian.shortcuts import get_objects_for_user
+
+    from orochi.website.models import Case, Evidence
+
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump)
+    sightings = list(
+        DumpIOC.objects.filter(ioc_type=ioc_type, value=value, dump__in=visible)
+        .select_related("dump", "dump__host")
+        .order_by("-dump__created_at", "source_plugin")[:limit]
+    )
+    dump_ids = {s.dump_id for s in sightings}
+
+    cases_qs = (
+        Case.objects.all()
+        if getattr(user, "is_superuser", False)
+        else Case.objects.filter(Q(user=user) | Q(collaborators=user)).distinct()
+    )
+    dump_cases: dict[int, set[int]] = defaultdict(set)
+    cases_by_id = {}
+    if dump_ids:
+        for case in cases_qs.filter(Q(evidences__dump_id__in=dump_ids) | Q(folder__dump__pk__in=dump_ids)).distinct():
+            cases_by_id[case.pk] = case
+        for dump_id, case_id in Evidence.objects.filter(case_id__in=cases_by_id, dump_id__in=dump_ids).values_list(
+            "dump_id", "case_id"
+        ):
+            dump_cases[dump_id].add(case_id)
+        for case in cases_by_id.values():
+            if case.folder_id:
+                for dump_id in Dump.objects.filter(pk__in=dump_ids, folder_id=case.folder_id).values_list(
+                    "pk", flat=True
+                ):
+                    dump_cases[dump_id].add(case.pk)
+
+    for s in sightings:
+        s.cases = sorted((cases_by_id[c] for c in dump_cases.get(s.dump_id, ())), key=lambda c: c.name)
+
+    hosts = sorted({s.dump.host.name for s in sightings if s.dump.host_id})
+    return {
+        "ioc_type": ioc_type,
+        "value": value,
+        "sightings": sightings,
+        "dump_count": len(dump_ids),
+        "host_names": hosts,
+        "cases": sorted(cases_by_id.values(), key=lambda c: c.name),
+        "malicious": any(s.is_malicious for s in sightings),
+        "truncated": len(sightings) >= limit,
+    }
 
 
 def _get_with_rate_limit_retry(
@@ -666,18 +822,23 @@ def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> 
     except Service.DoesNotExist:
         raise ValueError("MISP service is not configured in Admin > Services.")
 
+    from orochi.website.tlp import guard_external_export, misp_distribution, misp_tags
+
+    guard_external_export(dump.tlp, "MISP", user=author, target=f"dump:{dump.index}", iocs=len(iocs))
     proxy_dict = misp_info.proxy if (misp_info.proxy and isinstance(misp_info.proxy, dict)) else None
     misp = PyMISP(misp_info.url, misp_info.decrypted_key, ssl=misp_info.verify_ssl, proxies=proxy_dict)
 
     event = MISPEvent()
     event.info = f"[Orochi] Threat Intel IOC Report: {dump.name}"
-    event.distribution = 0  # Your organisation only
+    event.distribution = misp_distribution(dump.tlp)  # MISP_EVENT_DISTRIBUTION, capped by the TLP
     event.threat_level_id = 1 if dump.risk_score >= 75 else 2 if dump.risk_score >= 50 else 3
     event.analysis = 2  # Completed
 
     event.add_tag("orochi")
     event.add_tag("memory-forensics")
     event.add_tag("threat-intel")
+    for tag in misp_tags(dump.tlp, dump.pap):
+        event.add_tag(tag)
     if dump.operating_system:
         event.add_tag(f"os:{dump.operating_system}")
 
@@ -815,5 +976,7 @@ def export_iocs_to_stix(dump: Dump, iocs: list[DumpIOC]) -> dict[str, Any]:
             )
             objects.append(indicator_obj)
 
+    from orochi.website.tlp import apply_stix_marking
+
     bundle = stix2.Bundle(objects=objects, allow_custom=False)
-    return json.loads(bundle.serialize())
+    return apply_stix_marking(json.loads(bundle.serialize()), dump.tlp)

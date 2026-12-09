@@ -27,12 +27,64 @@
     modal.classList.add("flex");
     modal.setAttribute("aria-hidden", "false");
   };
+  // Triage bulk bar (U2): tick every finding card currently visible after the search/severity filters
+  handlers.triageSelectAll = function () {
+    var boxes = document.querySelectorAll(".triage-finding-card .triage-select");
+    var visible = Array.prototype.filter.call(boxes, function (box) {
+      return box.closest(".triage-finding-card").offsetParent !== null;
+    });
+    var check = visible.some(function (box) { return !box.checked; });
+    visible.forEach(function (box) { box.checked = check; });
+  };
   handlers.closeModal = function (el) {
     var modal = document.getElementById(el.dataset.modalTarget || "modal-update");
     if (!modal) return;
     modal.classList.add("hidden");
     modal.classList.remove("flex");
     modal.setAttribute("aria-hidden", "true");
+  };
+  // UX-3: Triage suppression <dialog> requiring reason and scope
+  handlers.openSuppressDialog = function (el) {
+    var dlg = document.getElementById("triage-suppress-dialog");
+    if (!dlg) return;
+    var form = dlg.querySelector("form");
+    var url = el.dataset.suppressUrl || "";
+    var ruleLabel = dlg.querySelector("[data-suppress-rule-label]");
+    if (ruleLabel) ruleLabel.textContent = el.dataset.ruleName || "";
+    if (form && url) {
+      form.setAttribute("hx-post", url);
+      form.setAttribute("action", url);
+      if (el.dataset.hxTarget) {
+        form.setAttribute("hx-target", el.dataset.hxTarget);
+      }
+      var scopeSel = form.querySelector('select[name="suppression_scope"]');
+      if (scopeSel && el.dataset.defaultScope) {
+        scopeSel.value = el.dataset.defaultScope;
+      }
+      var caseInput = form.querySelector('input[name="suppression_case_id"]');
+      if (caseInput) {
+        caseInput.value = el.dataset.defaultCaseId || "";
+      }
+      var reasonInput = form.querySelector('input[name="disposition_note"]');
+      if (reasonInput) reasonInput.value = "";
+      if (window.htmx && typeof window.htmx.process === "function") {
+        window.htmx.process(form);
+      }
+    }
+    if (typeof dlg.showModal === "function") {
+      dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "");
+    }
+  };
+  handlers.closeSuppressDialog = function () {
+    var dlg = document.getElementById("triage-suppress-dialog");
+    if (!dlg) return;
+    if (typeof dlg.close === "function") {
+      dlg.close();
+    } else {
+      dlg.removeAttribute("open");
+    }
   };
 
   window.OrochiActions = {

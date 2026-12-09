@@ -40,7 +40,9 @@
 
   function initSidebarTabs(hasCase) {
     var KEY = "orochi-sidebar-tab";
-    var tabs = document.querySelectorAll("[data-sidebar-tab]");
+    // Only the sidebar's own tabs get the active style and aria-selected: the navbar "Cases" links also carry
+    // data-sidebar-tab, but they just call showSidebarTab (orochi_csp.js) and must keep their own look
+    var tabs = document.querySelectorAll('[role="tab"][data-sidebar-tab]');
     if (!tabs.length) return;
 
     var show = function (name) {

@@ -1,0 +1,18 @@
+{% if chips %}
+<div class="flex flex-wrap items-center gap-1.5">
+  {% for c in chips %}
+  <span class="inline-flex items-baseline gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-mono max-w-[320px] truncate {% if c.matched %}bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-zinc-900 dark:text-zinc-100{% else %}bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300{% endif %}" title="{{ c.key }}: {{ c.value }}">
+    <span class="text-[10px] font-sans font-semibold text-zinc-400 dark:text-zinc-500">{{ c.key }}</span>
+    <span class="truncate">{{ c.highlighted|safe }}</span>
+  </span>
+  {% endfor %}
+  {% if raw_json %}
+  <details class="inline-block">
+    <summary class="cursor-pointer inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 list-none">JSON</summary>
+    <pre class="mt-1.5 p-2.5 rounded-lg bg-zinc-900 text-zinc-100 text-[11px] font-mono max-w-2xl max-h-64 overflow-auto whitespace-pre-wrap border border-zinc-700">{{ raw_json }}</pre>
+  </details>
+  {% endif %}
+</div>
+{% else %}
+<span class="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 break-all">{{ fallback_text }}</span>
+{% endif %}

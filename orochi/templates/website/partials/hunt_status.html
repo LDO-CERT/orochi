@@ -1,0 +1,2 @@
+<span data-hunt-status="{{ run.status }}" class="px-2 py-0.5 rounded-full text-[11px] font-semibold
+  {% if run.status == 'done' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300{% elif run.status == 'error' %}bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300{% elif run.status == 'cancelled' %}bg-zinc-100 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300{% else %}bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300{% endif %}">{{ run.get_status_display }}{% if run.is_active %} {{ run.progress }}%{% endif %}</span>

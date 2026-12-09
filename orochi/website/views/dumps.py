@@ -97,6 +97,9 @@ from orochi.website.views.hubs import (
 
 logger = logging.getLogger(__name__)
 
+# Dump indexes accepted in the ``pks`` segment of ``api/dumps/<pks>/plugin/<name>/execute``
+_INDEX_RE = re.compile(r"[A-Za-z0-9_.-]+")
+
 
 def _views_pkg():
     """The ``orochi.website.views`` package, so tests can patch helpers exposed there."""
@@ -116,11 +119,21 @@ def parameters(request):
     elif not has_role(request.user, ROLE_ANALYST):
         return HttpResponseForbidden("Permission Denied: Execution restricted for this plugin.")
 
+    from orochi.website.models import ValueAnnotation
+
+    indexes = [i for i in request.GET.getlist("selected_indexes[]") if i]
+    if not plugin_name or "/" in plugin_name or not indexes or not all(_INDEX_RE.fullmatch(i) for i in indexes):
+        # The form posts to /api/dumps/<pks>/plugin/<name>/execute: without both it cannot be built (was HTTP 500)
+        return HttpResponseBadRequest("Select at least one dump and a plugin.")
     context = {
         "form": ParametersForm(dynamic_fields=get_parameters(plugin_name)),
         "plugin_name": plugin_name,
         "plugin_obj": plugin,
-        "pks": ",".join(request.GET.getlist("selected_indexes[]")),
+        "pks": ",".join(indexes),
+        # U3: the re-run replaces the rows; annotations follow identical rows, the others become orphaned
+        "annotation_count": ValueAnnotation.objects.filter(
+            result__plugin__name=plugin_name, result__dump__index__in=indexes, value__isnull=False
+        ).count(),
     }
 
     if getattr(request, "htmx", False):
@@ -369,7 +382,13 @@ def _render_result_history(request, plugin, indexes, message=None):
         .order_by("dump__name")
     )
     entries = [
-        (r, list(ResultRun.objects.filter(result=r).select_related("user", "snapshot_deleted_by"))) for r in results
+        (
+            r,
+            list(ResultRun.objects.filter(result=r).select_related("user", "snapshot_deleted_by")),
+            # U3: annotations whose row did not come back after a re-run (or that wait for the run to finish)
+            list(r.annotations.filter(value__isnull=True).select_related("user").order_by("-created_at")[:200]),
+        )
+        for r in results
     ]
     response = render(
         request,
@@ -502,16 +521,18 @@ def export_plugin_result(request):
     if not indexes or not plugin_name:
         return HttpResponseBadRequest("Missing required parameters: indexes and plugin.")
     if fmt not in ("csv", "json", "xlsx", "xml"):
-        return HttpResponseBadRequest(f"Unsupported export format: {fmt}")
+        return HttpResponseBadRequest(
+            "Unsupported export format. Allowed formats: csv, json, xlsx, xml.",
+            content_type="text/plain",
+        )
 
     plugin = get_object_or_404(Plugin, name=plugin_name)
     allowed_dumps = get_objects_for_user(request.user, "website.can_see")
     dumps = list(Dump.objects.filter(index__in=indexes).order_by("name"))
     if not dumps:
         return HttpResponseNotFound("Dump not found.")
-    for dump in dumps:
-        if dump not in allowed_dumps:
-            return HttpResponse("Unauthorized", status=403)
+    if allowed_dumps.filter(pk__in=[d.pk for d in dumps]).count() != len(dumps):
+        return HttpResponse("Unauthorized", status=403)
 
     qs = Value.objects.filter(
         result__dump__in=dumps,
@@ -911,8 +932,9 @@ def get_hex(request, index):
         start = int(request.GET.get("start", 0)) * 16
         draw = int(request.GET.get("draw", 0))
         length = int(request.GET.get("length", 50)) * 16
-    except ValueError as e:
-        return JsonResponse({"status_code": 404, "error": str(e)})
+    except ValueError:
+        logger.warning("get_hex: invalid pagination parameters for %s", index, exc_info=True)
+        return JsonResponse({"status_code": 404, "error": "Invalid pagination parameters."})
 
     if length <= 0:
         length = 50 * 16
@@ -1179,8 +1201,10 @@ def export(request):
         proxy_dict = misp_info.proxy if (misp_info.proxy and isinstance(misp_info.proxy, dict)) else None
         misp = _views_pkg().PyMISP(misp_info.url, misp_info.decrypted_key, misp_info.verify_ssl, proxies=proxy_dict)
         event = MISPEvent()
+        from orochi.website.tlp import misp_distribution
+
         event.info = f"From orochi: {plugin.name}@{dump.name}"
-        event.distribution = 0
+        event.distribution = misp_distribution(dump.tlp)
         event.threat_level_id = 1 if dump.risk_score >= 75 else 2 if dump.risk_score >= 50 else 3
         event.analysis = 2
         event.add_tag("orochi")

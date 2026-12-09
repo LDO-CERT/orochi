@@ -38,6 +38,53 @@ def canonical_rows_hash(rows: Iterable[dict]) -> tuple[str, int]:
     return digest.hexdigest(), count
 
 
+def row_hash(row) -> str:
+    """SHA-256 of one row in canonical JSON: the key that re-attaches annotations after a re-run (U3)."""
+    return hashlib.sha256(json.dumps(row, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def detach_annotations(result) -> int:
+    """Before the rows of ``result`` are deleted: keep each annotated row's hash and content on its annotations."""
+    from orochi.website.models import ValueAnnotation
+
+    annotations = list(ValueAnnotation.objects.filter(value__result=result).select_related("value"))
+    for annotation in annotations:
+        annotation.result_id = result.pk
+        annotation.row = annotation.value.value
+        annotation.row_sha256 = row_hash(annotation.value.value)
+        annotation.value = None
+    ValueAnnotation.objects.bulk_update(annotations, ["result", "row", "row_sha256", "value"], batch_size=1000)
+    return len(annotations)
+
+
+def reattach_annotations(result) -> dict[str, int]:
+    """After new rows are stored: link detached annotations to the identical new row (same canonical hash).
+
+    Annotations whose row is gone are marked ``orphaned``: they stay readable, with the original row, in the
+    run history of the plugin.
+    """
+    from orochi.website.models import Value, ValueAnnotation
+
+    pending = list(ValueAnnotation.objects.filter(result=result, value__isnull=True))
+    if not pending:
+        return {"reattached": 0, "orphaned": 0}
+    wanted = {a.row_sha256 for a in pending if a.row_sha256}
+    by_hash: dict[str, int] = {}
+    for pk, row in Value.objects.filter(result=result).order_by("pk").values_list("pk", "value").iterator(2000):
+        digest = row_hash(row)
+        if digest in wanted and digest not in by_hash:
+            by_hash[digest] = pk
+            if len(by_hash) == len(wanted):
+                break
+    reattached = 0
+    for annotation in pending:
+        annotation.value_id = by_hash.get(annotation.row_sha256)
+        annotation.orphaned = annotation.value_id is None
+        reattached += 0 if annotation.orphaned else 1
+    ValueAnnotation.objects.bulk_update(pending, ["value", "orphaned"], batch_size=1000)
+    return {"reattached": reattached, "orphaned": len(pending) - reattached}
+
+
 def _next_number(result) -> int:
     return (result.runs.aggregate(n=Max("number"))["n"] or 0) + 1
 
@@ -153,6 +200,7 @@ def archive_and_clear(result, *, user_pk=None, reason: str = "re-run"):
         logger.warning("Rows of %s run %s changed since the run stored them", result, run.number)
     with transaction.atomic():
         run.save()
+        detach_annotations(result)
         rows_qs.delete()
     logger.info("Archived %s rows of %s (run %s, %s) to %s", count, result, run.number, reason, path)
     return run

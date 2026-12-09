@@ -37,6 +37,9 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
     - [Unmistakable Dump Selection Recognition](#unmistakable-dump-selection-recognition)
   - [Cross-Dump Global Search](#cross-dump-global-search)
   - [Watchlists](#watchlists)
+  - [Retro-Hunt](#retro-hunt)
+  - [IOC Pivot](#ioc-pivot)
+  - [Hosts directory](#hosts-directory)
   - [Comparing Plugin Results \& Temporal Diff](#comparing-plugin-results--temporal-diff)
     - [1. Single Plugin JSON Diff (Compare-2-Results)](#1-single-plugin-json-diff-compare-2-results)
     - [2. Temporal Diff — Same Host T1 vs T2](#2-temporal-diff--same-host-t1-vs-t2)
@@ -179,7 +182,7 @@ Orochi enforces role-based execution boundaries (`Admin`, `Analyst`, `Reviewer`,
 | **Admin** (superuser/staff or `Admin` group)         | Everything, including the Django Admin, Symbols, plugin install and admin API endpoints.                                                                                                                                                    |
 | **Analyst** (default for users without a role group) | Upload, edit and delete the dumps they can see, run plugins whose minimum role is Analyst, work on cases.                                                                                                                                   |
 | **Reviewer**                                         | Open the dumps shared with them, create folders and cases, add evidence, findings and annotations; no upload, edit or delete of dumps and no plugin runs unless a plugin's minimum role is Reviewer or an Admin grants an override.         |
-| **ReadOnly**                                         | Browse shared dumps and the cases they collaborate on, and view `/playbooks` in Read-Only Mode; every create, edit, delete, or run action (including YARA Rules management at `/users/<username>/rules/`) is hidden and refused (HTTP 403). |
+| **ReadOnly**                                         | Browse shared dumps and the cases they collaborate on, and view `/playbooks` and `/watchlists` in Read-Only Mode; every create, edit, delete, or run action (including YARA Rules management at `/users/<username>/rules/`) is hidden and refused (HTTP 403). |
 
 - **Role Hierarchy**: Users assigned the **Analyst** role can execute standard analysis plugins (`PsList`, `NetScan`, `Malfind`, `Bash`, etc.). Intensive dumping plugins (such as `windows.dumpfiles.DumpFiles` and `windows.vadyarascan.VadYaraScan`) require **Admin** role or an explicit user override.
 - **Permission Badges & 403 Enforcement**: In the left sidebar dump tree, plugins that your account is not authorized to execute display a locked icon (🔒). Attempting to trigger a restricted plugin or open an Admin-only page (such as Symbols upload) while signed in returns an explicit **HTTP 403 Forbidden** response rather than redirecting to login.
@@ -283,7 +286,7 @@ To upload a memory dump:
 
 ### Folder Organization & Autocomplete
 
-The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on.
+The left sidebar has two tabs: **Workbench** (dumps and the plugins you can run on the selected ones) and **Cases**. The last tab used is remembered in your browser; a case page opens on Cases, and **Cases** in the top bar switches to it. In the top bar each entry keeps one colour (Cases purple, Plugins green, Symbols amber, CTF fuchsia, Playbooks indigo, Rules rose, Watchlists cyan), shown on hover and on the page you are on. The entries are shown in the bar on windows at least 1440 px wide; on narrower windows they move to the menu (☰) that opens below the bar. ReadOnly users only get **Cases** there, from 1440 px, and open the other pages they may view by URL (`/playbooks`, `/watchlists`, `/ctf/challenges`); the `Ctrl+K` `>` commands also include *Go to Playbooks* and *Go to CTF Challenges*. **Retro-Hunt** (crosshairs) and **Hosts** (server) follow Watchlists in the bar as icons, with their label from 1680 px; they are also in the ☰ menu, in `Ctrl+K` `>` *Go to Hosts* / *Go to Retro-Hunt*, on the **Retro-Hunt** button of Watchlists and on the back arrow of a host page.
 
 Orochi allows you to organize multiple memory dumps into collapsible folders in the sidebar:
 
@@ -298,6 +301,10 @@ Orochi allows you to organize multiple memory dumps into collapsible folders in 
 ![Verify Integrity in the dump menu](images/117_dump_verify_integrity.png)
 
 When a dump is uploaded, Orochi hashes the file exactly as received (before extraction) and, after extraction, the memory image; an uploaded archive is also kept as received in the dump folder. **Verify Integrity** re-hashes the image and the kept original in the background and notifies you of the outcome; a mismatch is notified to everyone who can see the dump. Every check is recorded (`GET /api/dumps/{index}/integrity`, `POST /api/dumps/{index}/verify`) and exported in the case bundle's custody log.
+
+### TLP & PAP marking
+
+Cases and dumps carry a **TLP 2.0** (`clear`, `green`, `amber`, `amber+strict`, `red`) and a **PAP** (`clear`, `green`, `amber`, `red`) marking, shown as a badge on the case and on the dump information panel and set in the case and dump edit forms (new ones get the instance default, usually *green*). A case is marked with the most restrictive level among itself and its dumps. Exports carry the marking: STIX bundles (TLP marking definitions), MISP events (`tlp:` / `PAP:` tags), TheHive cases, SIEM events, the Markdown and PDF reports (banner) and the case bundle. Markings blocked by the administrator (by default `red` and `amber+strict`) cannot leave Orochi: sending such a case or dump to MISP, TheHive, Cortex, a sandbox, a SIEM or a remote LLM is refused and recorded in the audit trail. Downloads by analysts are marked, never blocked.
 
 ### Dump Lifecycle & Available Actions
 
@@ -399,7 +406,7 @@ The top navigation bar displays a live indicator:
 - **Queued Badge**: Indicates pending jobs awaiting worker availability.
 - **Animated Spinner**: Visually highlights active forensic tasks in progress.
 
-Clicking the **Activity** button opens a 38rem slide-out drawer with two tabs:
+Clicking the **Activity** button (at the right end of the top bar; below 640 px and between 1440 and 1535 px wide it shows only its icon and counters) opens the 38rem **Activity Center** slide-out drawer with two tabs:
 
 ### 1. Worker & Dask Tasks Tab
 
@@ -451,7 +458,7 @@ API: `GET /api/dumps/{index}/plugin/{name}/runs`, `GET|DELETE .../runs/{n}/snaps
 ![Run History of a plugin, with archived rows to download](images/115_result_run_history.png)
 
 ### Multi-Format Data Export
-Export the **whole plugin result** from the toolbar: the server writes every stored row (not only the page shown), restricted to the table's current search text. The file is named after the dump and plugin (`<dump>_<plugin>.<ext>`). Cells that a spreadsheet would run as a formula (`=`, `+`, `-`, `@` at the start, from attacker-controlled memory) are prefixed with `'` in CSV.
+Export the **whole plugin result** from the toolbar: the server writes every stored row (not only the page shown), restricted to the table's current search text. CSV, JSON and XML are streamed while they are written, so the download starts at once even on large results; Excel files are built first and then sent. The file is named after the dump and plugin (`<dump>_<plugin>.<ext>`). Cells that a spreadsheet would run as a formula (`=`, `+`, `-`, `@` at the start, from attacker-controlled memory) are prefixed with `'` in CSV.
 - **CSV**: Download clean comma-separated values for custom scripting.
 - **Excel**: Export formatted spreadsheets for stakeholder reporting.
 - **JSON**: Export complete JSON structures for ingestion into external threat intelligence tools.
@@ -479,7 +486,7 @@ Key capabilities:
 - **Ranked Match Results**: Results are returned grouped by dump and plugin, highlighted by relevance ranking.
 - **Result tabs**: **All Data**, **Cases**, **Dumps** and **Plugin Results**, each with its match count; **Inspect** opens the hit in its dump and plugin.
 - **Direct Investigation Linkage**: tick the result checkboxes (or **Select All Results**) and use **Add to Case** in the selection bar to attach them as evidence to an existing case or a new one.
-- **Quick Search & `>` Command Palette (`Ctrl+K` / `Cmd+K` / `/`)**: press `Ctrl+K` (macOS `Cmd+K`) or `/` from anywhere to open the search modal. Type `>` followed by a keyword to switch to **Command Palette** mode for instant navigation (*Go to Workbench*, *Go to Cases*, *Go to Playbooks*, *Go to Bookmarks*, *Go to CTF Challenges*, *Go to Operations Dashboard* / *Audit Trail Explorer* for staff, *Toggle Dark Mode*, *Toggle Sidebar*).
+- **Quick Search & `>` Command Palette (`Ctrl+K` / `Cmd+K` / `/`)**: press `Ctrl+K` (macOS `Cmd+K`) or `/` from anywhere to open the search modal. Type `>` followed by a keyword to switch to **Command Palette** mode for instant navigation (*Go to Workbench*, *Go to Cases*, *Go to Playbooks*, *Go to Hosts*, *Go to Retro-Hunt*, *Go to Bookmarks*, *Manage API Tokens*, *Go to CTF Challenges*, *Go to Operations Dashboard* / *Audit Trail Explorer* for staff, *Toggle Dark Mode*, *Toggle Sidebar*).
 - **DataTables Keyboard Shortcuts**: when viewing a plugin results table (outside text inputs), use `j` / `k` to step down/up through visible rows, `d` to open the **Process 360° Dossier** for the focused row, `a` to open **Row Annotations**, and `p` to **Add to Case / Promote**.
 
 ![global-search](images/071_global_search.png)
@@ -493,9 +500,37 @@ Key capabilities:
 - **Text**: a query in web-search syntax (`powershell -enc`, `"Invoke-Mimikatz"`, `cmd OR wscript`). A single word with no operators also matches as a substring, like the global search: `powershell` finds `powershell.exe`. In the global search, **Save as watchlist** creates one from the current query.
 - **YARA**: inline rules, one of your (or the public) custom rules, else your default ruleset; the rules are compiled when you save.
 
-Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.
+Optional filters restrict a watchlist to one operating system or to specific plugins, and **Enabled** / **Notify** toggles control live matching and alerts. Each match is stored once (dump, plugin, a preview of the row and, for YARA, the matching rules) and you get one notification per watchlist and plugin result. The **Hits** count and the hits panel only list matches on dumps you can still see: if a dump is no longer shared with you, its hits are hidden. The history button (`Run on existing dumps`) runs a watchlist on the existing results of your dumps. ReadOnly users can open `/watchlists` directly in read-only mode (the top-bar link is hidden) but cannot create, edit, delete, or retro-run watchlists.
 
 ![Watchlists management table, hits panel, and creation form](images/126_watchlists.png)
+
+---
+
+## Retro-Hunt
+
+**Retro-Hunt** (`/hunt/`, the crosshairs icon of the navigation bar, the ☰ menu, the command palette and the Watchlists header) searches **every row** of every plugin result on the dumps you can see with one query:
+
+- **Text**: the same web-search syntax as watchlists and the global search.
+- **YARA**: inline rules, compiled before the hunt starts.
+- **Sigma**: one Sigma rule, matched row by row like a hunting rule (the `logsource.plugin` restricts the plugins unless you set a plugin filter). A `|re` value must compile, be at most 512 characters and not nest unbounded quantifiers (`(a+)+`); each match has a time limit, and a pattern that keeps hitting it stops matching.
+
+You can narrow a hunt to one host or one case, and to plugins whose name ends with a filter (e.g. `pslist.PsList`). Hunts run in the background: the detail page shows dumps scanned, rows read and hits so far, refreshes every 2 seconds and has **Cancel**. All hits are stored up to 10,000. When the cap is reached the run is marked *cap reached* instead of stopping silently. From the hits you can **promote** selected rows to a case as evidence, **save the query as a watchlist** (text and YARA) or **create a hunting rule** (Sigma; a rule created by an analyst starts disabled, an administrator enables it). You get a notification when the hunt ends.
+
+![Retro-Hunt console with the query form and the list of hunts](images/129_retro_hunt_console.png)
+
+![Retro-Hunt detail with progress, promotion to a case and the hits](images/130_retro_hunt_detail.png)
+
+## IOC Pivot
+
+The sighting badge of an indicator in the IOC Hub opens its **pivot** page (`/ioc/<type>/pivot?value=<indicator>`): every dump you can see where the indicator was extracted, with host, case and enrichment verdict, newest first. **Watch this IOC** creates a text watchlist named `IOC <value>`, so new plugin results that contain it notify you.
+
+## Hosts directory
+
+**Hosts** (`/hosts/`, the server icon of the navigation bar, the ☰ menu, the command palette and the back arrow of a host page) lists every host with at least one dump you can see. For each host it shows the criticality, tags, number of visible dumps, the highest risk score, the latest dump with its risk, and the last automatic diff. Counts and risk only use dumps you can see. You can filter by name, criticality and tag (click a tag to filter by it). High-criticality hosts come first, then higher risk. Admins, and users who authored every dump of a host, can delete it: its dumps are kept without a host, and its diffs and host-scoped suppression rules are removed.
+
+**Criticality matters**: when a dump of a host with criticality *High* gets new triage findings, the notification is flagged `[PRIORITY]` and Medium findings are reported too (for other hosts only High and Critical are).
+
+![Hosts directory with criticality, tags, visible dumps, max risk and last diff](images/128_hosts_directory.png)
 
 ---
 
@@ -503,7 +538,7 @@ Optional filters restrict a watchlist to one operating system or to specific plu
 
 ### 1. Single Plugin JSON Diff (Compare-2-Results)
 When two dumps are selected, choose a common plugin to compare their results side by side.  
-Colors help identify results per dump, and a JSON diff highlights differences.
+Colors help identify results per dump, and a JSON diff highlights differences. The diff runs in your browser, so it shows at most 1,000 rows per dump at a time: on larger results a notice gives the rows shown for each dump and **Previous** / **Next** links move through the pages (`?page=N`).
 
 ![result-compare](animations/diff.gif)
 
@@ -525,9 +560,9 @@ For timeline and delta analysis of the same machine captured at two points in ti
   - Lists all common plugins executed across both captures, indicating whether deltas were detected, with direct access to full side-by-side JSON diffs.
 
 ### 3. Host page & automatic diffs
-Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Analysts who can see every dump of the host (and Admins) can set the host **criticality** and **tags** there; with only some of its dumps visible the page is read-only.
+Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Admins, and non-ReadOnly users who can see every dump of the host, can set the host **criticality** and **tags** and run **Compute missing diffs** there; with only some of its dumps visible (or as ReadOnly) the page is read-only. The risk chart appears once at least two dumps are visible.
 
-When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
+When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get an in-app notification with the number of new processes, injected regions and connections; open the host from **Hosts** (`/hosts/`). **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
 
 ![Host detail page with risk trend chart, automatic consecutive dump diffs, and visible dumps table](images/127_host_detail_diffs.png)
 
@@ -554,6 +589,8 @@ In complex investigations, multiple analysts often inspect the same forensic out
 ![row-annotations](images/076_row_annotations.png)
 
 **Threads**: each annotation has a **Reply** link; replies are listed under it (they do not change the row's triage status) and can be deleted by their author or an administrator.
+
+**Re-runs keep annotations**: re-running a plugin replaces its rows (the old ones are archived in **Run History**). The annotations and their replies are carried over to the identical row of the new run: same content, compared by SHA-256 of the canonical row. An annotation whose row does not come back is kept as **orphaned**, together with a copy of the original row, in the plugin's **Run History** under *Annotations without a current row*. The **Rerun Plugin with Parameters** dialog warns how many annotations are on the current rows.
 
 ![Annotation thread with replies](images/109_annotation_thread.png)
 
@@ -591,7 +628,14 @@ To accelerate triage without requiring analysts to manually review thousands of 
   - `High` (50 - 74): Probable malicious execution or tampering.
   - `Critical` (75 - 100): At least one Critical finding (e.g. injected PE image, unlinked process).
 - **MITRE ATT&CK Correlation**: Automatically aggregates and displays all detected ATT&CK techniques (e.g. `T1036.005`, `T1055`, `T1059.001`, `T1014`, `T1071`).
-- **Triage Dispositions & Suppression Rules**: Analysts (non-ReadOnly) can mark any finding as **False Positive (`FP`)**, **Accepted**, **Escalated**, or **Re-open** directly from the Triage Dashboard (or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`). Clicking **Suppress** creates a scoped suppression rule (`Global`, `Host`, or `Case`, manageable in *Admin › Triage Suppression Rules* with optional expiration) that automatically suppresses matching findings on future runs and recalculates `risk_score` excluding suppressed findings. Triage re-evaluation runs asynchronously in the background with an in-progress banner.
+- **Triage Dispositions & Suppression Rules**: Analysts (non-ReadOnly) can mark any finding as **False Positive (`FP`)**, **Accepted**, **Escalated**, or **Re-open** directly from the Triage Dashboard (or via `PATCH /api/dumps/{index}/triage/{finding_id}/disposition`). Clicking **Suppress** creates a scoped suppression rule that suppresses matching findings on every dump of its scope and recalculates `risk_score` excluding them: the dump's **host** when it has one, otherwise its **case** when it is linked to exactly one case you can work on, otherwise (administrators only) **global**; with no allowed scope the button is not shown. **Global rules are reserved to administrators.** New rules expire after 90 days by default, and an identical active rule is reused instead of creating a duplicate. The new rule is applied in the background to the other dumps of its scope right away, without waiting for their next triage evaluation. Triage re-evaluation runs asynchronously in the background with an in-progress banner.
+- **Bulk actions & case loop**: tick the findings to act on (**Select visible** ticks every card left by the search and severity filters, or clears them), choose *Mark false positive*, *Accept risk*, *Escalate*, *Reopen* or *Add to case…* (with the case) and an optional note, then **Apply to selected**: the risk score is recalculated once. With *Mark false positive* you can also create a suppression rule for each finding: *Suppress on this host* (dumps with a host), *Suppress in the selected case* (the case must be linked to the dump, by evidence or folder; the rule then covers the case's other dumps) or *Suppress everywhere*. A finding added to a case (here or with **Add to Case**) is linked to the case finding, shown with an **In case X** badge that opens the case, and marked *Escalated*; a finding already in a case is skipped. Findings keep their identity (a fingerprint of rule, entity and row) across re-evaluations, so dispositions and case links survive re-runs of triage.
+
+  ![Triage dashboard with two findings selected for a bulk action](images/132_triage_bulk_actions.png)
+
+- **Suppression rules page** (`/triage/suppressions`, the **Suppression rules** link of the triage bulk bar): every rule you can see (global rules, rules on hosts and cases you can see, and those you created; administrators see all), filtered by state (*Active*, *Expired*, *Revoked*, *All*) and scope, with the number of findings each one suppresses. On the rules you manage (administrators: all; others: the host and case rules they created) you can **Revoke** (the findings it suppressed go back to open, or to another rule that still matches), **Reactivate** and change the **expiry** (blank = never). Every change re-evaluates the dumps the rule covers in the background; findings of expired rules are reopened by the daily retention job.
+
+  ![Suppression rules page with a revoked global rule, an active host rule and an active case rule](images/134_triage_suppression_rules.png)
 
 ![triage-risk-dashboard](images/078_triage_risk_dashboard.png)
 
@@ -679,11 +723,15 @@ Orochi ships with 7 predefined incident response recipes:
 ### Custom Playbooks
 Non-ReadOnly users can create, edit, and delete their own custom playbooks from the **Playbooks** navigation page (`/playbooks`) — **ReadOnly** users see `/playbooks` in Read-Only Mode without the Create/Edit modal, delete buttons, or auto-run toggles:
 1. Click **New Custom Playbook**, set a name, target OS, icon/color, tags, and select one or more Volatility plugins.
-2. Filter playbooks by OS using the filter pills (`All`, `Windows`, `Linux`, `Mac`).
+2. Filter playbooks with the pills (`All`, `Windows`, `Linux`, `macOS`, `Custom`, `Built-in`) or the search box.
 3. From any dump's action menu, open **Playbooks** (`/dump/<index>/playbooks`) and click **Launch** to queue the chained plugins on Dask workers (or trigger via `POST /api/playbooks/{playbook_id}/launch/{index}`). Plugins that already completed on the dump are kept, not re-run: tick **Re-run completed**, next to **Launch Playbook** on each playbook card (API `?force=true`), to run them again; their previous rows go to the run History. The card shows which chained plugins are already done (green tick) before you launch.
 
    ![Re-run completed next to Launch Playbook](images/118_playbook_rerun_completed.png)
 4. Custom playbooks carry a version (`v2`, `v3`, ...) that increases at every edit.
+5. **Visibility**: a playbook is *Private* (only you), *Team* (every user can see and launch it, only you edit it) or *Global* (a shared library, set by administrators). The card shows a badge for team and global playbooks.
+6. **Export / Import** (on `/playbooks`): export your visible custom playbooks and your watchlists (administrators also export the enabled hunting rules and global suppression rules) as an `orochi-automation-pack/v1` JSON file, and import such a file on another instance. Import first validates every item like the editor does in a dry run, shows what would be created, skipped (you already have one with that name) or rejected, and imports only after you confirm; when nothing would be created it only shows the report. Imported playbooks are private to you. Only administrators can import packs containing hunting or suppression rules.
+
+   ![Playbooks page with the Export pack and Import pack buttons](images/133_playbooks_visibility_pack.png)
 
 ### Workflow Playbooks
 A playbook can also be a **workflow**: a graph of blocks that runs on the dump while its plugins finish, so a later step can depend on what an earlier plugin found. Open the editor with **New Workflow** on `/playbooks`, or with the **Workflow** / **Graph** button of a playbook card (a plain playbook opens as *Start → Run plugins*, ready to be extended).
@@ -693,13 +741,15 @@ A playbook can also be a **workflow**: a graph of blocks that runs on the dump w
 | **Start** | Where the workflow begins when the playbook is launched (or auto-run on upload) |
 | **Run plugins** | Queues the selected plugins; the next blocks run when all of them have finished. *Parameter from filtered values* passes the values kept by an earlier **Filter rows** block as a plugin parameter (e.g. `pid`) |
 | **Has result** | *yes* when the plugin stored at least N rows, otherwise *no* |
-| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks |
+| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks. A `regex` follows the same limits as Sigma `\|re` (checked by **Validate**) |
 | **If** | Compares the dump's risk score, its High/Critical triage findings, its malicious IOCs or its OS with a value |
 | **Run triage** · **Enrich IOCs** · **Notify** | Re-evaluate triage, enrich the dump's indicators, send you a notification (toast, plus e-mail / webhook / Slack per your preferences) |
 
 Drag blocks from the left (or click them), connect an output to the input of the next block — conditions have a green **yes** and a red **no** output — and configure the selected block on the right. **Validate** checks the graph (one Start, installed plugins, no loops); **Save** stores it. Built-in workflows open read-only: **Duplicate to edit** saves a copy as your own playbook.
 
-Each block runs at most once per launch. A condition on a plugin that is still running waits for it; a completed plugin is not re-run unless *Re-run completed plugins* is ticked or the block passes parameters. The dump's **Playbooks** page shows the latest workflow run and what every block decided.
+Each block runs at most once per launch. A condition on a plugin that is still running waits for it; a completed plugin is not re-run unless *Re-run completed plugins* is ticked or the block passes parameters. The dump's **Playbooks** page shows the latest workflow run and what every block decided; **View run** opens the run viewer (`/playbooks/run/<id>`): the graph as it was at launch, each block coloured by what it did (green done or *yes*, amber *no* branch, blue waiting for plugins, red error, faded not reached), the execution log and links to earlier runs of the same playbook on the dump. While the run is running the page refreshes every 3 seconds.
+
+![Workflow run viewer with the blocks coloured by outcome and the execution log](images/131_workflow_run_viewer.png)
 
 ![Workflow Playbooks editor with blocks palette, Drawflow canvas, and node inspector](images/125_workflow_playbook_editor.png)
 
@@ -721,7 +771,7 @@ On a dump's **Playbooks** page each chained plugin shows its state on that dump 
 Identifying and cataloging indicators of compromise (IOCs) across memory artifacts is essential for incident attribution and enterprise threat intelligence sharing. Orochi introduces an automated per-dump **Threat Intelligence & IOC Extraction Hub** accessible from the dump card menu, behavioral triage view, process tree, and narrative screens.
 
 ### Automated Indicator Extraction
-The extraction engine continuously scans Volatility plugin outputs and extracts high-confidence indicators:
+Each Volatility plugin result is scanned as soon as it finishes, so the IOC Hub is filled without opening it and the workflow **Enrich IOCs** block and **Malicious IOCs** condition see the indicators of unattended dumps. The extraction engine keeps high-confidence indicators:
 - **Public Network IPs**: Extracts foreign endpoints from `windows.netscan.NetScan`, `windows.netstat.NetStat`, and `linux.sockstat.Sockstat`. Automatically excludes RFC 1918 private subnets, loopbacks, link-local, multicast, documentation ranges (RFC 5737), and wildcards (`0.0.0.0`, `255.255.255.255`).
 - **File Hashes**: Gathers SHA-256 and MD5 checksums of files extracted by `windows.dumpfiles.DumpFiles`, `windows.malfind.Malfind`, and `windows.procdump.ProcDump`.
 - **YARA Matches**: Catalogs detected YARA rules and signatures from `windows.vadyarascan.VadYaraScan` and memory scans with corresponding PIDs and virtual memory offsets.
@@ -871,7 +921,7 @@ Starred bookmarks appear in the quick-access **Bookmarks** dropdown in the top b
 Orochi supports programmatic authentication via **Personal API Tokens** (`Authorization: Bearer oro_...`) for headless scripts, CI/CD pipelines, and DFIR orchestration platforms:
 
 1. Open **User Dropdown › API Tokens** (or **Account Settings › API Tokens** at `/users/tokens/`, or press `Ctrl+K` and type `>token`) — or call `POST /api/auth/tokens/`.
-2. Provide a descriptive label (e.g. `DFIR-Orchestrator`), choose optional **Scopes** (`read`, `write`, and `admin` for staff users; leave unchecked for full access), and pick an **Expiration** (`7`, `30`, `90`, `365` days, or `Never expires`).
+2. Provide a descriptive label (e.g. `DFIR-Orchestrator`), choose optional **Scopes** (`read`, `write`, and `admin` for staff users; leave unchecked for full access), and pick an **Expiration** (`30` days by default, `7`, `90`, `365` days, or `Never expires`). A token created through `POST /api/auth/tokens/` with another Bearer token cannot have broader scopes (`read` < `write` < `admin` or no scope) or a later expiry than that token, and inherits its expiry when none is given.
 3. Copy the generated token immediately from the emerald confirmation banner—due to zero-trust SHA-256 storage, the plaintext token is displayed only once.
 4. Revoke any token at any time from the **Active & Existing Tokens** table.
 5. Authenticate HTTP requests:
@@ -1032,8 +1082,8 @@ You can:
 
 ### YARA Forensic Toolkit (Live Hunt, Artifact Scanning, MITRE Correlation & Rule Generator)
 Beyond Volatility's memory scan plugins, Orochi leverages `yara-x` directly in the workbench and in the dedicated **YARA Hunt Sandbox** tab inside `/users/<username>/rules/` (accessible directly via `#hunt`):
-- **YARA Live Tester & Retro-Hunt Sandbox** (`POST /api/rules/test` & `POST /api/rules/scan_file`):
-  - **Indexed Forensic Artifacts (DB Retro-Hunt)**: Run any custom YARA-X rule or your default compiled ruleset across indexed PostgreSQL plugin rows (`cmdline`, `bash`, `consoles`, `envars`, `malfind`, `svcscan`) for all accessible dumps in milliseconds—without re-scanning multi-GB raw images.
+- **YARA Live Tester & Sandbox** (`POST /api/rules/test` & `POST /api/rules/scan_file`):
+  - **Retro-Hunt Console (`/hunt/`)**: For full asynchronous YARA, Sigma, or Text retro-hunts across all accessible dumps (one-shot or recurring standing hunts), use the dedicated **Retro-Hunt Console** linked directly from the Sandbox header.
   - **Extracted Dump Files (`dumped_files`)**: Scan every binary/file extracted by `dumpfiles`, `malfind --dump`, or `pslist --dump` under `/media/<dump_index>/` and save `.yara.json` sidecar reports alongside `.vt.json` and ClamAV results.
   - **Ad-hoc Text Buffer & Sample Upload**: Instantly test new rules against pasted command lines, payloads, or an uploaded suspicious sample file before compiling them into a production ruleset.
 - **YARA Forensic Match Intelligence & MITRE ATT&CK Correlation**:
@@ -1072,6 +1122,19 @@ You can:
 - Automatically inherits your selected **Dark** or **Light** theme preference.
 
 ![json-viewer](images/074_json_viewer.png)
+
+---
+
+## Detection Rules Hub (`/rules-hub/`)
+
+The **Detection Rules Hub** (`/rules-hub/`) provides a unified registry across all detection and hunting rule modes (**Triage Sigma**, **Reactive Watchlists**, **Standing Hunts**, and **Suppression Rules**):
+
+- Filter by mode tab, engine (`Text`, `YARA`, `Sigma`, `IOC`, `Suppression`), or free-text search.
+- Create rules with RBAC visibility (`Private`, `Team`, and `Global` for administrators) validated centrally by `rules_engine/`.
+- Launch a **Retro-Hunt** directly from any Text, YARA, or Sigma rule in one click (**Hunt** button), or toggle/delete rules you manage.
+- Also accessible programmatically via `/api/detection-rules/` and portable via `orochi-automation-pack/v2`.
+
+![Detection Rules Hub](images/136_rules_hub.png)
 
 ---
 

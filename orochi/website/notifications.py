@@ -1,6 +1,5 @@
-import html
 import logging
-import re
+from html.parser import HTMLParser
 
 import requests
 from django.conf import settings
@@ -8,41 +7,76 @@ from django.core.mail import EmailMultiAlternatives
 
 from orochi.website.defaults import (
     SERVICE_EMAIL,
-    SERVICE_SIEM,
     SERVICE_SLACK,
-    SERVICE_WEBHOOK,
 )
-from orochi.website.integrations import forward_to_siem
 from orochi.website.models import Service
 
 logger = logging.getLogger(__name__)
 
-_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
-_BOLD_RE = re.compile(r"<(?:b|strong)(?:\s[^>]*)?>(.*?)</(?:b|strong)>", re.IGNORECASE | re.DOTALL)
-_ITALIC_RE = re.compile(r"<(?:i|em)(?:\s[^>]*)?>(.*?)</(?:i|em)>", re.IGNORECASE | re.DOTALL)
-_CODE_RE = re.compile(r"<code(?:\s[^>]*)?>(.*?)</code>", re.IGNORECASE | re.DOTALL)
-_TAG_RE = re.compile(r"<[^>]+>")
+
+_SLACK_MARKS = {"b": "*", "strong": "*", "i": "_", "em": "_", "code": "`"}
+
+
+class _NotificationHtmlConverter(HTMLParser):
+    """Linear-time HTML stripper/Slack converter avoiding regex backtracking.
+
+    Slack marks are emitted only for balanced tags: an unclosed ``<b>`` is closed at the end and a stray
+    ``</b>`` is dropped, so the receiver never shows a lone ``*``.
+    """
+
+    def __init__(self, *, slack: bool = False):
+        super().__init__(convert_charrefs=True)
+        self._slack = slack
+        self._parts: list[str] = []
+        self._open: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        if t == "br":
+            self._parts.append("\n")
+        elif self._slack and t in _SLACK_MARKS:
+            self._parts.append(_SLACK_MARKS[t])
+            self._open.append(t)
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        if tag.lower() == "br":
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if not self._slack or t not in self._open:
+            return
+        while self._open:
+            closed = self._open.pop()
+            self._parts.append(_SLACK_MARKS[closed])
+            if closed == t:
+                break
+
+    def handle_data(self, data: str) -> None:
+        self._parts.append(data)
+
+    def text(self) -> str:
+        self.close()
+        closing = "".join(_SLACK_MARKS[t] for t in reversed(self._open))
+        return ("".join(self._parts) + closing).strip()
+
+
+def _convert_html(text: str, *, slack: bool) -> str:
+    if not text:
+        return ""
+    parser = _NotificationHtmlConverter(slack=slack)
+    parser.feed(str(text))
+    return parser.text()
 
 
 def html_to_slack_mrkdwn(text: str) -> str:
     """Convert HTML notification text to Slack mrkdwn with no raw HTML tags (Issue #1664)."""
-    if not text:
-        return ""
-    out = _BR_RE.sub("\n", str(text))
-    out = _BOLD_RE.sub(r"*\1*", out)
-    out = _ITALIC_RE.sub(r"_\1_", out)
-    out = _CODE_RE.sub(r"`\1`", out)
-    out = _TAG_RE.sub("", out)
-    return html.unescape(out).strip()
+    return _convert_html(text, slack=True)
 
 
 def html_to_plain_text(text: str) -> str:
     """Strip HTML tags for plain-text email bodies."""
-    if not text:
-        return ""
-    out = _BR_RE.sub("\n", str(text))
-    out = _TAG_RE.sub("", out)
-    return html.unescape(out).strip()
+    return _convert_html(text, slack=False)
 
 
 def sign_webhook_payload(secret: str, body: bytes) -> str:
@@ -54,24 +88,47 @@ def sign_webhook_payload(secret: str, body: bytes) -> str:
     return f"sha256={digest}"
 
 
-def deliver_webhook_payload(
-    url: str,
-    payload: dict,
-    *,
-    secret: str = "",
-    event_type: str = "dump",
-    verify_ssl: bool = True,
-    max_attempts: int = 3,
-    backoff_base: float = 1.0,
-) -> dict:
-    """Deliver a versioned, HMAC-signed webhook with exponential backoff retry and TaskLog audit (C3)."""
+def redact_url(url: str) -> str:
+    """Keep only scheme, host and port of ``url``: webhook paths and queries often carry a token (Slack, Teams)."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(str(url or ""))
+        port_num = parts.port
+    except ValueError:
+        return "<invalid url>"
+    if not parts.netloc:
+        return "<redacted>"
+    host = parts.hostname or ""
+    port = f":{port_num}" if port_num else ""
+    return (
+        f"{parts.scheme}://{host}{port}/…"
+        if parts.path not in ("", "/") or parts.query
+        else f"{parts.scheme}://{host}{port}"
+    )
+
+
+def redact_error(text: str, url: str) -> str:
+    """Remove ``url`` (and its path) from an error message before it is stored or logged."""
+    text = str(text or "")
+    if url:
+        text = text.replace(url, redact_url(url))
+        from urllib.parse import urlsplit
+
+        try:
+            path = urlsplit(url).path
+        except ValueError:
+            path = ""
+        if path and path != "/":
+            text = text.replace(path, "/…")
+    return text
+
+
+def build_webhook_request(payload: dict, *, secret: str = "", event_type: str = "dump") -> tuple[bytes, dict]:
+    """Return the JSON body and headers (schema, event type, HMAC signature) of an outbound webhook (C3, R4)."""
     import json
-    import time
-    import uuid
 
     from django.utils import timezone
-
-    from orochi.website.models import TaskLog
 
     enriched_payload = {
         "schema_version": "1.0",
@@ -84,10 +141,38 @@ def deliver_webhook_payload(
         "X-Orochi-Event": event_type,
         "X-Orochi-Schema": "1.0",
     }
+    if enriched_payload.get("schema"):
+        headers["X-Orochi-Event-Schema"] = str(enriched_payload["schema"])
+        headers["X-Orochi-Event-Type"] = str(enriched_payload.get("type", ""))
+        if enriched_payload.get("id"):
+            headers["X-Orochi-Event-Id"] = str(enriched_payload["id"])
     if secret:
         headers["Authorization"] = f"Bearer {secret}"
         headers["X-Orochi-Signature"] = sign_webhook_payload(secret, body)
+    return body, headers
 
+
+def deliver_webhook_payload(
+    url: str,
+    payload: dict,
+    *,
+    secret: str = "",
+    event_type: str = "dump",
+    verify_ssl: bool = True,
+    max_attempts: int = 3,
+    backoff_base: float = 1.0,
+) -> dict:
+    """Deliver a versioned, HMAC-signed webhook with exponential backoff retry and TaskLog audit (C3).
+
+    Used for one-off deliveries (CTF leaderboard webhooks); events go through the outbox
+    (:mod:`orochi.website.event_outbox`).
+    """
+    import time
+    import uuid
+
+    from orochi.website.models import TaskLog
+
+    body, headers = build_webhook_request(payload, secret=secret, event_type=event_type)
     task_log = TaskLog.objects.create(
         task_id=f"webhook:{event_type}:{uuid.uuid4().hex[:12]}",
         name=f"webhook:{event_type}",
@@ -109,99 +194,119 @@ def deliver_webhook_payload(
             if 400 <= resp.status_code < 500:
                 break  # do not retry client errors
         except Exception as exc:
-            last_error = str(exc)
+            last_error = redact_error(str(exc), url)
 
         if attempt < max_attempts and backoff_base > 0:
             time.sleep(backoff_base * (2 ** (attempt - 1)))
 
     task_log.status = "Error"
-    task_log.error = f"{last_error} (url={url})"[:1000]
+    task_log.error = f"{last_error} (url={redact_url(url)})"[:1000]
     task_log.save(update_fields=["status", "error", "updated_at"])
-    logger.error("Webhook delivery to %s failed after %d attempt(s): %s", url, attempts_made, last_error)
+    logger.error("Webhook delivery to %s failed after %d attempt(s): %s", redact_url(url), attempts_made, last_error)
     return {"ok": False, "error": last_error, "attempts": attempts_made}
 
 
-def send_external_notifications(user, title, message, event_type="dump"):
-    """
-    Dispatch notifications to external services based on user preferences.
-    event_type can be 'dump', 'task', or 'finding'.
-    """
-    # SIEM forwarding (#1568) is an organisation level audit stream configured by the
-    # administrators: it does not depend on the personal notification preferences.
-    if siem := Service.objects.filter(name=SERVICE_SIEM).first():
-        try:
-            forward_to_siem(
-                {"event": event_type, "title": title, "message": html_to_plain_text(message), "user": user.username},
-                service=siem,
-            )
-        except Exception as e:
-            logger.error(f"Failed to forward notification to SIEM: {e}")
-
-    if not user.enable_notifications:
-        return
-
+def _wants(user, event_type: str) -> bool:
+    """The user's notification preferences accept external notifications of this legacy category."""
+    if not getattr(user, "enable_notifications", False):
+        return False
     if event_type == "dump" and not user.notify_on_dump_completion:
-        return
+        return False
     if event_type == "task" and not user.notify_on_task_completion:
+        return False
+    return True
+
+
+def notify_external(users, title: str, message: str, event_type: str = "dump", *, event: dict | None = None) -> dict:
+    """Send one occurrence to the external channels (A2): organisation services once, personal channels per user.
+
+    * SIEM: always (organisation audit stream), once per event.
+    * Webhook: once per event when at least one recipient asked for webhook notifications; the payload is the
+      event plus the legacy ``title``/``message``/``user`` keys and the ``recipients`` list.
+    * Slack and email: once per recipient, following each user's preferences.
+
+    ``event`` is the orochi.event/v1 document of the occurrence; without it a generic one is built from
+    ``title``/``message``. Deliveries go through the outbox, so calling this twice with the same event (or after
+    :func:`orochi.website.events.emit_event`) never sends it twice to the same service.
+    """
+    from orochi.website.event_outbox import queue_event_deliveries
+    from orochi.website.events import LEGACY_TYPES, build_event
+
+    users = [u for u in users if u is not None]
+    if event is None:
+        actor = users[0] if len(users) == 1 else None
+        event = build_event(LEGACY_TYPES.get(event_type, "notification"), title=title, message=message, actor=actor)
+    recipients = [u for u in users if _wants(u, event_type)]
+    webhook_users = [u.username for u in recipients if u.notify_via_webhook]
+    queued = queue_event_deliveries(event, legacy_event=event_type, webhook_recipients=webhook_users)
+
+    personal = [u.pk for u in recipients if u.notify_via_slack or u.notify_via_email]
+    if personal:
+        _queue_personal_notifications(personal, title, message, event_type)
+    return {"event": event["id"], "deliveries": queued, "personal": len(personal)}
+
+
+def _queue_personal_notifications(user_pks: list, title: str, message: str, event_type: str) -> None:
+    from django.db import transaction
+
+    from orochi.website.tasks import _using_dummy_task_backend, send_personal_notifications_task
+
+    if _using_dummy_task_backend():
+        send_personal_notifications(user_pks, title, message, event_type)
         return
+
+    def _enqueue():
+        try:
+            send_personal_notifications_task.enqueue(user_pks, title, message, event_type)
+        except Exception as exc:
+            logger.warning("Personal notifications '%s' not queued: %s", title, exc)
+
+    transaction.on_commit(_enqueue)
+
+
+def send_personal_notifications(user_pks: list, title: str, message: str, event_type: str = "dump") -> int:
+    """Send the Slack and email notifications of one occurrence to each user who asked for them."""
+    from django.contrib.auth import get_user_model
 
     plain_message = html_to_plain_text(message)
     slack_message = html_to_slack_mrkdwn(message)
+    plain_title = html_to_plain_text(title)
+    slacks = list(Service.objects.filter(name=SERVICE_SLACK))
+    emails = list(Service.objects.filter(name=SERVICE_EMAIL))
+    sent = 0
+    for user in get_user_model().objects.filter(pk__in=user_pks):
+        if not _wants(user, event_type):
+            continue
+        if user.notify_via_slack:
+            for slack in slacks:
+                if not slack.url:
+                    continue
+                try:
+                    payload = {"text": f"*{plain_title}*\n{slack_message}\n_User: {user.username}_"}
+                    requests.post(slack.url, json=payload, timeout=5, verify=slack.verify_ssl)
+                    sent += 1
+                except Exception as e:
+                    logger.error("Failed to send Slack notification: %s", redact_error(str(e), slack.url))
+        if user.notify_via_email:
+            for email_svc in emails:
+                try:
+                    if recipient := user.email or email_svc.url:
+                        msg = EmailMultiAlternatives(
+                            subject=f"[Orochi] {plain_title}",
+                            body=plain_message,
+                            from_email=settings.DEFAULT_FROM_EMAIL,
+                            to=[recipient],
+                        )
+                        msg.send()
+                        sent += 1
+                except Exception as e:
+                    logger.error(f"Failed to send Email notification: {e}")
+    return sent
 
-    # Webhook (C3: async signed delivery with retry & TaskLog)
-    if user.notify_via_webhook:
-        from orochi.website.tasks import _using_dummy_task_backend, deliver_webhook_task
 
-        webhooks = Service.objects.filter(name=SERVICE_WEBHOOK)
-        for webhook in webhooks:
-            try:
-                payload = {
-                    "event": event_type,
-                    "title": title,
-                    "message": plain_message,
-                    "user": user.username,
-                }
-                if _using_dummy_task_backend():
-                    deliver_webhook_payload(
-                        webhook.url,
-                        payload,
-                        secret=webhook.decrypted_key or "",
-                        event_type=event_type,
-                        verify_ssl=webhook.verify_ssl,
-                        backoff_base=0,
-                    )
-                else:
-                    deliver_webhook_task.enqueue(
-                        webhook.url,
-                        payload,
-                        webhook.pk,
-                        event_type,
-                    )
-            except Exception as e:
-                logger.error(f"Failed to send webhook notification: {e}")
+def send_external_notifications(user, title, message, event_type="dump", *, event: dict | None = None):
+    """Notify one user on the external channels: see :func:`notify_external`.
 
-    # Slack
-    if user.notify_via_slack:
-        slacks = Service.objects.filter(name=SERVICE_SLACK)
-        for slack in slacks:
-            try:
-                payload = {"text": f"*{title}*\n{slack_message}\n_User: {user.username}_"}
-                requests.post(slack.url, json=payload, timeout=5)
-            except Exception as e:
-                logger.error(f"Failed to send Slack notification: {e}")
-
-    # Email
-    if user.notify_via_email:
-        emails = Service.objects.filter(name=SERVICE_EMAIL)
-        for email_svc in emails:
-            try:
-                if recipient := user.email or email_svc.url:
-                    msg = EmailMultiAlternatives(
-                        subject=f"[Orochi] {title}",
-                        body=plain_message,
-                        from_email=settings.DEFAULT_FROM_EMAIL,
-                        to=[recipient],
-                    )
-                    msg.send()
-            except Exception as e:
-                logger.error(f"Failed to send Email notification: {e}")
+    event_type can be 'dump', 'task' or 'finding' (the legacy category gating the user's preferences).
+    """
+    return notify_external([user], title, message, event_type, event=event)

@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from guardian.shortcuts import assign_perm, remove_perm
 
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
-from orochi.website.models import Dump, DumpIOC, Host, Plugin, Result, Value, Watchlist, WatchlistHit
+from orochi.website.models import DetectionRule, Dump, DumpIOC, Host, Plugin, Result, Value, WatchlistHit
 
 pytestmark = pytest.mark.django_db
 
@@ -100,7 +100,13 @@ def test_watchlist_hits_hidden_after_dump_access_revoked(client, admin, analyst_
     plugin, _ = Plugin.objects.get_or_create(name="windows.pslist.PsList", defaults={"operating_system": "Windows"})
     result = Result.objects.create(dump=dump, plugin=plugin, result=RESULT_STATUS_SUCCESS)
     value = Value.objects.create(result=result, value={"ImageFileName": "evil.exe"})
-    wl = Watchlist.objects.create(owner=analyst_user, name="evil", query="evil")
+    wl = DetectionRule.objects.create(
+        owner=analyst_user,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_TEXT,
+        name="evil",
+        definition="evil",
+    )
     WatchlistHit.objects.create(watchlist=wl, dump=dump, result=result, value=value, preview="evil.exe")
 
     client.force_login(analyst_user)

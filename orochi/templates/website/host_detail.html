@@ -7,6 +7,7 @@
 <div class="space-y-6">
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-700">
     <div class="flex items-center gap-3">
+      <a href="{% url 'website:hosts_list' %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="All hosts" aria-label="All hosts"><i class="fa-solid fa-arrow-left"></i></a>
       <div class="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center text-lg">
         <i class="fas fa-server"></i>
       </div>
@@ -83,10 +84,11 @@
           <a href="{% url 'website:temporal_diff' index_a=diff.dump_before.index index_b=diff.dump_after.index %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">Full diff</a>
         </div>
         <div class="flex flex-wrap gap-1.5 mt-2 text-[11px]">
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_processes|default:0 }} processes</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">-{{ diff.summary.terminated_processes|default:0 }} processes</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_injected|default:0 }} injected regions</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700">+{{ diff.summary.new_connections|default:0 }} connections</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New processes">+{{ diff.summary.new_processes|default:0 }} processes</span>
+          {# A minus sign only when something was removed: "-0" read as a removal #}
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="Terminated processes">{% if diff.summary.terminated_processes %}-{{ diff.summary.terminated_processes }} processes{% else %}0 terminated{% endif %}</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New injected memory regions">+{{ diff.summary.new_injected|default:0 }} injected regions</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New network connections">+{{ diff.summary.new_connections|default:0 }} connections</span>
         </div>
         {% if diff.summary.new_process_names or diff.summary.new_connection_endpoints %}
         <p class="text-[11px] text-zinc-600 dark:text-zinc-300 mt-1.5">
@@ -106,18 +108,35 @@
     <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-3">Dumps</h2>
     <table class="w-full text-xs" id="host-dumps">
       <thead class="text-left text-zinc-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
-        <tr><th class="py-2">Dump</th><th>Uploaded</th><th>OS</th><th>Status</th><th class="text-right">Risk</th><th class="text-right">High/Critical triage</th><th class="text-right">Malicious IOCs</th></tr>
+        <tr><th class="py-2">Dump</th><th>Uploaded</th><th>OS</th><th>Status</th><th class="text-right">Risk</th><th class="text-right">High/Critical triage</th><th class="text-right">Malicious IOCs</th><th class="text-right">Baseline</th></tr>
       </thead>
       <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700">
         {% for d in dumps %}
         <tr>
-          <td class="py-2 font-medium text-zinc-800 dark:text-zinc-100"><a class="hover:underline" href="{% url 'website:dump_triage' index=d.index %}">{{ d.name }}</a></td>
+          <td class="py-2 font-medium text-zinc-800 dark:text-zinc-100">
+            <a class="hover:underline" href="{% url 'website:dump_triage' index=d.index %}">{{ d.name }}</a>
+            {% if host.baseline_dump_id == d.pk %}<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Baseline</span>{% endif %}
+          </td>
           <td>{{ d.created_at|date:"SHORT_DATETIME_FORMAT" }}</td>
           <td>{{ d.operating_system }}</td>
           <td>{{ d.get_status_display }}</td>
           <td class="text-right font-semibold">{{ d.risk_score }}</td>
           <td class="text-right">{{ d.triage_high }}</td>
           <td class="text-right">{{ d.malicious_iocs }}</td>
+          <td class="text-right whitespace-nowrap space-x-1.5">
+            {% if host.baseline_dump_id == d.pk %}
+              {% if can_edit %}
+              <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="clear_baseline"><button type="submit" class="px-2 py-0.5 rounded-md text-[11px] text-zinc-500 hover:text-rose-600 border border-zinc-200 dark:border-zinc-700 cursor-pointer">Clear</button></form>
+              {% endif %}
+            {% else %}
+              {% if host.baseline_dump %}
+              <a href="{% url 'website:temporal_diff' index_a=host.baseline_dump.index index_b=d.index %}" class="px-2 py-0.5 rounded-md text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">Diff vs Baseline</a>
+              {% endif %}
+              {% if can_edit %}
+              <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="set_baseline"><input type="hidden" name="dump" value="{{ d.pk }}"><button type="submit" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 cursor-pointer">Set as Baseline</button></form>
+              {% endif %}
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>

@@ -34,6 +34,7 @@ from orochi.website.models import (
 from orochi.website.views.cases import _accessible_cases_qs
 from orochi.website.views.common import (
     is_not_readonly,
+    pk_param,
     role_required,
 )
 
@@ -83,7 +84,9 @@ def _ctf_panel(request, case, message=None, level="info", form=None, objective_f
         "objective_form": objective_form
         or CTFObjectiveForm(initial={"order": max((o["order"] for o in objectives), default=0) + 1}),
     }
-    return render(request, "ctf/partial_case_ctf.html", context)
+    is_htmx = getattr(request, "htmx", False) or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    template = "ctf/partial_case_ctf.html" if is_htmx else "ctf/case_ctf_standalone.html"
+    return render(request, template, context)
 
 
 def _get_ctf_case(request, pk):
@@ -273,7 +276,7 @@ def case_ctf_settings(request, pk):
     ctf_mode = request.POST.get("ctf_mode", case.ctf_mode)
     dynamic = request.POST.get("ctf_dynamic_scoring") in ("on", "true", "1", "yes")
     published = request.POST.get("ctf_published") in ("on", "true", "1", "yes")
-    dump_ids = [d for d in request.POST.getlist("ctf_dumps") if str(d).isdigit()]
+    dump_ids = [pk for d in request.POST.getlist("ctf_dumps") if (pk := pk_param(d))]
     dumps = get_objects_for_user(request.user, "website.can_see", klass=Dump).filter(pk__in=dump_ids)
     try:
         fp_penalty = int(request.POST.get("ctf_fp_penalty", case.ctf_fp_penalty))
@@ -455,8 +458,8 @@ def ctf_discovery_modal(request):
     ctf_cases = _accessible_cases_qs(request.user).filter(is_ctf=True).order_by("-created_at")
 
     if request.method == "POST":
-        case_id = request.POST.get("case")
-        case = ctf.get_ctf_case_for_user(int(case_id), request.user) if case_id and str(case_id).isdigit() else None
+        case_pk = pk_param(request.POST.get("case"))
+        case = ctf.get_ctf_case_for_user(case_pk, request.user) if case_pk else None
         if case is None or not case.is_ctf:
             return render(
                 request,
@@ -596,8 +599,9 @@ def ctf_challenge_start(request, pk):
         private_case = ctf.start_challenge(challenge, request.user)
     except PermissionError as exc:
         raise PermissionDenied(str(exc)) from exc
-    except ValueError as exc:
-        return HttpResponseBadRequest(str(exc))
+    except ValueError:
+        logger.warning("ctf_challenge_start: invalid challenge %s", pk, exc_info=True)
+        return HttpResponseBadRequest("This case is not a CTF challenge.", content_type="text/plain")
     url = reverse("website:case_detail", args=[private_case.pk])
     if getattr(request, "htmx", False):
         response = HttpResponse(status=204)

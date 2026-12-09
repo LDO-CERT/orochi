@@ -10,11 +10,55 @@
       .replace(/'/g, "&#39;");
   }
 
+  function safeInternalUrl(url, fallback) {
+    // Same-origin, root-relative paths only (kept local, mirrors OrochiSafe.safeInternalUrl, so static
+    // analysis sees the check at every navigation sink).
+    var fb = fallback == null ? "" : String(fallback);
+    if (typeof url !== "string") return fb;
+    var trimmed = url.trim();
+    if (!trimmed || trimmed.charAt(0) !== "/" || trimmed.charAt(1) === "/" || trimmed.charAt(1) === "\\") {
+      return fb;
+    }
+    try {
+      var parsed = new URL(trimmed, "https://orochi.invalid");
+      if (parsed.origin !== "https://orochi.invalid") return fb;
+      // Constant "/" prefix: the result can only be a same-origin path, never a javascript: or remote URL.
+      return "/" + (parsed.pathname + parsed.search + parsed.hash).replace(/^\/+/, "");
+    } catch (e) {
+      return fb;
+    }
+  }
+
+  function navigateInternal(url) {
+    var safe = safeInternalUrl(url, "");
+    if (safe) {
+      window.location.assign(safe);
+    }
+  }
+
   function readPaletteConfig() {
     var el = document.getElementById("orochi-palette-config");
     if (!el) return {};
     try {
-      return JSON.parse(el.textContent || "{}") || {};
+      var raw = JSON.parse(el.textContent || "{}") || {};
+      var urlKeys = [
+        "globalSearchUrl",
+        "indexUrl",
+        "playbooksUrl",
+        "hostsUrl",
+        "huntUrl",
+        "bookmarksUrl",
+        "tokensUrl",
+        "ctfUrl",
+        "operationsUrl",
+        "auditUrl",
+      ];
+      urlKeys.forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(raw, k)) {
+          raw[k] = safeInternalUrl(raw[k], "");
+        }
+      });
+      return raw;
     } catch (err) {
       return {};
     }
@@ -27,7 +71,7 @@
     if (!$searchModal.length) return;
 
     var config = readPaletteConfig();
-    var globalSearchUrl = config.globalSearchUrl || "/global_search";
+    var globalSearchUrl = safeInternalUrl(config.globalSearchUrl, "/global_search") || "/global_search";
     var $searchInput = $("#global_search_modal_input");
     var $searchResults = $("#global_search_modal_results");
     var $searchSpinner = $("#search_loading_spinner");
@@ -132,54 +176,68 @@
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Workbench",
         icon: "fa-terminal",
-        run: function () { window.location.href = config.indexUrl; },
+        run: function () { navigateInternal(config.indexUrl); },
       });
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Cases",
         icon: "fa-briefcase",
-        run: function () { window.location.href = config.indexUrl + "?tab=cases"; },
+        run: function () { navigateInternal(config.indexUrl + "?tab=cases"); },
       });
     }
     if (config.playbooksUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Playbooks",
         icon: "fa-wand-magic-sparkles",
-        run: function () { window.location.href = config.playbooksUrl; },
+        run: function () { navigateInternal(config.playbooksUrl); },
+      });
+    }
+    if (config.hostsUrl) {
+      COMMAND_PALETTE_ACTIONS.push({
+        label: "Go to Hosts",
+        icon: "fa-server",
+        run: function () { navigateInternal(config.hostsUrl); },
+      });
+    }
+    if (config.huntUrl) {
+      COMMAND_PALETTE_ACTIONS.push({
+        label: "Go to Retro-Hunt",
+        icon: "fa-crosshairs",
+        run: function () { navigateInternal(config.huntUrl); },
       });
     }
     if (config.bookmarksUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Bookmarks",
         icon: "fa-bookmark",
-        run: function () { window.location.href = config.bookmarksUrl; },
+        run: function () { navigateInternal(config.bookmarksUrl); },
       });
     }
     if (config.tokensUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Manage API Tokens",
         icon: "fa-key",
-        run: function () { window.location.href = config.tokensUrl; },
+        run: function () { navigateInternal(config.tokensUrl); },
       });
     }
     if (config.ctfUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to CTF Challenges",
         icon: "fa-flag-checkered",
-        run: function () { window.location.href = config.ctfUrl; },
+        run: function () { navigateInternal(config.ctfUrl); },
       });
     }
     if (config.operationsUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Operations Dashboard",
         icon: "fa-heart-pulse",
-        run: function () { window.location.href = config.operationsUrl; },
+        run: function () { navigateInternal(config.operationsUrl); },
       });
     }
     if (config.auditUrl) {
       COMMAND_PALETTE_ACTIONS.push({
         label: "Go to Audit Trail Explorer",
         icon: "fa-clipboard-list",
-        run: function () { window.location.href = config.auditUrl; },
+        run: function () { navigateInternal(config.auditUrl); },
       });
     }
     COMMAND_PALETTE_ACTIONS.push({
@@ -201,9 +259,16 @@
       },
     });
 
+    function searchResultsUrl(query) {
+      return safeInternalUrl(
+        globalSearchUrl + "?q=" + encodeURIComponent(query) + "&scope=" + encodeURIComponent(currentSearchScope),
+        "/global_search"
+      );
+    }
+
     function triggerSearch() {
       var query = ($searchInput.val() || "").trim();
-      $viewAllLink.attr("href", globalSearchUrl + "?q=" + encodeURIComponent(query) + "&scope=" + currentSearchScope);
+      $viewAllLink.attr("href", searchResultsUrl(query));
 
       if (!query) {
         $searchResults.html(
@@ -357,14 +422,77 @@
       $searchResults.html(html);
     }
 
+    var activePaletteIdx = -1;
+
+    function getPaletteItems() {
+      return $searchResults.find("a[href], button.cmd-palette-item").filter(":visible");
+    }
+
+    function setActivePaletteItem(idx) {
+      var $items = getPaletteItems();
+      $items
+        .removeClass("orochi-palette-active ring-2 ring-blue-500/60 bg-blue-50/70 dark:bg-blue-950/50")
+        .attr("aria-selected", "false");
+      if (!$items.length || idx < 0) {
+        activePaletteIdx = -1;
+        $searchInput.removeAttr("aria-activedescendant");
+        return;
+      }
+      activePaletteIdx = ((idx % $items.length) + $items.length) % $items.length;
+      var $el = $items.eq(activePaletteIdx);
+      if (!$el.attr("id")) {
+        $el.attr("id", "orochi-palette-opt-" + activePaletteIdx);
+      }
+      $el
+        .attr("role", "option")
+        .attr("aria-selected", "true")
+        .addClass("orochi-palette-active ring-2 ring-blue-500/60 bg-blue-50/70 dark:bg-blue-950/50");
+      $searchInput.attr("aria-activedescendant", $el.attr("id"));
+      if ($el[0] && $el[0].scrollIntoView) {
+        $el[0].scrollIntoView({ block: "nearest" });
+      }
+    }
+
     $searchInput.on("input", function () {
+      activePaletteIdx = -1;
+      $searchInput.removeAttr("aria-activedescendant");
       clearTimeout(searchDebounceTimer);
       searchDebounceTimer = setTimeout(triggerSearch, 250);
     });
 
     $searchInput.on("keydown", function (e) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActivePaletteItem(activePaletteIdx + 1);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActivePaletteItem(activePaletteIdx <= 0 ? getPaletteItems().length - 1 : activePaletteIdx - 1);
+        return;
+      }
+      if (e.key === "Home" && getPaletteItems().length) {
+        e.preventDefault();
+        setActivePaletteItem(0);
+        return;
+      }
+      if (e.key === "End" && getPaletteItems().length) {
+        e.preventDefault();
+        setActivePaletteItem(getPaletteItems().length - 1);
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
+        var $items = getPaletteItems();
+        if (activePaletteIdx >= 0 && activePaletteIdx < $items.length) {
+          var $selected = $items.eq(activePaletteIdx);
+          if ($selected.is("a[href]")) {
+            navigateInternal($selected.attr("href"));
+          } else {
+            $selected[0].click();
+          }
+          return;
+        }
         var query = ($searchInput.val() || "").trim();
         if (query.startsWith(">")) {
           var $firstCmd = $searchResults.find(".cmd-palette-item").first();
@@ -373,7 +501,7 @@
           }
           return;
         }
-        window.location.href = globalSearchUrl + "?q=" + encodeURIComponent(query) + "&scope=" + currentSearchScope;
+        navigateInternal(searchResultsUrl(query));
       }
     });
   }

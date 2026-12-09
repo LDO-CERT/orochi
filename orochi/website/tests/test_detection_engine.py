@@ -424,7 +424,7 @@ def test_dump_triage_direct_and_htmx_view(client, admin, dump):
     assert res_direct.status_code == 200
     content_direct = res_direct.content.decode()
     assert "<!DOCTYPE html>" in content_direct
-    assert "<title>Forensic Triage & Behavioral Risk" in content_direct
+    assert "<title>[TLP:" in content_direct and "] Triage · " in content_direct
     assert "Workbench" in content_direct
     assert "Forensic Triage" in content_direct
     assert "dump-triage-container" in content_direct

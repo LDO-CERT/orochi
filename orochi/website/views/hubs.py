@@ -24,7 +24,7 @@ from orochi.website.models import (
     Value,
 )
 from orochi.website.temporal import compute_temporal_diff
-from orochi.website.views.common import is_not_readonly, user_can_see_dump
+from orochi.website.views.common import forbidden_response, is_not_readonly, pk_param, user_can_see_dump
 
 # Rows per side rendered by the plugin diff: jsondiffpatch runs in the browser and stalls on huge arrays.
 DIFF_VIEW_PAGE_SIZE = 1000
@@ -150,7 +150,7 @@ def dump_secrets(request, index):
     """View and scan secrets for a specific memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     task_enqueued = False
     if request.method == "POST":
@@ -180,13 +180,65 @@ def dump_secrets(request, index):
     )
 
 
+def _suppress_defaults(user, dump, readonly) -> dict:
+    """Scope of the one-click "Suppress" button (G2): the dump's host, else its only linked case the user can
+    work on, else global for administrators; ``suppress_scope`` is blank when no scope is allowed."""
+    from orochi.website.case_sharing import dump_case_ids
+    from orochi.website.detection.suppressions import can_use_scope
+    from orochi.website.models import Case
+
+    can_global = not readonly and can_use_scope(user, "global")
+    scope, case_id = "", ""
+    if not readonly:
+        cases = list(Case.objects.visible_to(user).filter(pk__in=dump_case_ids(dump)).values_list("pk", flat=True)[:2])
+        if dump.host_id:
+            scope = "host"
+        elif len(cases) == 1:
+            scope, case_id = "case", str(cases[0])
+        elif can_global:
+            scope = "global"
+    return {"can_suppress_global": can_global, "suppress_scope": scope, "suppress_case_id": case_id}
+
+
+def _render_triage(request, dump, *, task_enqueued=False, task_running=False, message=None):
+    from orochi.website.models import Case
+
+    summary = compute_dump_triage_summary(dump)
+    is_htmx = getattr(request, "htmx", False)
+    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
+    readonly = not is_not_readonly(request.user)
+    visible_case_ids = set(Case.objects.visible_to(request.user).values_list("pk", flat=True))
+    response = render(
+        request,
+        template,
+        {
+            "dump": dump,
+            "findings": summary["findings"].select_related("case_finding__case"),
+            "risk_level": summary["risk_level"],
+            "severity_kpis": summary["severity_kpis"],
+            "mitre_techniques": summary["mitre_techniques"],
+            "suppressed_count": summary["suppressed_count"],
+            "readonly": readonly,
+            "is_standalone": not is_htmx,
+            "task_enqueued": task_enqueued,
+            "task_running": task_running,
+            "visible_case_ids": visible_case_ids,
+            "bulk_cases": [] if readonly else Case.objects.visible_to(request.user).order_by("name"),
+            **_suppress_defaults(request.user, dump, readonly),
+        },
+    )
+    if message:
+        response["HX-Trigger"] = json.dumps({"showMessage": {"title": "Triage", "content": message, "type": "success"}})
+    return response
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def dump_triage(request, index):
     """View and evaluate behavioral triage rules and risk scoring for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     task_enqueued = False
     if request.method == "POST":
@@ -199,25 +251,8 @@ def dump_triage(request, index):
 
     from orochi.website.tasks import is_hub_task_running
 
-    summary = compute_dump_triage_summary(dump)
-    is_htmx = getattr(request, "htmx", False)
-    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
-
-    return render(
-        request,
-        template,
-        {
-            "dump": dump,
-            "findings": summary["findings"],
-            "risk_level": summary["risk_level"],
-            "severity_kpis": summary["severity_kpis"],
-            "mitre_techniques": summary["mitre_techniques"],
-            "suppressed_count": summary["suppressed_count"],
-            "readonly": not is_not_readonly(request.user),
-            "is_standalone": not is_htmx,
-            "task_enqueued": task_enqueued,
-            "task_running": is_hub_task_running("triage", dump.pk),
-        },
+    return _render_triage(
+        request, dump, task_enqueued=task_enqueued, task_running=is_hub_task_running("triage", dump.pk)
     )
 
 
@@ -225,73 +260,90 @@ def dump_triage(request, index):
 @require_http_methods(["POST"])
 def triage_finding_disposition(request, index, finding_id):
     """Update a TriageFinding's disposition (open/false_positive/accepted/escalated) and optionally suppress it (B1)."""
-    from django.utils import timezone
-
-    from orochi.website.detection.engine import recalculate_dump_risk_score
-    from orochi.website.models import TriageFinding, TriageSuppressionRule
+    from orochi.website.detection.disposition import DispositionError, public_error_message, set_disposition
+    from orochi.website.models import TriageFinding
 
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot update triage findings.")
 
     finding = get_object_or_404(TriageFinding, pk=finding_id, dump=dump)
-    new_status = (request.POST.get("status") or "").strip()
-    valid_statuses = {c[0] for c in TriageFinding.STATUS_CHOICES}
-    if new_status not in valid_statuses:
-        return HttpResponse("Invalid status", status=400)
-
-    note = (request.POST.get("disposition_note") or "").strip()
-    finding.status = new_status
-    finding.disposition_note = note
-    finding.disposition_by = request.user
-    finding.disposition_at = timezone.now()
-
-    if (
-        request.POST.get("create_suppression") in ("1", "true", "on")
-        and new_status == TriageFinding.STATUS_FALSE_POSITIVE
-    ):
-        scope = (request.POST.get("suppression_scope") or TriageSuppressionRule.SCOPE_GLOBAL).strip()
-        if scope not in {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}:
-            scope = TriageSuppressionRule.SCOPE_GLOBAL
-        rule = TriageSuppressionRule.objects.create(
-            name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
-            rule_id=finding.rule_id,
-            entity_pattern=(finding.entity or "")[:255],
-            scope=scope,
-            host=dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
-            reason=note or f"Marked false positive on dump {dump.name}",
-            created_by=request.user,
-            is_active=True,
+    try:
+        set_disposition(
+            dump,
+            [finding],
+            status=(request.POST.get("status") or "").strip(),
+            user=request.user,
+            note=request.POST.get("disposition_note") or "",
+            create_suppression=request.POST.get("create_suppression") in ("1", "true", "on"),
+            suppression_scope=(request.POST.get("suppression_scope") or "global").strip(),
+            suppression_case=_suppression_case(request),
         )
-        finding.suppressed_by_rule = rule
-    elif new_status == TriageFinding.STATUS_OPEN:
-        finding.suppressed_by_rule = None
-
-    finding.save(update_fields=["status", "disposition_note", "disposition_by", "disposition_at", "suppressed_by_rule"])
-    recalculate_dump_risk_score(dump)
+    except DispositionError as exc:
+        return HttpResponse(public_error_message(exc), status=400, content_type="text/plain")
     dump.refresh_from_db()
+    return _render_triage(request, dump)
 
-    summary = compute_dump_triage_summary(dump)
-    is_htmx = getattr(request, "htmx", False)
-    template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
-    return render(
-        request,
-        template,
-        {
-            "dump": dump,
-            "findings": summary["findings"],
-            "risk_level": summary["risk_level"],
-            "severity_kpis": summary["severity_kpis"],
-            "mitre_techniques": summary["mitre_techniques"],
-            "suppressed_count": summary["suppressed_count"],
-            "readonly": False,
-            "is_standalone": not is_htmx,
-            "task_enqueued": False,
-            "task_running": False,
-        },
+
+def _suppression_case(request, field="suppression_case_id"):
+    """The case a case-scoped suppression rule is for, among those the user can work on (``None`` if absent)."""
+    from orochi.website.models import Case
+
+    case_id = pk_param(request.POST.get(field))
+    return Case.objects.visible_to(request.user).filter(pk=case_id).first() if case_id else None
+
+
+@login_required
+@require_http_methods(["POST"])
+def triage_bulk(request, index):
+    """Bulk actions on the selected triage findings (U2): one disposition or promotion to a case, one risk update."""
+    from orochi.website.detection.disposition import (
+        DispositionError,
+        promote_triage_findings,
+        public_error_message,
+        set_disposition,
     )
+    from orochi.website.models import Case, TriageFinding
+
+    dump = get_object_or_404(Dump, index=index)
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
+    if not is_not_readonly(request.user):
+        return HttpResponseForbidden("Read-only users cannot update triage findings.")
+
+    ids = [pk for i in request.POST.getlist("finding") if (pk := pk_param(i))]
+    findings = list(TriageFinding.objects.filter(dump=dump, pk__in=ids))
+    if not findings:
+        return HttpResponse("Select at least one finding.", status=400)
+    action = (request.POST.get("bulk_action") or "").strip()
+    scope = (request.POST.get("suppression_scope") or "").strip()  # blank: no suppression rule
+    if action == "promote":
+        case = Case.objects.visible_to(request.user).filter(pk=pk_param(request.POST.get("case_id"))).first()
+        if case is None:
+            return HttpResponse("Choose a case you can work on.", status=400)
+        report = promote_triage_findings(dump, findings, case, request.user)
+        message = f"{report['promoted']} finding(s) added to case '{case.name}'" + (
+            f", {report['skipped']} already in a case." if report["skipped"] else "."
+        )
+    else:
+        try:
+            report = set_disposition(
+                dump,
+                findings,
+                status=action,
+                user=request.user,
+                note=request.POST.get("disposition_note") or "",
+                create_suppression=bool(scope),
+                suppression_scope=scope or "global",
+                suppression_case=_suppression_case(request, "case_id"),
+            )
+        except DispositionError as exc:
+            return HttpResponse(public_error_message(exc), status=400, content_type="text/plain")
+        message = f"{report['updated']} finding(s) updated."
+    dump.refresh_from_db()
+    return _render_triage(request, dump, message=message)
 
 
 @login_required
@@ -300,7 +352,7 @@ def dump_process_tree(request, index):
     """View interactive visual process tree for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.process_tree import build_process_tree
 
@@ -333,7 +385,7 @@ def dump_narrative(request, index):
     """Generate and display natural-language first-pass triage narrative with local Ollama."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     error = None
     if request.method == "POST":
@@ -401,7 +453,7 @@ def dump_network(request, index):
     """View interactive network topology graph and geo-map for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
 
@@ -431,7 +483,7 @@ def partial_dump_network(request, index):
     """Render HTMX partial for network topology graph and geo-map."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
 
@@ -458,7 +510,7 @@ def dump_process_dossier(request, index, pid: int):
     """
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.process_dossier import build_process_dossier
 

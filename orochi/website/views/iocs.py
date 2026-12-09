@@ -1,14 +1,16 @@
 import json
 import logging
 import sys
+from urllib.parse import urlencode
 
 import requests
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseForbidden, JsonResponse
+from django.http import HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.http.response import HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user
 
 from orochi.website.defaults import (
     SERVICE_ABUSEIPDB,
@@ -25,8 +27,11 @@ from orochi.website.models import (
     DumpIOC,
     Service,
 )
+from orochi.website.tlp import TLPExportBlocked, tlp_label
 from orochi.website.views.common import (
+    forbidden_response,
     is_not_readonly,
+    user_can_see_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,8 +47,8 @@ def _views_pkg():
 def dump_iocs(request, index):
     """View and extract IOCs for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     if request.method == "POST":
         if not is_not_readonly(request.user):
@@ -104,8 +109,8 @@ def dump_iocs(request, index):
 def ioc_enrich(request, index, ioc_id):
     """Enrich a single IOC using configured threat intel services."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
 
@@ -128,8 +133,8 @@ def ioc_enrich(request, index, ioc_id):
 def ioc_enrich_all(request, index):
     """Batch enrich all IOCs for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
 
@@ -143,8 +148,8 @@ def ioc_enrich_all(request, index):
 def ioc_export_misp(request, index):
     """Export IOCs for a dump to MISP."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot export to MISP.")
 
@@ -168,6 +173,9 @@ def ioc_export_misp(request, index):
     try:
         res = _views_pkg().export_iocs_to_misp(dump, iocs, request.user)
         return JsonResponse(res)
+    except TLPExportBlocked:
+        msg = f"{tlp_label(dump.tlp)} data cannot be sent to MISP."
+        return JsonResponse({"detail": msg, "message": msg}, status=403)
     except Exception:
         logger.exception("MISP IOC export failed")
         msg = "MISP IOC export failed, check the server logs for details."
@@ -179,8 +187,8 @@ def ioc_export_misp(request, index):
 def ioc_export_file(request, index):
     """Download IOCs in CSV, JSON, or STIX 2.1 format."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     fmt = request.GET.get("format", "json").lower()
     iocs = list(dump.iocs.all())
@@ -338,3 +346,49 @@ def test_service_connection(request):
 
     except Exception as exc:
         return JsonResponse({"success": False, "detail": str(exc)}, status=500)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def ioc_pivot_view(request, ioc_type):
+    """Cross-dump pivot of one IOC (P3): dumps, hosts and cases you can see, with the row context."""
+    from orochi.website.ioc import ioc_pivot
+    from orochi.website.models import DetectionRule, DumpIOC
+
+    if ioc_type not in dict(DumpIOC.IOC_TYPE_CHOICES):
+        return HttpResponseBadRequest("Unknown IOC type.")
+    value = (request.GET.get("value") or request.POST.get("value") or "").strip()
+    if not value:
+        return HttpResponseBadRequest("Missing IOC value.")
+
+    if request.method == "POST":
+        if not is_not_readonly(request.user):
+            return HttpResponseForbidden("Read-only users cannot create watchlists.")
+        if ioc_type == "yara":
+            messages.error(request, "YARA matches are rule names: create a YARA watchlist from the Watchlists page.")
+        else:
+            watchlist, created = DetectionRule.objects.get_or_create(
+                mode=DetectionRule.MODE_WATCH,
+                owner=request.user,
+                name=f"IOC {value}"[:150],
+                defaults={
+                    "engine": DetectionRule.ENGINE_TEXT,
+                    "definition": value[:500],
+                    "visibility": DetectionRule.VISIBILITY_PRIVATE,
+                    "config": {"notify": True},
+                },
+            )
+            if created:
+                messages.success(
+                    request, f"Watchlist '{watchlist.name}' created: new dumps containing it will alert you."
+                )
+            else:
+                messages.info(request, f"You already watch this IOC ('{watchlist.name}').")
+        # Rebuilt from the route and the validated type (never request.path), with the value only in the query
+        safe_type = next(t for t in dict(DumpIOC.IOC_TYPE_CHOICES) if t == ioc_type)
+        return redirect(f"{reverse('website:ioc_pivot', args=[safe_type])}?{urlencode({'value': value})}")
+
+    context = ioc_pivot(request.user, ioc_type, value)
+    context["readonly"] = not is_not_readonly(request.user)
+    context["ioc_type_label"] = dict(DumpIOC.IOC_TYPE_CHOICES)[ioc_type]
+    return render(request, "website/ioc_pivot.html", context)

@@ -102,6 +102,42 @@ def compute_host_diff(before: Dump, after: Dump) -> HostDiff:
     return host_diff
 
 
+def compute_baseline_diff(host: Host, dump: Dump) -> HostDiff | None:
+    """Compare ``dump`` against ``host.baseline_dump`` and emit ``host.baseline_drift`` when drift is found (PR-3)."""
+    baseline = host.baseline_dump
+    if baseline is None or baseline.pk == dump.pk or baseline.host_id != host.pk:
+        return None
+    host_diff = compute_host_diff(baseline, dump)
+    if host_diff.has_changes:
+        try:
+            from django.urls import reverse
+
+            from orochi.website.event_outbox import queue_event_deliveries
+            from orochi.website.events import build_event, emit_event
+
+            url = reverse("website:temporal_diff", kwargs={"index_a": baseline.index, "index_b": dump.index})
+            event = emit_event(
+                build_event(
+                    "host.baseline_drift",
+                    title=f"Baseline drift on {host.name}",
+                    message=f"Dump {dump.name} drifted from baseline {baseline.name}",
+                    severity="High" if host.criticality == "high" else "Medium",
+                    dump=dump,
+                    url=url,
+                    data={
+                        "host": host.name,
+                        "baseline_dump": baseline.index,
+                        "dump": dump.index,
+                        "summary": host_diff.summary,
+                    },
+                )
+            )
+            queue_event_deliveries(event, siem=True, legacy_event="host.baseline_drift")
+        except Exception:
+            logger.debug("host.baseline_drift event skipped", exc_info=True)
+    return host_diff
+
+
 def notify_host_diff(host_diff: HostDiff) -> int:
     """Tell the users who can see both dumps what is new on the host; returns how many were notified."""
     if not host_diff.has_changes:
@@ -156,7 +192,10 @@ def host_timeline(user, host: Host) -> dict[str, Any]:
         visible_host_dumps(user, host).annotate(
             triage_high=Count(
                 "triage_findings",
-                filter=Q(triage_findings__severity__in=["High", "Critical"]),
+                filter=Q(
+                    triage_findings__severity__in=["High", "Critical"],
+                    triage_findings__status__in=["open", "escalated"],
+                ),
                 distinct=True,
             ),
             malicious_iocs=Count("iocs", filter=Q(iocs__is_malicious=True), distinct=True),
@@ -169,3 +208,66 @@ def host_timeline(user, host: Host) -> dict[str, Any]:
         if d.dump_before_id in visible_ids and d.dump_after_id in visible_ids
     ]
     return {"host": host, "dumps": dumps, "diffs": diffs}
+
+
+def host_directory(user, *, criticality: str = "", tag: str = "", query: str = "") -> list[dict[str, Any]]:
+    """Fleet Host Directory (U1): every visible host with its visible dumps, max and latest risk, last diff.
+
+    Counts and risks only use the dumps ``user`` can see; filters narrow by criticality, tag and name.
+    """
+    from django.db.models import Count, Max, OuterRef, Subquery
+
+    hosts = visible_hosts(user)
+    if criticality in dict(Host.CRITICALITY_CHOICES):
+        hosts = hosts.filter(criticality=criticality)
+    if query:
+        hosts = hosts.filter(name__icontains=query)
+    if tag:
+        hosts = hosts.filter(tags__contains=[tag])
+    hosts = list(hosts.order_by("name"))
+
+    visible = get_objects_for_user(user, "website.can_see", klass=Dump).filter(host__in=hosts)
+    latest = visible.filter(host_id=OuterRef("host_id")).order_by("-created_at", "-pk")
+    stats = {
+        row["host_id"]: row
+        for row in visible.values("host_id")
+        .annotate(
+            dumps=Count("pk", distinct=True),
+            max_risk=Max("risk_score"),
+            last_at=Max("created_at"),
+            last_risk=Subquery(latest.values("risk_score")[:1]),
+            last_name=Subquery(latest.values("name")[:1]),
+        )
+        .order_by()
+    }
+    # Only diffs between two dumps the user can see (a diff summarises both)
+    visible_ids = visible.values("pk")
+    last_diffs: dict[int, HostDiff] = {}
+    for diff in HostDiff.objects.filter(
+        host__in=hosts, dump_before__in=visible_ids, dump_after__in=visible_ids
+    ).order_by("host_id", "-created_at"):
+        last_diffs.setdefault(diff.host_id, diff)
+    rank = {"high": 0, "medium": 1, "low": 2}
+    rows = [
+        {
+            "host": host,
+            "dumps": stats.get(host.pk, {}).get("dumps", 0),
+            "max_risk": stats.get(host.pk, {}).get("max_risk"),
+            "last_risk": stats.get(host.pk, {}).get("last_risk"),
+            "last_name": stats.get(host.pk, {}).get("last_name"),
+            "last_at": stats.get(host.pk, {}).get("last_at"),
+            "last_diff": last_diffs.get(host.pk),
+            "can_delete": user_can_delete_host(user, host),
+        }
+        for host in hosts
+    ]
+    rows.sort(key=lambda r: (rank.get(r["host"].criticality, 3), -(r["max_risk"] or 0), r["host"].name.lower()))
+    return rows
+
+
+def all_host_tags(user) -> list[str]:
+    """Distinct tags of the hosts ``user`` can see, for the directory filter."""
+    tags: set[str] = set()
+    for host_tags in visible_hosts(user).values_list("tags", flat=True):
+        tags.update(str(t) for t in host_tags or [])
+    return sorted(tags, key=str.lower)

@@ -138,6 +138,7 @@
                             {% for entry in run.node_log %}
                             <span class="ml-1 font-mono" title="{{ entry.detail }}">{{ entry.node }}&rarr;{{ entry.outcome }}</span>
                             {% endfor %}
+                            <a href="{{ run.url }}" class="ml-2 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"><i class="fa-solid fa-diagram-project"></i> View run</a>
                         </div>
                         {% endif %}
                         {% endwith %}

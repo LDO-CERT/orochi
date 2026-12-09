@@ -21,8 +21,10 @@ import re
 from typing import Any
 
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
+from orochi.utils.safe_regex import regex_safety_error, safe_search
 from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
 from orochi.website.models import Dump, PlaybookRun, Plugin, Result, Value
 
@@ -177,11 +179,8 @@ def _validate_node(node_id: str, node: dict, operating_system: str) -> list[str]
             errors.append(f"{label}: enter the column to filter on.")
         if cfg.get("operator", "equals") not in FILTER_OPERATORS:
             errors.append(f"{label}: unknown operator.")
-        if cfg.get("operator") == "regex":
-            try:
-                re.compile(str(cfg.get("value", "")))
-            except re.error as exc:
-                errors.append(f"{label}: invalid regular expression ({exc}).")
+        if cfg.get("operator") == "regex" and (regex_error := regex_safety_error(str(cfg.get("value", "")))):
+            errors.append(f"{label}: {regex_error}")
     if node_type == "if":
         if cfg.get("metric") not in IF_METRICS:
             errors.append(f"{label}: choose what to compare.")
@@ -482,7 +481,7 @@ def _row_matches(actual, operator: str, expected) -> bool:
     if operator == "contains":
         return wanted.lower() in text.lower()
     if operator == "regex":
-        return re.search(wanted, text) is not None
+        return safe_search(wanted, text)
     try:
         a, b = float(actual), float(expected)
     except (TypeError, ValueError):
@@ -495,7 +494,7 @@ def _metric(dump: Dump, metric: str):
     if metric == "risk_score":
         return dump.risk_score
     if metric == "triage_high_critical":
-        return dump.triage_findings.filter(severity__in=["High", "Critical"]).count()
+        return dump.triage_findings.filter(severity__in=["High", "Critical"], status__in=["open", "escalated"]).count()
     if metric == "malicious_iocs":
         return dump.iocs.filter(is_malicious=True).count()
     if metric == "os":
@@ -533,7 +532,28 @@ def _notify(run: PlaybookRun, cfg: dict, values: list) -> None:
         message += f"<br>Values: {bold(', '.join(str(v) for v in values[:MAX_PASSED_VALUES]))}"
     notify_user(run.user, message, html=True, kind="playbook")
     try:
-        send_external_notifications(run.user, "Playbook workflow", message, event_type="finding")
+        from django.urls import reverse
+
+        from orochi.website.events import build_event, emit_event
+
+        event = emit_event(
+            build_event(
+                "workflow.notify",
+                title=f"Playbook workflow: {run.playbook_name or run.playbook_id}",
+                message=message,
+                severity=str(cfg.get("severity") or "Info"),
+                actor=run.user,
+                dump=run.dump,
+                url=reverse("website:workflow_run", args=[run.pk]),
+                data={
+                    "run": run.pk,
+                    "playbook": run.playbook_id,
+                    "text": text,
+                    "values": [str(v) for v in values[:MAX_PASSED_VALUES]],
+                },
+            )
+        )
+        send_external_notifications(run.user, "Playbook workflow", message, event_type="finding", event=event)
     except Exception as exc:
         logger.warning("External notification of workflow %s not sent: %s", run.pk, exc)
 
@@ -545,11 +565,42 @@ def latest_run_status(dump: Dump, playbook_id: str) -> dict[str, Any] | None:
         return None
     return {
         "id": run.pk,
+        "url": reverse("website:workflow_run", kwargs={"pk": run.pk}),
         "status": run.status,
         "steps": run.steps,
         "waiting": run.waiting,
         "node_log": run.node_log,
         "created_at": run.created_at.isoformat(),
+    }
+
+
+def run_node_states(run: PlaybookRun) -> dict[str, dict[str, Any]]:
+    """State of every node of a run for the live visualizer (U4): the last log entry of each node wins.
+
+    ``state`` is ``pending`` (not reached), ``waiting`` (waiting for plugins), ``done`` (single output taken),
+    ``yes``/``no`` (condition branch taken), ``error`` or ``aborted``.
+    """
+    states: dict[str, dict[str, Any]] = {
+        str(n["id"]): {"state": "pending", "detail": "", "at": None} for n in run.workflow.get("nodes", [])
+    }
+    for entry in run.node_log:
+        outcome = entry.get("outcome") or ""
+        state = "done" if outcome == "out" else outcome
+        states[str(entry.get("node"))] = {"state": state, "detail": entry.get("detail", ""), "at": entry.get("at")}
+    for node_id, plugins in (run.waiting or {}).items():
+        states[str(node_id)] = {"state": "waiting", "detail": "waiting for " + ", ".join(plugins), "at": None}
+    return states
+
+
+def run_snapshot(run: PlaybookRun) -> dict[str, Any]:
+    """JSON payload of the run page and of its polling endpoint."""
+    return {
+        "id": run.pk,
+        "status": run.status,
+        "steps": run.steps,
+        "nodes": run_node_states(run),
+        "log": run.node_log,
+        "updated_at": run.updated_at.isoformat() if run.updated_at else None,
     }
 
 
@@ -561,6 +612,8 @@ __all__ = [
     "advance_runs_for_result",
     "latest_run_status",
     "resolve_plugin",
+    "run_node_states",
+    "run_snapshot",
     "start_run",
     "validate_workflow",
     "workflow_plugin_names",

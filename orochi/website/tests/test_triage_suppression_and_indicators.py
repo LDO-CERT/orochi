@@ -14,6 +14,7 @@ from orochi.website.detection.engine import active_suppression_rules_for_dump, e
 from orochi.website.ioc import compute_ioc_cross_correlations, enrich_ioc
 from orochi.website.models import (
     Case,
+    DetectionRule,
     Dump,
     DumpIOC,
     Evidence,
@@ -21,7 +22,6 @@ from orochi.website.models import (
     Indicator,
     Service,
     TriageFinding,
-    TriageSuppressionRule,
 )
 from orochi.website.roles import ROLE_ANALYST, ROLE_READONLY, set_user_role
 
@@ -76,7 +76,7 @@ def test_b1_triage_disposition_recalculates_risk_and_blocks_readonly(client, dja
     assert dump.risk_score == 0
     assert finding.status == TriageFinding.STATUS_FALSE_POSITIVE
     assert finding.suppressed_by_rule is not None
-    assert finding.suppressed_by_rule.scope == TriageSuppressionRule.SCOPE_HOST
+    assert finding.suppressed_by_rule.scope == DetectionRule.SCOPE_HOST
     assert finding.suppressed_by_rule.host == host
 
     # Reopen via API restores risk_score
@@ -96,20 +96,25 @@ def test_b1_suppression_rules_scope_and_expiration(admin):
     host = Host.objects.create(name="ws-supp")
     dump = Dump.objects.create(name="supp_dump", index="supp-idx", author=admin, host=host, operating_system="Windows")
 
-    r_active = TriageSuppressionRule.objects.create(
+    r_active = DetectionRule.objects.create(
         name="Active host rule",
-        rule_id="RULE_X",
-        entity_pattern="svchost",
-        scope=TriageSuppressionRule.SCOPE_HOST,
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="RULE_X",
+        scope=DetectionRule.SCOPE_HOST,
         host=host,
-        is_active=True,
+        enabled=True,
+        config={"entity_pattern": "svchost"},
     )
-    r_expired = TriageSuppressionRule.objects.create(
+    r_expired = DetectionRule.objects.create(
         name="Expired global rule",
-        rule_id="RULE_Y",
-        scope=TriageSuppressionRule.SCOPE_GLOBAL,
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="RULE_Y",
+        scope=DetectionRule.SCOPE_GLOBAL,
+        visibility=DetectionRule.VISIBILITY_GLOBAL,
         expires_at=timezone.now() - timedelta(hours=1),
-        is_active=True,
+        enabled=True,
     )
 
     rules = active_suppression_rules_for_dump(dump)

@@ -1,0 +1,18 @@
+<div id="hunt-progress" class="bg-white dark:bg-zinc-800/90 rounded-2xl border border-zinc-200 dark:border-zinc-700 p-5 space-y-3"
+     {% if run.is_active %}hx-get="{% url 'website:hunt_detail' pk=run.pk %}?partial=progress" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="flex items-center justify-between gap-3 flex-wrap">
+    <div class="flex items-center gap-2">{% include "website/partials/hunt_status.html" %}
+      <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ run.dumps_done }}/{{ run.dumps_total }} dumps · {{ run.rows_scanned }} rows scanned · <span class="font-semibold text-zinc-800 dark:text-zinc-100" data-hunt-hits>{{ run.hits_count }}</span> hit{{ run.hits_count|pluralize }}</span>
+    </div>
+    {% if run.is_active and not readonly %}
+    <form method="post" action="{% url 'website:hunt_detail' pk=run.pk %}">{% csrf_token %}<input type="hidden" name="action" value="cancel">
+      <button type="submit" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Cancel</button>
+    </form>
+    {% elif not run.is_active %}
+    <a href="{% url 'website:hunt_detail' pk=run.pk %}" class="text-xs text-cyan-600 dark:text-cyan-400 hover:underline">Refresh hits</a>
+    {% endif %}
+  </div>
+  <progress value="{{ run.progress }}" max="100" class="w-full h-2 accent-cyan-500" aria-label="Hunt progress">{{ run.progress }}%</progress>
+  {% if run.truncated %}<p class="text-[11px] text-amber-600 dark:text-amber-400"><i class="fa-solid fa-triangle-exclamation"></i> Stopped at {{ run.hits_count }} hits (the per-hunt cap): narrow the query, the host or the case to see the rest.</p>{% endif %}
+  {% if run.error %}<p class="text-[11px] text-rose-600 dark:text-rose-400">{{ run.error }}</p>{% endif %}
+</div>

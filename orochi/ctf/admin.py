@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from django_admin_listfilter_dropdown.filters import RelatedDropdownFilter
 
+from orochi.ctf.matcher import criteria_regex_error
 from orochi.ctf.models import (
     CTFDiscoverySubmission,
     CTFHint,
@@ -78,10 +79,27 @@ class CTFObjectiveHintInline(admin.TabularInline):
     extra = 0
 
 
+class CTFObjectiveAdminForm(forms.ModelForm):
+    """Admin form for discovery objectives refusing criteria regexes the matcher would not run."""
+
+    class Meta:
+        model = CTFObjective
+        # ModelAdmin.get_form passes the full field list; Meta only needs the validated field.
+        fields = ("criteria",)
+
+    def clean_criteria(self):
+        """Apply the same regex guard as the instructor form, the API and the scenario import."""
+        criteria = self.cleaned_data.get("criteria")
+        if error := criteria_regex_error(criteria or {}):
+            raise forms.ValidationError(error)
+        return criteria
+
+
 @admin.register(CTFObjective)
 class CTFObjectiveAdmin(admin.ModelAdmin):
     """Admin for discovery objectives with their hints."""
 
+    form = CTFObjectiveAdminForm
     inlines = [CTFObjectiveHintInline]
     list_display = ("case", "order", "title", "entity_type", "points", "required_mitre")
     list_filter = ("entity_type", ("case", RelatedDropdownFilter))

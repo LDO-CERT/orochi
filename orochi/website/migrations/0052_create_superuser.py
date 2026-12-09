@@ -1,20 +1,24 @@
-from django.db import migrations
-from django.contrib.auth import get_user_model
 from allauth.account.models import EmailAddress
+from django.contrib.auth.hashers import make_password
+from django.db import migrations
 
 
-def generate_superuser(app, schema_editor):
-    superusers = get_user_model().objects.filter(is_superuser=True).count()
-    if superusers == 0:
-        superuser = get_user_model().objects.create_superuser(
-            username="admin", email="admin@orochi.local", password="admin"
-        )
-        superuser.save()
-        email, _ = EmailAddress.objects.get_or_create(
-            user=superuser, email=superuser.email
-        )
-        email.verified = True
-        email.save()
+def generate_superuser(apps, schema_editor):
+    # Historical model: the live User model may have fields added by later users migrations (2.8.3)
+    User = apps.get_model("users", "User")
+    if User.objects.filter(is_superuser=True).exists():
+        return
+    superuser = User.objects.create(
+        username="admin",
+        email="admin@orochi.local",
+        password=make_password("admin"),
+        is_superuser=True,
+        is_staff=True,
+        is_active=True,
+    )
+    email, _ = EmailAddress.objects.get_or_create(user_id=superuser.pk, email=superuser.email)
+    email.verified = True
+    email.save()
 
 
 class Migration(migrations.Migration):

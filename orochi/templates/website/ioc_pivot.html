@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}IOC pivot: {{ value|truncatechars:60 }} — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="flex items-start gap-3 min-w-0">
+      <div class="w-11 h-11 shrink-0 rounded-2xl {% if malicious %}bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20{% else %}bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20{% endif %} border flex items-center justify-center text-lg">
+        <i class="fa-solid fa-diagram-project"></i>
+      </div>
+      <div class="min-w-0">
+        <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">{{ ioc_type_label }} pivot</p>
+        <h1 class="text-lg font-bold font-mono text-zinc-900 dark:text-white break-all" id="ioc-pivot-value">{{ value }}</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400" id="ioc-pivot-summary">
+          {{ dump_count }} dump{{ dump_count|pluralize }} &middot; {{ host_names|length }} host{{ host_names|length|pluralize }} &middot; {{ cases|length }} case{{ cases|length|pluralize }} visible to you
+          {% if malicious %}&middot; <span class="font-semibold text-rose-600 dark:text-rose-400">flagged malicious</span>{% endif %}
+        </p>
+      </div>
+    </div>
+    {% if not readonly and ioc_type != "yara" %}
+    <form method="post" class="shrink-0">
+      {% csrf_token %}
+      <input type="hidden" name="value" value="{{ value }}">
+      <button type="submit" id="ioc-pivot-watch" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition-all cursor-pointer">
+        <i class="fa-solid fa-binoculars text-xs"></i> Save as watchlist
+      </button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if host_names or cases %}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div class="bg-white dark:bg-zinc-800/90 rounded-2xl border border-zinc-200 dark:border-zinc-700 p-4">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">Hosts</h2>
+      <div class="flex flex-wrap gap-1.5">
+        {% for name in host_names %}<a href="{% url 'website:host_by_name' %}?name={{ name|urlencode:'' }}" class="px-2 py-0.5 rounded-full text-[11px] bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:underline">{{ name }}</a>{% empty %}<span class="text-xs text-zinc-400">No host assigned</span>{% endfor %}
+      </div>
+    </div>
+    <div class="bg-white dark:bg-zinc-800/90 rounded-2xl border border-zinc-200 dark:border-zinc-700 p-4">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">Cases</h2>
+      <div class="flex flex-wrap gap-1.5">
+        {% for case in cases %}<a href="{% url 'website:case_detail' pk=case.pk %}" class="px-2 py-0.5 rounded-full text-[11px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:underline">{{ case.name }}</a>{% empty %}<span class="text-xs text-zinc-400">Not in any case you can open</span>{% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="bg-white dark:bg-zinc-800/90 rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-x-auto">
+    <table class="w-full text-left text-xs" id="ioc-pivot-table">
+      <thead class="bg-zinc-50 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
+        <tr>
+          <th class="px-4 py-3">Dump</th>
+          <th class="px-4 py-3">Host</th>
+          <th class="px-4 py-3">Seen by</th>
+          <th class="px-4 py-3">Context</th>
+          <th class="px-4 py-3">Threat</th>
+          <th class="px-4 py-3">Cases</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/80">
+        {% for s in sightings %}
+        <tr class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40">
+          <td class="px-4 py-3 font-medium text-zinc-900 dark:text-white">
+            <a href="{% url 'website:dump_iocs' index=s.dump.index %}" class="hover:underline">{{ s.dump.name }}</a>
+            <div class="text-[10px] text-zinc-400">{{ s.dump.created_at|date:"Y-m-d H:i" }} &middot; risk {{ s.dump.risk_score }}/100</div>
+          </td>
+          <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300">{{ s.dump.host.name|default:"—" }}</td>
+          <td class="px-4 py-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{{ s.source_plugin }}</td>
+          <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300">
+            {% if s.context.process %}{{ s.context.process }}{% endif %}{% if s.context.pid %} (PID {{ s.context.pid }}){% endif %}{% if s.context.port %} &middot; port {{ s.context.port }}{% endif %}{% if not s.context.process and not s.context.pid and not s.context.port %}<span class="text-zinc-400">—</span>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            {% if s.is_malicious %}<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">Malicious {{ s.threat_score }}</span>{% elif s.threat_score %}<span class="text-zinc-500">{{ s.threat_score }}</span>{% else %}<span class="text-zinc-400">—</span>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            {% for case in s.cases %}<span class="mr-1 px-1.5 py-0.5 rounded text-[10px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300">{{ case.name }}</span>{% empty %}<span class="text-zinc-400">—</span>{% endfor %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="px-4 py-8 text-center text-zinc-400">This IOC does not appear in any dump you can see.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if truncated %}<p class="px-4 py-2 text-[11px] text-amber-600 dark:text-amber-400">Showing the most recent {{ sightings|length }} sightings.</p>{% endif %}
+  </div>
+</div>
+{% endblock content %}

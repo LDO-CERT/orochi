@@ -77,19 +77,23 @@ from orochi.website.views.dumps import (
     tree,
     vt,
 )
-from orochi.website.views.hosts import host_by_name, host_detail
-from orochi.website.views.hubs import triage_finding_disposition
+from orochi.website.views.hosts import host_by_name, host_detail, hosts_list
+from orochi.website.views.hubs import triage_bulk, triage_finding_disposition
+from orochi.website.views.hunt import hunt_console, hunt_detail
 from orochi.website.views.iocs import (
     dump_iocs,
     ioc_enrich,
     ioc_enrich_all,
     ioc_export_file,
     ioc_export_misp,
+    ioc_pivot_view,
     test_service_connection,
 )
 from orochi.website.views.operations import operations_dashboard
-from orochi.website.views.playbooks import dump_playbooks, list_playbooks, workflow_editor
+from orochi.website.views.playbooks import dump_playbooks, list_playbooks, workflow_editor, workflow_run
 from orochi.website.views.recycle_bin import recycle_bin
+from orochi.website.views.rules_hub import rules_hub
+from orochi.website.views.suppressions import triage_suppressions
 from orochi.website.views.symbols import (
     banner_symbols,
     download_isf,
@@ -167,6 +171,9 @@ __all__ = [
     "ioc_enrich",
     "ioc_enrich_all",
     "ioc_export_file",
+    "ioc_pivot_view",
+    "hunt_console",
+    "hunt_detail",
     "ioc_export_misp",
     "is_admin",
     "is_analyst_or_admin",
@@ -177,8 +184,12 @@ __all__ = [
     "operations_dashboard",
     "host_detail",
     "host_by_name",
+    "hosts_list",
+    "triage_suppressions",
+    "rules_hub",
     "watchlists",
     "workflow_editor",
+    "workflow_run",
     "parameters",
     "partial_dump_network",
     "promote_to_finding",
@@ -191,6 +202,7 @@ __all__ = [
     "temporal_diff",
     "test_service_connection",
     "tree",
+    "triage_bulk",
     "triage_finding_disposition",
     "upload_packages",
     "upload_symbols",

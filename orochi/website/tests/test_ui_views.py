@@ -1504,3 +1504,17 @@ def test_process_360_dossier_and_progressive_coverage(client, admin, dump):
         mock_f_and_f.assert_called_once()
         hnd_res = Result.objects.get(dump=dump, plugin=hnd_p)
         assert hnd_res.result == RESULT_STATUS_RUNNING
+
+
+@pytest.mark.parametrize("role_fixture", ["readonly_user", "reviewer_user", "analyst_user", "admin"])
+def test_every_role_gets_the_collapsed_navigation_menu(request, client, role_fixture):
+    """Below 1440px the links live in the collapsed menu: ReadOnly users need it too, at least for Cases."""
+    import re
+
+    client.force_login(request.getfixturevalue(role_fixture))
+    html = client.get(reverse("website:watchlists")).content.decode()
+    assert 'id="mobile-nav-toggle"' in html
+    menu = re.search(r'<div id="mobile-nav-menu".*?</div>', html, re.S)
+    assert menu and "?tab=cases" in menu.group(0)
+    if role_fixture == "readonly_user":
+        assert "Watchlists" not in menu.group(0) and "Plugins" not in menu.group(0)

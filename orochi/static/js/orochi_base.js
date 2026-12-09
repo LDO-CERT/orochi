@@ -48,27 +48,7 @@ window.Swal = Swal.mixin({
 });
 
 function sanitizeToastHtml(raw) {
-  if (raw == null) return '';
-  var doc = new DOMParser().parseFromString(String(raw), 'text/html');
-  var allowed = { B: true, STRONG: true, I: true, EM: true, BR: true, CODE: true };
-  function walk(node) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return '';
-    var tag = node.tagName;
-    var inner = '';
-    for (var i = 0; i < node.childNodes.length; i++) {
-      inner += walk(node.childNodes[i]);
-    }
-    if (tag === 'BR') return '<br>';
-    if (allowed[tag]) return '<' + tag.toLowerCase() + '>' + inner + '</' + tag.toLowerCase() + '>';
-    return inner;
-  }
-  return walk(doc.body);
+  return window.OrochiSafe.sanitizeToastHtml(raw);
 }
 
 function toast(options) {
@@ -344,13 +324,20 @@ $(document).ready(function () {
     }
   };
 
+  // Periodic jobs, webhooks and audit entries log "Success"/"Error"; Dask tasks log "Completed"/"Failed".
+  function taskDisplayStatus(status) {
+    if (status === "Success") return "Completed";
+    if (status === "Error") return "Failed";
+    return status || "";
+  }
+
   function renderTasksList(data) {
     var tasksList = $("#drawer_tasks_list");
     if (data.recent_tasks && data.recent_tasks.length > 0) {
       var filtered = data.recent_tasks;
       if (window.currentTaskFilter !== 'all') {
         filtered = data.recent_tasks.filter(function(t) {
-          return t.status.toLowerCase() === window.currentTaskFilter.toLowerCase();
+          return taskDisplayStatus(t.status).toLowerCase() === window.currentTaskFilter.toLowerCase();
         });
       }
 
@@ -362,11 +349,12 @@ $(document).ready(function () {
       var tHtml = "";
       filtered.forEach(function (t) {
         var statusBadge = "";
-        if (t.status === "Running") {
+        var status = taskDisplayStatus(t.status);
+        if (status === "Running") {
           statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>Running</span>';
-        } else if (t.status === "Submitted") {
+        } else if (status === "Submitted") {
           statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-500 text-white"><i class="fas fa-clock mr-1"></i>Queued</span>';
-        } else if (t.status === "Completed") {
+        } else if (status === "Completed") {
           statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-emerald-500 text-white"><i class="fas fa-check mr-1"></i>Completed</span>';
         } else {
           statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white"><i class="fas fa-times mr-1"></i>Failed</span>';

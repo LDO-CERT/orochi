@@ -21,10 +21,22 @@ class WebsiteConfig(AppConfig):
         # Runs in every process (gunicorn, daphne, dask workers via daskworkerinit).
         vol_constants.REMOTE_ISF_URL = settings.VOLATILITY_REMOTE_ISF_URL or None
 
+        from django.db.models.signals import post_migrate
+
         from orochi.website import (  # noqa: F401
             signals,  # registers model signals
             storage,  # registers the remote storage system check
         )
+
+        def _seed_default_report_templates(sender, **kwargs):
+            with contextlib.suppress(Exception):
+                from orochi.website.management.commands.seed_report_templates import (
+                    ensure_default_report_templates,
+                )
+
+                ensure_default_report_templates()
+
+        post_migrate.connect(_seed_default_report_templates, sender=self, weak=False)
 
         # Do not run background startup tasks when running tests or management commands
         cli_skip = [

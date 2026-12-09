@@ -48,10 +48,13 @@ It lets multiple analysts upload, analyze, and correlate memory dumps simultaneo
 
 ### Key Capabilities
 - **Multi-OS Memory Forensics (Windows, Linux x86_64 & AArch64, macOS)**: Powered by Volatility 3 and distributed Dask workers with interactive **Process Tree**, **Process 360° Dossier**, **Network Topology & Geo-Map**, **Unified Timeline**, and **Single-Plugin Triage Ribbons**.
-- **YARA-X Forensic Toolkit**: Centralized ruleset management (`/users/<username>/rules/`) with a dedicated **YARA Hunt Sandbox** tab (DB retro-hunt across indexed artifacts, extracted `dumped_files` scanning with `.yara.json` sidecars, ad-hoc text & sample file scanning), **MITRE ATT&CK metadata correlation** on `YaraScan`/`VadYaraScan`/`VmaYaraScan`, and 1-click **Generate YARA** rule builder from `malfind` injections.
+- **YARA-X Forensic Toolkit**: Centralized ruleset management (`/users/<username>/rules/`) with a dedicated **YARA Sandbox** tab (extracted `dumped_files` scanning with `.yara.json` sidecars, ad-hoc text & sample file scanning, and direct link to full **Retro-Hunt**), **MITRE ATT&CK metadata correlation** on `YaraScan`/`VadYaraScan`/`VmaYaraScan`, and 1-click **Generate YARA** rule builder from `malfind` injections.
 - **Smart Symbol Assistant, DWARF & BTF ISF Builders**: Automated Windows PE table repair, Ubuntu/Debian debug package auto-resolution, `.deb`/`.rpm`/`.exe` package compilation, direct `vmlinux` + `System.map` `dwarf2json` ISF generation, and lightweight Linux BTF-based ISF generation via [`btf2json`](https://github.com/vobst/btf2json).
-- **Collaborative Cases, CTF Mode & Integrations**: Shared investigation workspaces with evidence/findings, optional case dump sharing, MITRE ATT&CK coverage matrix, PDF/HTML/Markdown/STIX 2.1 reports, **dual-track CTF mode** (dedicated `orochi.ctf` app toggleable via `ENABLE_CTF_APP` with Jeopardy questions + Forensic Discovery vs. Ground Truth, Golden Case authoring, MITRE bonus, First Blood, YAML/JSON scenarios, and real-time WebSocket leaderboard), and integrations with MISP, TheHive 5, Cortex, SIEM (Splunk/Elastic/Sentinel), VirusTotal, ClamAV, and CAPE/Cuckoo.
-- **Workflow Playbooks, Watchlists & Host Tracking**: Visual drag-and-drop **Workflow Playbook Editor** (`/playbooks/workflow`) with conditional branching (`Has result`, `Filter rows`, `If`) and parameter passing (`win_injection_followup`); saved **Watchlists** (`/watchlists`) running text queries and YARA rules on every completed plugin result (with retro-run); and **Host Detail** pages (`/host/<id>/`) with Plotly risk trends and automatic consecutive dump diffs.
+- **Collaborative Cases, CTF Mode & Integrations**: Shared investigation workspaces with evidence/findings, optional case dump sharing, MITRE ATT&CK coverage matrix, PDF/HTML/Markdown/STIX 2.1 reports (default DOCX/HTML templates auto-seeded), **dual-track CTF mode** (dedicated `orochi.ctf` app toggleable via `ENABLE_CTF_APP` with Jeopardy questions + Forensic Discovery vs. Ground Truth, Golden Case authoring, MITRE bonus, First Blood, YAML/JSON scenarios, and real-time WebSocket leaderboard), and integrations with MISP, TheHive 5, Cortex, SIEM (Splunk/Elastic/Sentinel), VirusTotal, ClamAV, and CAPE/Cuckoo.
+- **Detection Rules Hub, Watchlists, Threat Intel Feeds & Host Baseline**: Unified **Detection Rules Hub** (`/rules-hub/`, `/api/detection-rules/`) covering Triage Sigma, Reactive Watchlists (including **MISP/STIX 2.1/CSV IOC feeds** with aging and automatic TLP propagation), Standing Hunts, and Suppression Rules; visual **Workflow Playbook Editor** (`/playbooks/workflow`) with conditional branching; and **Host Detail** pages (`/host/<id>/`) with Plotly risk trends, **Host Baseline** ("Set as Baseline" / "Diff vs Baseline" + `host.baseline_drift` events), and consecutive dump diffs.
+- **Retro-Hunt, IOC Pivot & Fleet Hosts**: **Retro-Hunt** (`/hunt/`) runs one-shot or recurring **Standing Hunts** (text, YARA, or Sigma) sharded across Dask workers with live progress and an explicit 10,000-hit SQL cap, backed by a PostgreSQL `pg_trgm` scalar JSONB index. The **IOC Pivot** (`/ioc/<type>/pivot`) lists every dump and case where an indicator was seen. The **Hosts** directory (`/hosts/`) shows risk and diffs per host, and *high*-criticality hosts get priority notifications.
+- **Triage Workbench & Workflow Runs**: triage findings keep a stable fingerprint across re-evaluations and support bulk dispositions and promotion to a case ("In case X"). Each workflow run has a live graph viewer (`/playbooks/run/<id>`). Team/global playbooks and **automation packs** (`orochi-automation-pack/v1`) move playbooks, watchlists and rules between instances.
+- **Governance**: **TLP 2.0 / PAP** marking on cases and dumps, carried by every export and blocking RED / AMBER+STRICT data from MISP, TheHive, Cortex, sandboxes, SIEM and remote LLMs (audited). **Service accounts** with case-scoped tokens. A scheduler that runs by default (`cron` service) with retention, integrity sweep and stalled-run jobs. Row annotations survive plugin re-runs.
 - **Triage Dispositions, Global IOC Correlation & Operations**: Analyst triage dispositions (`False Positive` / `Accepted` / `Escalated`) with scoped suppression rules, a shared **Global Indicator Archive** with TTL-cached Threat Intel enrichment and cross-dump/cross-case sighting badges, Admin **Operations** (`/operations`) and **Audit Trail** (`/audit`) dashboards, scoped/expiring API tokens with Redis rate limiting, HMAC-signed async webhooks (`X-Orochi-Signature`), visual `ResultRun` diffs, and keyboard-first navigation (`Ctrl+K` `>` Command Palette and DataTables `j`/`k`/`d`/`a`/`p` shortcuts).
 
 ![Orochi-main](docs/animations/000_orochi_main.gif)
@@ -212,7 +215,7 @@ DASK_SCHEDULER_URL=tcp://scheduler:8786
 
 #### Fast Docker Startup Flags
 
-The `django_wsgi` startup script (`compose/local/django/start`) supports three environment variables to speed up container restarts in production or development:
+The `django_wsgi` startup script (`compose/local/django/start`) supports these environment variables to speed up container restarts in production or development (it also reads `GUNICORN_WORKERS` and `GUNICORN_THREADS`, see the [Admin Guide](docs/Admin-Guide.md#fast-docker-startup-flags), which also explains how to rebuild the Tailwind CSS):
 
 | Variable                 | Default | Description                                                                                                        |
 | :----------------------- | :-----: | :----------------------------------------------------------------------------------------------------------------- |
@@ -325,11 +328,13 @@ docker compose exec django_wsgi pytest orochi/website/tests/test_frontend_and_ht
 # Run the frontend vendor asset verification test
 docker compose exec django_wsgi pytest orochi/website/tests/test_vendor_assets.py
 
-# Or run locally with uv (requires PostgreSQL running):
+# Or run locally with uv, from the repository root (requires PostgreSQL on localhost:5432; no env file needed):
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 ```
+
+> The published images leave out the test tools: build them with `--build-arg INSTALL_DEV=true` to run `pytest` inside the containers. The full suite takes about 10 minutes; run one pytest process at a time, since the tests share the test database.
 
 ---
 

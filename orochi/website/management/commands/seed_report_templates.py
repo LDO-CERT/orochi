@@ -501,6 +501,25 @@ DEFAULT_HTML_TEMPLATE = """<!DOCTYPE html>
 """
 
 
+def ensure_default_report_templates() -> int:
+    """Seed the default DOCX and HTML ReportTemplate rows when the table is empty (UX-2)."""
+    if ReportTemplate.objects.exists():
+        return 0
+    docx_bytes = create_default_docx_bytes()
+    docx_tpl, _ = ReportTemplate.objects.get_or_create(
+        name="Default Word Report (.docx)",
+        defaults={"description": "Default professional Word document template for incident reports."},
+    )
+    docx_tpl.template.save("default_report.docx", ContentFile(docx_bytes), save=True)
+
+    html_tpl, _ = ReportTemplate.objects.get_or_create(
+        name="Default HTML Report (.html)",
+        defaults={"description": "Default responsive HTML incident report template."},
+    )
+    html_tpl.template.save("default_report.html", ContentFile(DEFAULT_HTML_TEMPLATE.encode("utf-8")), save=True)
+    return 2
+
+
 class Command(BaseCommand):
     """Create the default DOCX and HTML report templates if they do not exist."""
 

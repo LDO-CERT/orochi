@@ -11,7 +11,7 @@ from guardian.shortcuts import assign_perm
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.detection.engine import evaluate_dump_triage
 from orochi.website.detection.sigma_engine import SigmaRuleValidationError, parse_and_validate_sigma_rule
-from orochi.website.models import HuntingRule, Plugin, Result, Value
+from orochi.website.models import DetectionRule, Plugin, Result, Value
 
 pytestmark = pytest.mark.django_db
 ROOT = Path(__file__).resolve().parents[3]
@@ -87,6 +87,26 @@ def test_python_client_paths_resolve_to_real_api_routes():
     c.get_playbook_status("win_malware_quick", idx)
     c.export_case_report(1)
     c.export_case_bundle(1)
+    # 2.8.3 endpoints
+    c.get_workflow_run(1)
+    c.export_automation_pack(["a"])
+    c.import_automation_pack({}, dry_run=True)
+    c.get_triage(idx)
+    c.evaluate_triage(idx)
+    c.set_triage_disposition(idx, 1, "open")
+    c.triage_bulk(idx, "accepted", finding_ids=[1])
+    c.start_hunt("text", "x")
+    c.list_hunts()
+    c.get_hunt(1)
+    c.get_hunt_hits(1)
+    c.cancel_hunt(1)
+    c.list_watchlists()
+    c.create_watchlist("w", query="x")
+    c.get_watchlist_hits(1)
+    c.list_hosts()
+    c.get_host_timeline(1)
+    c.update_case(1, tlp="red")
+    c.create_service_account("bot")
     for method, path in seen:
         try:
             resolve(path.split("?")[0])
@@ -114,14 +134,15 @@ detection:
   condition: selection and not filter
 level: critical
 """
-    HuntingRule.objects.create(
+    DetectionRule.objects.create(
         name="Encoded PowerShell",
         slug="encoded_powershell",
-        severity="Critical",
-        score=50,
-        mitre_technique="T1059.001",
+        mode=DetectionRule.MODE_TRIAGE,
+        engine=DetectionRule.ENGINE_SIGMA,
+        visibility=DetectionRule.VISIBILITY_GLOBAL,
         plugin_filter="cmdline.CmdLine",
-        yaml_content=valid_yaml,
+        definition=valid_yaml,
+        config={"severity": "Critical", "score": 50, "mitre_technique": "T1059.001"},
     )
 
     p, _ = Plugin.objects.get_or_create(name="windows.cmdline.CmdLine", defaults={"operating_system": "Windows"})
@@ -206,31 +227,37 @@ def test_sandbox_compose_overlay_hardens_workers_without_breaking_the_base_servi
 
 def test_hunting_rule_admin_validates_yaml_and_level_and_logsource_apply(admin, dump):
     """#1545: rules are added from the admin (invalid YAML refused); YAML ``level`` and ``logsource`` are honoured."""
-    from orochi.website.admin import HuntingRuleForm
+    from orochi.website.admin import DetectionRuleAdminForm
     from orochi.website.detection.sigma_engine import evaluate_hunting_rules
 
-    bad = HuntingRuleForm(
+    bad = DetectionRuleAdminForm(
         data={
             "name": "Bad",
             "slug": "bad",
-            "severity": "High",
-            "score": 30,
+            "mode": DetectionRule.MODE_TRIAGE,
+            "engine": DetectionRule.ENGINE_SIGMA,
+            "visibility": DetectionRule.VISIBILITY_GLOBAL,
+            "scope": DetectionRule.SCOPE_GLOBAL,
             "plugin_filter": "*",
-            "yaml_content": "title: x\ndetection: {}\n",
+            "definition": "title: x\ndetection: {}\n",
             "enabled": True,
+            "config": '{"severity": "High", "score": 30}',
         }
     )
-    assert not bad.is_valid() and "yaml_content" in bad.errors
+    assert not bad.is_valid() and "definition" in bad.errors
 
-    good = HuntingRuleForm(
+    good = DetectionRuleAdminForm(
         data={
             "name": "Encoded PowerShell",
             "slug": "encoded-ps",
-            "severity": "High",
-            "score": 30,
+            "mode": DetectionRule.MODE_TRIAGE,
+            "engine": DetectionRule.ENGINE_SIGMA,
+            "visibility": DetectionRule.VISIBILITY_GLOBAL,
+            "scope": DetectionRule.SCOPE_GLOBAL,
             "plugin_filter": "*",
             "enabled": True,
-            "yaml_content": (
+            "config": '{"severity": "High", "score": 30}',
+            "definition": (
                 "title: Encoded PowerShell\nlevel: low\nlogsource:\n  plugin: cmdline.CmdLine\n"
                 "detection:\n  sel:\n    Args|contains: '-enc'\n  condition: sel\n"
             ),
@@ -252,3 +279,52 @@ def test_hunting_rule_admin_validates_yaml_and_level_and_logsource_apply(admin, 
     findings = evaluate_hunting_rules(dump)
     assert len(findings) == 1  # logsource restricts the rule to cmdline
     assert findings[0].severity == "Low"  # YAML level wins over the model default
+
+
+def test_python_client_cli_covers_2_8_3_commands():
+    """The CLI exposes triage, hunt, pack and workflow run commands of the 2.8.3 API."""
+    client_src = str(ROOT / "clients" / "python" / "src")
+    if client_src not in sys.path:
+        sys.path.insert(0, client_src)
+    from orochi_client.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["triage", "bulk", "idx", "promote", "--ids", "1", "2", "--case-id", "3"])
+    assert (args.action, args.ids, args.case_id) == ("promote", [1, 2], 3)
+    args = parser.parse_args(["hunt", "start", "powershell", "--kind", "text", "--wait"])
+    assert args.hunt_action == "start" and args.wait
+    assert parser.parse_args(["pack", "import", "p.json", "--dry-run"]).dry_run
+    assert parser.parse_args(["playbook", "run-status", "5"]).run_id == 5
+
+
+@pytest.mark.django_db
+def test_workflow_run_api_and_triage_report_fields(client, admin, user, dump):
+    """GET /api/playbooks/runs/{id} for token clients; triage report exposes fingerprint, status and case link."""
+    from orochi.website.models import Case, PlaybookRun, TriageFinding
+
+    run = PlaybookRun.objects.create(
+        dump=dump,
+        playbook_id="pb",
+        playbook_name="PB",
+        workflow={"nodes": [{"id": "start", "type": "start"}], "edges": []},
+        node_log=[{"node": "start", "type": "start", "outcome": "out", "detail": "", "at": "x"}],
+        status="completed",
+    )
+    client.force_login(admin)
+    body = client.get(f"/api/playbooks/runs/{run.pk}").json()
+    assert body["nodes"]["start"]["state"] == "done" and body["dump_index"] == str(dump.index)
+    assert client.get("/api/playbooks/runs/999999").status_code == 404
+
+    case = Case.objects.create(name="c", user=admin)
+    tf = TriageFinding.objects.create(
+        dump=dump, rule_id="R", rule_name="R", category="c", severity="High", description="d", entity="e"
+    )
+    from orochi.website.detection.disposition import promote_triage_finding
+
+    promote_triage_finding(tf, case, admin)
+    finding = client.get(f"/api/dumps/{dump.index}/triage").json()["findings"][0]
+    assert finding["fingerprint"] == tf.fingerprint and finding["status"] == "escalated"
+    assert finding["case_id"] == case.pk
+
+    client.force_login(user)
+    assert client.get(f"/api/playbooks/runs/{run.pk}").status_code == 403

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}CTF · {{ case.name }} — Orochi{% endblock title %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto py-4 space-y-4">
+  <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-700 pb-3">
+    <h1 class="text-lg font-bold text-zinc-900 dark:text-white">{{ case.name }} — CTF</h1>
+    <a href="{% url 'website:case_detail' case.pk %}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">&larr; Back to Case</a>
+  </div>
+  {% include "ctf/partial_case_ctf.html" %}
+</div>
+{% endblock content %}

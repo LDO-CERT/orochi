@@ -83,8 +83,8 @@ def create_token(request, data: APITokenCreateIn):
                 "errors": f"Invalid scope(s): {', '.join(invalid_scopes)}. Valid scopes: {', '.join(sorted(APIToken.VALID_SCOPES))}."
             },
         )
-    if APIToken.SCOPE_ADMIN in requested_scopes and not (request.user.is_staff or request.user.is_superuser):
-        return Status(400, {"errors": "Only staff/admin users can create tokens with the 'admin' scope."})
+    if APIToken.SCOPE_ADMIN in requested_scopes and not request.user.is_superuser:
+        return Status(400, {"errors": "Only superusers can create tokens with the 'admin' scope."})
 
     expires_at = data.expires_at
     if expires_at is not None:

@@ -26,6 +26,7 @@ from orochi.website.defaults import (
     SymbolStatus,
 )
 from orochi.website.roles import ROLE_ANALYST, ROLE_CHOICES
+from orochi.website.tlp import PAP_CHOICES, TLP_CHOICES, default_pap, default_tlp
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,12 @@ class Service(models.Model):
         default=True,
         help_text="Verify the TLS certificate of the service. Disable only for self-hosted instances "
         "with self-signed certificates.",
+    )
+    event_types = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='SIEM and webhook services: orochi.event/v1 types to send, e.g. ["triage.findings", '
+        '"watchlist.*"]. Empty = every type.',
     )
 
     def __str__(self):
@@ -183,6 +190,9 @@ class Case(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=50, choices=STATUS_CHOICES, default=STATUS_OPEN)
     is_ctf = models.BooleanField(default=False)
+    # TLP 2.0 / PAP marking (G4); exports use the most restrictive of the case and its dumps
+    tlp = models.CharField("TLP", max_length=20, choices=TLP_CHOICES, default=default_tlp)
+    pap = models.CharField("PAP", max_length=10, choices=PAP_CHOICES, default=default_pap)
     ctf_mode = models.CharField(max_length=20, choices=CTF_MODE_CHOICES, default=CTF_MODE_PRACTICE)
     ctf_fp_penalty = models.PositiveIntegerField(default=15)
     ctf_first_blood_bonus = models.PositiveIntegerField(default=0)
@@ -208,6 +218,19 @@ class Case(models.Model):
     class Meta:
         unique_together = ["name", "user"]
         indexes = [GinIndex(fields=["search_vector"], name="case_gin_idx")]
+
+    @property
+    def effective_tlp(self) -> str:
+        """Most restrictive TLP of the case and its dumps: the marking every export of the case carries (G4)."""
+        from orochi.website.tlp import effective_case_tlp
+
+        return effective_case_tlp(self)
+
+    @property
+    def effective_pap(self) -> str:
+        from orochi.website.tlp import effective_case_pap
+
+        return effective_case_pap(self)
 
     def __str__(self):
         return self.name
@@ -347,6 +370,14 @@ class Host(models.Model):
     description = models.TextField(blank=True, null=True)
     criticality = models.CharField(max_length=10, choices=CRITICALITY_CHOICES, default="medium")
     tags = models.JSONField(default=list, blank=True)
+    baseline_dump = models.ForeignKey(
+        "Dump",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Golden-image baseline dump for drift comparison (PR-3).",
+    )
 
     def __str__(self):
         return self.name
@@ -392,6 +423,8 @@ class Dump(models.Model):
     )
     plugins = models.ManyToManyField(Plugin, through="Result")
     risk_score = models.IntegerField(default=0)
+    tlp = models.CharField("TLP", max_length=20, choices=TLP_CHOICES, default=default_tlp)
+    pap = models.CharField("PAP", max_length=10, choices=PAP_CHOICES, default=default_pap)
     md5 = models.CharField(max_length=32, blank=True, null=True)
     sha256 = models.CharField(max_length=64, blank=True, null=True)
     size = models.BigIntegerField(null=True)
@@ -623,7 +656,13 @@ class ValueAnnotation(models.Model):
         ("verified_threat", "Verified Threat"),
         ("resolved", "Resolved"),
     )
-    value = models.ForeignKey(Value, on_delete=models.CASCADE, related_name="annotations")
+    # U3: a re-run replaces the rows of a Result. Annotations are detached first (value -> NULL, row kept),
+    # then re-attached by ``row_sha256`` to the identical new row; those left without a match are ``orphaned``.
+    value = models.ForeignKey(Value, on_delete=models.SET_NULL, null=True, blank=True, related_name="annotations")
+    result = models.ForeignKey(Result, on_delete=models.CASCADE, null=True, blank=True, related_name="annotations")
+    row_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    row = models.JSONField(null=True, blank=True)
+    orphaned = models.BooleanField(default=False)
     parent = models.ForeignKey(
         "self",
         on_delete=models.CASCADE,
@@ -646,6 +685,16 @@ class ValueAnnotation(models.Model):
         indexes = [
             models.Index(fields=["value", "created_at"]),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.value_id and (not self.result_id or not self.row_sha256):
+            from orochi.website.result_history import row_hash
+
+            row = Value.objects.filter(pk=self.value_id).values_list("result_id", "value").first()
+            if row:
+                self.result_id = self.result_id or row[0]
+                self.row_sha256 = self.row_sha256 or row_hash(row[1])
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Annotation #{self.pk} on Value {self.value_id} by {self.user}"
@@ -680,70 +729,6 @@ class DumpSecret(models.Model):
 
     def __str__(self):
         return f"Secret [{self.category}] in {self.dump.name} ({self.rule_name})"
-
-
-class TriageSuppressionRule(models.Model):
-    """Suppression rule to automatically mark matching TriageFindings as false positives (B1)."""
-
-    SCOPE_GLOBAL = "global"
-    SCOPE_HOST = "host"
-    SCOPE_CASE = "case"
-    SCOPE_CHOICES = (
-        (SCOPE_GLOBAL, "Global"),
-        (SCOPE_HOST, "Host"),
-        (SCOPE_CASE, "Case"),
-    )
-
-    name = models.CharField(max_length=255)
-    rule_id = models.CharField(max_length=100, help_text="Detection rule_id to suppress, or '*' for any rule.")
-    entity_pattern = models.CharField(
-        max_length=255,
-        blank=True,
-        default="",
-        help_text="Optional case-insensitive substring or glob pattern matched against finding entity (blank = any).",
-    )
-    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default=SCOPE_GLOBAL)
-    host = models.ForeignKey(Host, on_delete=models.CASCADE, null=True, blank=True, related_name="triage_suppressions")
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, null=True, blank=True, related_name="triage_suppressions")
-    reason = models.TextField(blank=True, default="")
-    created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="triage_suppression_rules",
-    )
-    expires_at = models.DateTimeField(null=True, blank=True)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ("-created_at",)
-        indexes = [
-            models.Index(fields=["rule_id", "is_active"]),
-            models.Index(fields=["scope", "is_active"]),
-        ]
-
-    def __str__(self):
-        return f"[{self.get_scope_display()}] {self.name} ({self.rule_id})"
-
-    def matches(self, rule_id: str, entity: str | None = None) -> bool:
-        """Return True if this active, non-expired rule suppresses ``(rule_id, entity)``."""
-        import fnmatch
-
-        from django.utils import timezone
-
-        if not self.is_active:
-            return False
-        if self.expires_at and self.expires_at <= timezone.now():
-            return False
-        if self.rule_id != "*" and self.rule_id != rule_id:
-            return False
-        pattern = (self.entity_pattern or "").strip().lower()
-        if not pattern:
-            return True
-        ent = (entity or "").lower()
-        return pattern in ent or fnmatch.fnmatch(ent, pattern)
 
 
 class TriageFinding(models.Model):
@@ -788,11 +773,21 @@ class TriageFinding(models.Model):
     )
     disposition_at = models.DateTimeField(null=True, blank=True)
     suppressed_by_rule = models.ForeignKey(
-        TriageSuppressionRule,
+        "DetectionRule",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="suppressed_findings",
+    )
+    # sha256 of (rule_id, entity, canonical raw_data): the finding's identity across re-evaluations (R1/U2)
+    fingerprint = models.CharField(max_length=64, default="", blank=True)
+    # Case finding this triage finding was promoted to (U2)
+    case_finding = models.ForeignKey(
+        Finding,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triage_findings",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -802,10 +797,20 @@ class TriageFinding(models.Model):
             models.Index(fields=["dump", "severity"]),
             models.Index(fields=["dump", "status"]),
         ]
+        constraints = [
+            models.UniqueConstraint(fields=["dump", "fingerprint"], name="triagefinding_unique_fingerprint"),
+        ]
 
     @property
     def is_suppressed(self) -> bool:
         return self.status in (self.STATUS_FALSE_POSITIVE, self.STATUS_ACCEPTED)
+
+    def save(self, *args, **kwargs):
+        if not self.fingerprint:
+            from orochi.website.detection.fingerprint import finding_fingerprint
+
+            self.fingerprint = finding_fingerprint(self.rule_id, self.entity, self.raw_data)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         try:
@@ -861,6 +866,9 @@ class Indicator(models.Model):
     is_malicious = models.BooleanField(default=False)
     threat_score = models.IntegerField(default=0)
     enriched_at = models.DateTimeField(null=True, blank=True)
+    source = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    valid_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    tlp = models.CharField(max_length=20, choices=TLP_CHOICES, default=default_tlp)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -980,6 +988,44 @@ class TaskLog(models.Model):
         return f"{self.name} ({self.task_id})"
 
 
+class EventDelivery(models.Model):
+    """Outbox row: one orochi.event/v1 event to deliver to one organisation service (SIEM, webhook) (A2).
+
+    The unique ``(event_id, service)`` pair makes delivery idempotent: an occurrence reaches each service once,
+    whatever the number of users who can see it. Failed attempts are retried by the scheduler with backoff.
+    """
+
+    STATUS_PENDING = "pending"
+    STATUS_DELIVERED = "delivered"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = (
+        (STATUS_PENDING, "Pending"),
+        (STATUS_DELIVERED, "Delivered"),
+        (STATUS_FAILED, "Failed"),
+    )
+
+    event_id = models.CharField(max_length=64)
+    event_type = models.CharField(max_length=64)
+    service = models.ForeignKey(Service, on_delete=models.CASCADE, related_name="event_deliveries")
+    payload = models.JSONField(default=dict)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_status_code = models.PositiveSmallIntegerField(null=True, blank=True)
+    last_error = models.CharField(max_length=500, blank=True, default="")
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event_id", "service"], name="event_delivery_once")]
+        indexes = [models.Index(fields=["status", "next_attempt_at"], name="event_delivery_due")]
+        ordering = ["-created_at"]
+        verbose_name_plural = "event deliveries"
+
+    def __str__(self):
+        return f"{self.event_type} {self.event_id} -> {self.service} ({self.status})"
+
+
 class Playbook(models.Model):
     """Named set of plugins to run together on a dump for an incident response scenario."""
 
@@ -1002,6 +1048,16 @@ class Playbook(models.Model):
     # orochi.website.workflows. When empty the playbook is the plain list of ``plugins``.
     workflow = models.JSONField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
+    # Who sees the playbook (P4): its author only, every user of the instance, or the platform library (admins)
+    VISIBILITY_PRIVATE = "private"
+    VISIBILITY_TEAM = "team"
+    VISIBILITY_GLOBAL = "global"
+    VISIBILITY_CHOICES = (
+        (VISIBILITY_PRIVATE, "Private"),
+        (VISIBILITY_TEAM, "Team"),
+        (VISIBILITY_GLOBAL, "Global"),
+    )
+    visibility = models.CharField(max_length=10, choices=VISIBILITY_CHOICES, default=VISIBILITY_PRIVATE)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1031,45 +1087,6 @@ class UserPlaybookPreference(models.Model):
 
     def __str__(self):
         return f"{self.user} -> {self.playbook_id} (auto_run={self.auto_run})"
-
-
-class HuntingRule(models.Model):
-    """Declarative Sigma-style YAML hunting rule evaluated over structured Volatility plugin rows (#1545)."""
-
-    SEVERITY_CHOICES = (
-        ("Low", "Low"),
-        ("Medium", "Medium"),
-        ("High", "High"),
-        ("Critical", "Critical"),
-    )
-    name = models.CharField(max_length=255)
-    slug = models.SlugField(max_length=120, unique=True)
-    description = models.TextField(blank=True, default="")
-    enabled = models.BooleanField(default=True)
-    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, default="High")
-    score = models.PositiveSmallIntegerField(default=30)
-    mitre_technique = models.CharField(max_length=100, blank=True, default="")
-    plugin_filter = models.CharField(
-        max_length=255,
-        default="*",
-        help_text="Volatility plugin suffix (e.g. 'cmdline.CmdLine') or '*' for all plugins.",
-    )
-    yaml_content = models.TextField(help_text="Sigma-style YAML rule with title, logsource, and detection blocks.")
-    author = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="hunting_rules",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ("name",)
-
-    def __str__(self):
-        return f"{self.name} ({self.severity})"
 
 
 class ForensicNode(models.Model):
@@ -1167,42 +1184,16 @@ class HostDiff(models.Model):
         return bool(s.get("new_processes") or s.get("new_injected") or s.get("new_connections"))
 
 
-class Watchlist(models.Model):
-    """Saved text query or YARA rule run on the rows of every plugin result that completes."""
-
-    KIND_TEXT = "text"
-    KIND_YARA = "yara"
-    KIND_CHOICES = ((KIND_TEXT, "Text"), (KIND_YARA, "YARA"))
-
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="watchlists")
-    name = models.CharField(max_length=150)
-    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_TEXT)
-    query = models.CharField(max_length=500, blank=True, default="")
-    # YARA watchlists: inline rule source, else one custom rule, else the owner's default ruleset
-    yara_source = models.TextField(blank=True, default="")
-    custom_rule = models.ForeignKey(CustomRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
-    plugins = models.ManyToManyField(Plugin, blank=True, related_name="+")
-    operating_system = models.CharField(choices=OSEnum.choices, max_length=10, blank=True, default="")
-    enabled = models.BooleanField(default=True)
-    notify = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["name"]
-
-    def __str__(self):
-        return f"{self.name} ({self.kind})"
-
-
 class WatchlistHit(models.Model):
-    """Plugin row matched by a watchlist."""
+    """Plugin row matched by a watchlist (resilient to plugin re-runs via row_sha256 + row JSON snapshot)."""
 
-    watchlist = models.ForeignKey(Watchlist, on_delete=models.CASCADE, related_name="hits")
+    watchlist = models.ForeignKey("DetectionRule", on_delete=models.CASCADE, related_name="hits")
     dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="watchlist_hits")
     result = models.ForeignKey(Result, on_delete=models.CASCADE, related_name="+")
-    value = models.ForeignKey(Value, on_delete=models.CASCADE, related_name="+")
-    preview = models.CharField(max_length=240, blank=True, default="")
+    value = models.ForeignKey(Value, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    row_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    row = models.JSONField(default=dict, blank=True)
+    preview = models.CharField(max_length=400, blank=True, default="")
     matches = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1212,6 +1203,264 @@ class WatchlistHit(models.Model):
 
     def __str__(self):
         return f"{self.watchlist} @ {self.dump}"
+
+
+class DetectionRule(models.Model):
+    """Unified detection, watchlist, standing-hunt and suppression rule definition."""
+
+    ENGINE_TEXT = "text"
+    ENGINE_YARA = "yara"
+    ENGINE_SIGMA = "sigma"
+    ENGINE_IOC = "ioc"
+    ENGINE_SUPPRESSION = "suppression"
+    ENGINE_CHOICES = (
+        (ENGINE_TEXT, "Text"),
+        (ENGINE_YARA, "YARA"),
+        (ENGINE_SIGMA, "Sigma"),
+        (ENGINE_IOC, "IOC"),
+        (ENGINE_SUPPRESSION, "Suppression"),
+    )
+
+    MODE_TRIAGE = "triage"
+    MODE_WATCH = "watch"
+    MODE_HUNT = "hunt"
+    MODE_SUPPRESS = "suppress"
+    MODE_CHOICES = (
+        (MODE_TRIAGE, "Triage Detection"),
+        (MODE_WATCH, "Reactive Watchlist"),
+        (MODE_HUNT, "Reusable / Standing Hunt"),
+        (MODE_SUPPRESS, "Triage Suppression"),
+    )
+
+    VISIBILITY_PRIVATE = "private"
+    VISIBILITY_TEAM = "team"
+    VISIBILITY_GLOBAL = "global"
+    VISIBILITY_CHOICES = (
+        (VISIBILITY_PRIVATE, "Private"),
+        (VISIBILITY_TEAM, "Team"),
+        (VISIBILITY_GLOBAL, "Global"),
+    )
+
+    SCOPE_GLOBAL = "global"
+    SCOPE_HOST = "host"
+    SCOPE_CASE = "case"
+    SCOPE_CHOICES = (
+        (SCOPE_GLOBAL, "Global"),
+        (SCOPE_HOST, "Host"),
+        (SCOPE_CASE, "Case"),
+    )
+
+    SEVERITY_CHOICES = (
+        ("Low", "Low"),
+        ("Medium", "Medium"),
+        ("High", "High"),
+        ("Critical", "Critical"),
+    )
+
+    KIND_TEXT = ENGINE_TEXT
+    KIND_YARA = ENGINE_YARA
+    KIND_CHOICES = (
+        (ENGINE_TEXT, "Text"),
+        (ENGINE_YARA, "YARA"),
+    )
+
+    name = models.CharField(max_length=255)
+    slug = models.SlugField(max_length=140, unique=True)
+    description = models.TextField(blank=True, default="")
+    engine = models.CharField(max_length=16, choices=ENGINE_CHOICES)
+    mode = models.CharField(max_length=16, choices=MODE_CHOICES)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="detection_rules",
+    )
+    visibility = models.CharField(max_length=16, choices=VISIBILITY_CHOICES, default=VISIBILITY_PRIVATE)
+    enabled = models.BooleanField(default=True)
+
+    operating_system = models.CharField(choices=OSEnum.choices, max_length=10, blank=True, default="")
+    plugin_filter = models.CharField(max_length=255, blank=True, default="*")
+    plugins = models.ManyToManyField(Plugin, blank=True, related_name="+")
+    definition = models.TextField(blank=True, default="")
+    custom_rule = models.ForeignKey(CustomRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default=SCOPE_GLOBAL)
+    host = models.ForeignKey(Host, on_delete=models.CASCADE, null=True, blank=True, related_name="detection_rules")
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, null=True, blank=True, related_name="detection_rules")
+    reason = models.TextField(blank=True, default="")
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    config = models.JSONField(default=dict, blank=True)
+    legacy_kind = models.CharField(max_length=32, blank=True, default="")
+    legacy_id = models.PositiveIntegerField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("name",)
+        indexes = [
+            models.Index(fields=["mode", "enabled"]),
+            models.Index(fields=["engine", "enabled"]),
+            models.Index(fields=["scope", "enabled"]),
+            models.Index(fields=["legacy_kind", "legacy_id"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.get_mode_display()}/{self.get_engine_display()}] {self.name}"
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            from orochi.website.rules_engine import unique_rule_slug
+
+            self.slug = unique_rule_slug(self.name or self.mode or "rule", exclude_pk=self.pk)
+        super().save(*args, **kwargs)
+
+    # Lightweight compatibility properties for templates and legacy consumers
+    @property
+    def kind(self) -> str:
+        return self.engine
+
+    @kind.setter
+    def kind(self, value: str) -> None:
+        self.engine = value
+
+    def get_kind_display(self) -> str:
+        return self.get_engine_display()
+
+    @property
+    def query(self) -> str:
+        return self.definition if self.engine == self.ENGINE_TEXT else ""
+
+    @query.setter
+    def query(self, value: str) -> None:
+        if self.engine in ("", self.ENGINE_TEXT):
+            self.definition = value or ""
+
+    @property
+    def yara_source(self) -> str:
+        return self.definition if self.engine == self.ENGINE_YARA else ""
+
+    @yara_source.setter
+    def yara_source(self, value: str) -> None:
+        if self.engine == self.ENGINE_YARA:
+            self.definition = value or ""
+
+    @property
+    def yaml_content(self) -> str:
+        return self.definition if self.engine == self.ENGINE_SIGMA else ""
+
+    @yaml_content.setter
+    def yaml_content(self, value: str) -> None:
+        if self.engine in ("", self.ENGINE_SIGMA):
+            self.definition = value or ""
+
+    @property
+    def rule_id(self) -> str:
+        return self.definition if self.engine == self.ENGINE_SUPPRESSION else ""
+
+    @rule_id.setter
+    def rule_id(self, value: str) -> None:
+        if self.engine in ("", self.ENGINE_SUPPRESSION):
+            self.definition = value or ""
+
+    @property
+    def is_active(self) -> bool:
+        return self.enabled
+
+    @is_active.setter
+    def is_active(self, value: bool) -> None:
+        self.enabled = bool(value)
+
+    @property
+    def notify(self) -> bool:
+        return bool((self.config or {}).get("notify", True))
+
+    @notify.setter
+    def notify(self, value: bool) -> None:
+        cfg = dict(self.config or {})
+        cfg["notify"] = bool(value)
+        self.config = cfg
+
+    @property
+    def severity(self) -> str:
+        return str((self.config or {}).get("severity") or "High")
+
+    @severity.setter
+    def severity(self, value: str) -> None:
+        cfg = dict(self.config or {})
+        cfg["severity"] = value
+        self.config = cfg
+
+    @property
+    def score(self) -> int:
+        val = (self.config or {}).get("score")
+        return int(val) if val is not None else 30
+
+    @score.setter
+    def score(self, value: int) -> None:
+        cfg = dict(self.config or {})
+        cfg["score"] = int(value)
+        self.config = cfg
+
+    @property
+    def mitre_technique(self) -> str:
+        return str((self.config or {}).get("mitre_technique") or "")
+
+    @mitre_technique.setter
+    def mitre_technique(self, value: str) -> None:
+        cfg = dict(self.config or {})
+        cfg["mitre_technique"] = value or ""
+        self.config = cfg
+
+    @property
+    def entity_pattern(self) -> str:
+        return str((self.config or {}).get("entity_pattern") or "")
+
+    @entity_pattern.setter
+    def entity_pattern(self, value: str) -> None:
+        cfg = dict(self.config or {})
+        cfg["entity_pattern"] = value or ""
+        self.config = cfg
+
+    @property
+    def created_by(self):
+        return self.owner
+
+    @created_by.setter
+    def created_by(self, value) -> None:
+        self.owner = value
+
+    @property
+    def created_by_id(self):
+        return self.owner_id
+
+    @created_by_id.setter
+    def created_by_id(self, value) -> None:
+        self.owner_id = value
+
+    @property
+    def author(self):
+        return self.owner
+
+    @author.setter
+    def author(self, value) -> None:
+        self.owner = value
+
+    @property
+    def author_id(self):
+        return self.owner_id
+
+    @author_id.setter
+    def author_id(self, value) -> None:
+        self.owner_id = value
+
+    def matches(self, rule_id: str, entity: str | None = None) -> bool:
+        """Return True if this active, non-expired suppression rule matches ``(rule_id, entity)``."""
+        from orochi.website.rules_engine.matchers import rule_matches_finding
+
+        return rule_matches_finding(self, rule_id, entity)
 
 
 class PlaybookRun(models.Model):
@@ -1265,3 +1514,87 @@ class CaseDumpShare(models.Model):
 
     def __str__(self):
         return f"{self.user} sees {self.dump} through {self.case}"
+
+
+class HuntRun(models.Model):
+    """Retro-hunt over every dump its owner can see, with a text, YARA or Sigma query (P2).
+
+    Runs asynchronously, records its progress and stores every hit up to ``MAX_HITS``: when the cap is reached
+    the run says so (``truncated``) instead of silently stopping.
+    """
+
+    KIND_TEXT = "text"
+    KIND_YARA = "yara"
+    KIND_SIGMA = "sigma"
+    KIND_CHOICES = ((KIND_TEXT, "Text"), (KIND_YARA, "YARA"), (KIND_SIGMA, "Sigma"))
+    STATUS_QUEUED = "queued"
+    STATUS_RUNNING = "running"
+    STATUS_DONE = "done"
+    STATUS_ERROR = "error"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = (
+        (STATUS_QUEUED, "Queued"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_DONE, "Done"),
+        (STATUS_ERROR, "Error"),
+        (STATUS_CANCELLED, "Cancelled"),
+    )
+    MAX_HITS = 10000
+    SCHEDULE_CHOICES = (
+        (0, "One-shot"),
+        (1, "Every 1 hour"),
+        (6, "Every 6 hours"),
+        (24, "Every 24 hours"),
+    )
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="hunt_runs")
+    rule = models.ForeignKey(DetectionRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="hunt_runs")
+    name = models.CharField(max_length=200, blank=True, default="")
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_TEXT)
+    query = models.TextField()
+    host = models.ForeignKey(Host, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    case = models.ForeignKey(Case, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    plugin_filter = models.CharField(max_length=255, blank=True, default="")
+    schedule_hours = models.PositiveIntegerField(default=0, choices=SCHEDULE_CHOICES)
+    last_scanned_dump_id = models.PositiveIntegerField(default=0)
+    next_run_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_QUEUED)
+    dumps_total = models.PositiveIntegerField(default=0)
+    dumps_done = models.PositiveIntegerField(default=0)
+    rows_scanned = models.BigIntegerField(default=0)
+    hits_count = models.PositiveIntegerField(default=0)
+    truncated = models.BooleanField(default=False)
+    error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"Hunt {self.pk} ({self.kind}) by {self.owner_id}"
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in (self.STATUS_QUEUED, self.STATUS_RUNNING)
+
+    @property
+    def progress(self) -> int:
+        return int(100 * self.dumps_done / self.dumps_total) if self.dumps_total else (0 if self.is_active else 100)
+
+
+class HuntHit(models.Model):
+    """One matching plugin row of a hunt; the row is copied so the hit survives a re-run of the plugin."""
+
+    run = models.ForeignKey(HuntRun, on_delete=models.CASCADE, related_name="hits")
+    dump = models.ForeignKey(Dump, on_delete=models.CASCADE, related_name="+")
+    plugin = models.CharField(max_length=250)
+    value_id = models.BigIntegerField(null=True, blank=True)
+    row = models.JSONField(default=dict)
+    matches = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("pk",)
+        indexes = [models.Index(fields=["run", "dump"])]

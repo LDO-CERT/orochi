@@ -197,3 +197,21 @@ def test_timeline_api_filters_by_visibility(client, host, admin, analyst_user):
 
     client.force_login(analyst_user)
     assert client.get(f"/api/hosts/{host.pk}/timeline").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("terminated", "expected"), [(0, ">0 terminated<"), (None, ">0 terminated<"), (2, ">-2 processes<")]
+)
+def test_terminated_badge_has_no_minus_for_zero(client, host, admin, terminated, expected):
+    a = _dump(host, admin, "first", days_ago=2)
+    b = _dump(host, admin, "second", days_ago=1)
+    summary = {"new_processes": 1}
+    if terminated is not None:
+        summary["terminated_processes"] = terminated
+    HostDiff.objects.create(host=host, dump_before=a, dump_after=b, summary=summary)
+
+    client.force_login(admin)
+    html = client.get(reverse("website:host_detail", kwargs={"pk": host.pk})).content.decode()
+    assert expected in html
+    assert "-0 processes" not in html
+    assert "+1 processes" in html

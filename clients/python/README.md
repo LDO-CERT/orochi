@@ -33,3 +33,48 @@ orochi-cli playbook run win_malware_quick <dump_index>
 orochi-cli status <dump_index> --plugin windows.pslist.PsList
 orochi-cli export-report 1 --format markdown -o report.md
 ```
+
+## Triage, Retro-Hunt and automation (0.2.0, Orochi 2.8.3)
+
+```python
+# Triage: findings keep their id and fingerprint across re-evaluations
+report = client.get_triage(dump["index"])
+noisy = [f["id"] for f in report["findings"] if f["rule_id"] == "PROC_X"]
+client.triage_bulk(dump["index"], "false_positive", finding_ids=noisy, note="lab tool")
+client.triage_bulk(dump["index"], "promote", finding_ids=[report["findings"][0]["id"]], case_id=1)
+rules = client.list_suppressions(state="active")
+client.update_suppression(rules[0]["id"], "revoke")
+
+# Retro-hunt over every dump you can see (text, yara or sigma)
+hunt = client.start_hunt("text", "powershell -enc", name="encoded PS")
+hunt = client.wait_for_hunt(hunt["id"])
+hits = client.get_hunt_hits(hunt["id"], limit=100)          # hunt["truncated"] says if the hit cap was reached
+
+# Workflow playbooks: per-block state of the latest run
+status = client.get_playbook_status("win_injection_followup", dump["index"])
+run = client.get_workflow_run(status["workflow_run"]["id"])  # run["nodes"]["scan"]["state"] == "waiting"
+
+# Automation packs between instances
+pack = client.export_automation_pack()
+other.import_automation_pack(pack, dry_run=True)
+
+# TLP / PAP marking
+client.update_dump(dump["index"], tlp="amber", pap="green")
+client.update_case(1, tlp="red")
+```
+
+Other helpers: `evaluate_triage`, `set_triage_disposition`, `list_hunts`, `cancel_hunt`, `list_watchlists`, `create_watchlist`, `get_watchlist_hits`, `list_hosts`, `get_host_timeline`, `create_service_account` (superusers; the token is returned once).
+
+```bash
+orochi-cli triage show <dump_index>
+orochi-cli triage bulk <dump_index> false_positive --ids 12 13 --note "lab tool"
+orochi-cli triage bulk <dump_index> promote --ids 12 --case-id 1
+orochi-cli hunt start "powershell -enc" --wait
+orochi-cli hunt start @rule.yar --kind yara --name "beacon"
+orochi-cli hunt hits 7 --limit 50
+orochi-cli playbook run-status 42
+orochi-cli pack export -o team-pack.json
+orochi-cli pack import team-pack.json --dry-run
+```
+
+Blocked exports (TLP levels in `OROCHI_TLP_BLOCK_EXTERNAL`) and other API errors raise `OrochiAPIError` with the HTTP status and the server message.

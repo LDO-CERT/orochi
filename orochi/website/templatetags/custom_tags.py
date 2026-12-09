@@ -1,3 +1,5 @@
+import ast
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -5,6 +7,36 @@ from django import template
 from django.forms import CheckboxInput
 
 register = template.Library()
+
+
+@register.inclusion_tag("website/includes/_row_chips.html")
+def row_chips(row, query="", max_fields=6):
+    """Render a Volatility row dict (or legacy JSON/repr preview) as key-value chips with expandable JSON (UX-2)."""
+    from orochi.website.search import summarize_value_row
+
+    parsed = None
+    if isinstance(row, dict):
+        parsed = row
+    elif isinstance(row, str):
+        text = row.strip()
+        if text.startswith("{") and text.endswith("}"):
+            try:
+                candidate = json.loads(text)
+                if isinstance(candidate, dict):
+                    parsed = candidate
+            except Exception:
+                try:
+                    candidate = ast.literal_eval(text)
+                    if isinstance(candidate, dict):
+                        parsed = candidate
+                except Exception:
+                    parsed = None
+
+    if parsed:
+        chips = summarize_value_row(parsed, query=query or None, max_fields=max_fields)
+        raw_json = json.dumps(parsed, indent=2, default=str)[:4000]
+        return {"chips": chips, "raw_json": raw_json, "fallback_text": ""}
+    return {"chips": [], "raw_json": "", "fallback_text": str(row or "")[:300]}
 
 
 @register.filter(name="is_checkbox")

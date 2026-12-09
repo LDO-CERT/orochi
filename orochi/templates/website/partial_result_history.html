@@ -24,7 +24,7 @@
 </div>
 
 <div class="p-4 md:p-5 space-y-5 max-h-[75vh] overflow-y-auto" id="result-history">
-    {% for result, runs in entries %}
+    {% for result, runs, orphans in entries %}
     <section>
         <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2 flex items-center gap-1.5">
             <i class="fa-solid fa-database text-blue-500"></i> {{ result.dump.name }}
@@ -81,6 +81,18 @@
         </div>
         {% else %}
         <p class="text-xs text-zinc-500 italic">No run recorded yet: runs are tracked from the next execution of this plugin.</p>
+        {% endif %}
+        {% if orphans %}
+        <div class="orphaned-annotations mt-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/30 p-3">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 mb-1.5"><i class="fa-solid fa-comment-slash"></i> Annotations without a current row ({{ orphans|length }})</p>
+            <ul class="space-y-1.5 text-xs text-zinc-700 dark:text-zinc-300">
+                {% for anno in orphans %}
+                <li><span class="font-semibold">{{ anno.get_status_display }}</span> · {{ anno.user.username }} · {{ anno.created_at|date:"Y-m-d H:i" }}{% if not anno.orphaned %} <span class="text-[10px] text-blue-600">waiting for the run to finish</span>{% endif %}
+                    <div>{{ anno.comment }}</div>
+                    {% if anno.row %}<div class="font-mono text-[10px] text-zinc-500 truncate" title="{{ anno.row }}">{{ anno.row }}</div>{% endif %}</li>
+                {% endfor %}
+            </ul>
+        </div>
         {% endif %}
     </section>
     {% empty %}

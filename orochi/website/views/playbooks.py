@@ -5,14 +5,15 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
-from guardian.shortcuts import get_objects_for_user
 
 from orochi.website.models import (
     Dump,
     Plugin,
 )
 from orochi.website.views.common import (
+    forbidden_response,
     is_not_readonly,
+    user_can_see_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def list_playbooks(request):
                         icon=icon,
                         color=color,
                         tags=tags,
+                        visibility=request.POST.get("visibility") or None,
                     )
                     messages.success(request, f"Playbook '{pb['name']}' created successfully.")
                 except Exception as e:
@@ -100,6 +102,7 @@ def list_playbooks(request):
                         color=color,
                         tags=tags,
                         user=request.user,
+                        visibility=request.POST.get("visibility") or None,
                     )
                     messages.success(request, f"Playbook '{pb['name']}' updated successfully.")
                 except Exception as e:
@@ -177,8 +180,8 @@ def list_playbooks(request):
 def dump_playbooks(request, index):
     """View and trigger incident response auto-triage playbooks for a memory dump (Issue #1544)."""
     dump = get_object_or_404(Dump, index=index)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+    if not user_can_see_dump(request.user, dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.playbooks import (
         get_available_playbooks,
@@ -330,5 +333,35 @@ def workflow_editor(request, playbook_id: str | None = None):
                 "can_edit": can_edit,
                 "list_url": reverse("website:list_playbooks"),
             },
+        },
+    )
+
+
+@login_required
+@require_http_methods(["GET"])
+def workflow_run(request, pk: int):
+    """Live view of one workflow run (U4): the graph snapshot read-only, nodes coloured by outcome.
+
+    ``?format=json`` returns the current state; the page polls it every few seconds while the run is running.
+    """
+    from django.http import JsonResponse
+
+    from orochi.website.models import PlaybookRun
+    from orochi.website.workflows import BLOCKS, run_snapshot
+
+    run = get_object_or_404(PlaybookRun.objects.select_related("dump", "user"), pk=pk)
+    if not user_can_see_dump(request.user, run.dump):
+        return forbidden_response(request, "Unauthorized to view this dump.")
+    snapshot = run_snapshot(run)
+    if request.GET.get("format") == "json":
+        return JsonResponse(snapshot)
+    other_runs = PlaybookRun.objects.filter(dump=run.dump, playbook_id=run.playbook_id).exclude(pk=run.pk)[:10]
+    return render(
+        request,
+        "website/workflow_run.html",
+        {
+            "run": run,
+            "other_runs": other_runs,
+            "run_data": {"workflow": run.workflow, "blocks": BLOCKS, "snapshot": snapshot},
         },
     )

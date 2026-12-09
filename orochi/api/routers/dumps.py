@@ -71,6 +71,7 @@ from orochi.website.roles import (
 )
 from orochi.website.storage import allowed_upload_source_roots, resolve_path_within, sanitize_filename
 from orochi.website.views import index_f_and_f, is_not_readonly
+from orochi.website.views.common import pk_param, user_can_see_dump
 
 router = Router()
 
@@ -208,7 +209,7 @@ def api_promote_finding(request, payload: PromoteFindingIn):
             secret = DumpSecret.objects.get(pk=payload.item_id)
         except DumpSecret.DoesNotExist:
             return Status(404, {"errors": "Secret not found."})
-        if secret.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, secret.dump):
             return Status(403, {"errors": "Unauthorized to access this dump."})
         evidence = Evidence.objects.create(
             case=case,
@@ -222,7 +223,7 @@ def api_promote_finding(request, payload: PromoteFindingIn):
             tf = TriageFinding.objects.get(pk=payload.item_id)
         except TriageFinding.DoesNotExist:
             return Status(404, {"errors": "Triage finding not found."})
-        if tf.dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, tf.dump):
             return Status(403, {"errors": "Unauthorized to access this dump."})
         evidence = Evidence.objects.create(
             case=case,
@@ -378,7 +379,7 @@ def get_dump_info(request, pk: str):
     - DumpInfoSchema object representing the detailed information of the dump.
     """
     dump = get_object_or_404(Dump, index=pk)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Forbidden"})
     return Status(200, dump)
 
@@ -415,8 +416,8 @@ def create_dump(request, payload: DumpIn, upload: UploadedFile | None = File(Non
         if getattr(payload, "folder", None):
             folder_val = str(payload.folder).strip()
             folder = Folder.objects.filter(name=folder_val, user=request.user).first()
-            if not folder and folder_val.isdigit():
-                folder = Folder.objects.filter(id=int(folder_val), user=request.user).first()
+            if not folder and (folder_pk := pk_param(folder_val)):
+                folder = Folder.objects.filter(id=folder_pk, user=request.user).first()
             if not folder:
                 folder, _ = Folder.objects.get_or_create(name=folder_val, user=request.user)
         else:
@@ -427,8 +428,8 @@ def create_dump(request, payload: DumpIn, upload: UploadedFile | None = File(Non
 
             host_val = str(payload.host).strip()
             host_obj = Host.objects.filter(name=host_val).first()
-            if not host_obj and host_val.isdigit():
-                host_obj = Host.objects.filter(id=int(host_val)).first()
+            if not host_obj and (host_pk := pk_param(host_val)):
+                host_obj = Host.objects.filter(id=host_pk).first()
             if not host_obj:
                 host_obj, _ = Host.objects.get_or_create(name=host_val)
         else:
@@ -552,7 +553,7 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
         if not has_role(request.user, ROLE_ANALYST):
             return Status(403, {"errors": "Permission Denied: Only Analysts and Admins can edit dumps."})
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Unauthorized"})
 
         auth_users = [
@@ -565,8 +566,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
             if folder_val := payload.get("folder"):
                 folder_val = str(folder_val).strip()
                 folder = Folder.objects.filter(name=folder_val, user=request.user).first()
-                if not folder and folder_val.isdigit():
-                    folder = Folder.objects.filter(id=int(folder_val), user=request.user).first()
+                if not folder and (folder_pk := pk_param(folder_val)):
+                    folder = Folder.objects.filter(id=folder_pk, user=request.user).first()
                 if not folder:
                     folder, _ = Folder.objects.get_or_create(name=folder_val, user=request.user)
                 dump.folder = folder
@@ -579,8 +580,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
 
                 host_val = str(host_val).strip()
                 host_obj = Host.objects.filter(name=host_val).first()
-                if not host_obj and host_val.isdigit():
-                    host_obj = Host.objects.filter(id=int(host_val)).first()
+                if not host_obj and (host_pk := pk_param(host_val)):
+                    host_obj = Host.objects.filter(id=host_pk).first()
                 if not host_obj:
                     host_obj, _ = Host.objects.get_or_create(name=host_val)
                 dump.host = host_obj
@@ -588,6 +589,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
                 dump.host = None
 
         for attr, value in payload.items():
+            if attr in ("tlp", "pap") and value is None:
+                continue
             if attr not in ["authorized_users", "folder", "host"]:
                 setattr(dump, attr, value)
 
@@ -959,7 +962,7 @@ def reload_symbols(request, pk: str):
     """
     try:
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Unauthorized"})
 
         from orochi.utils.volatility_dask_elk import invalidate_vol3_config_cache
@@ -1006,7 +1009,7 @@ def dump_symbols_diagnosis(request, pk: str):
     """
     try:
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"message": "Unauthorized"})
 
         from orochi.website.symbols_assistant import diagnose_symbols
@@ -1029,7 +1032,7 @@ def dump_symbols_auto_resolve(request, pk: str, payload: SymbolsBannerIn | None 
     """
     try:
         dump = get_object_or_404(Dump, index=pk)
-        if dump not in get_objects_for_user(request.user, "website.can_see"):
+        if not user_can_see_dump(request.user, dump):
             return Status(403, {"message": "Unauthorized"})
 
         from orochi.utils.volatility_dask_elk import invalidate_vol3_config_cache
@@ -1055,7 +1058,7 @@ def dump_symbols_auto_resolve(request, pk: str, payload: SymbolsBannerIn | None 
 def dump_symbols_retry(request, pk: str):
     """Re-run the plugins of a dump that ended Unsatisfied or Disabled for missing symbols (Issue #1553)."""
     dump = get_object_or_404(Dump, index=pk)
-    if dump not in get_objects_for_user(request.user, "website.can_see"):
+    if not user_can_see_dump(request.user, dump):
         return Status(403, {"errors": "Unauthorized"})
     from orochi.utils.volatility_dask_elk import invalidate_vol3_config_cache
     from orochi.website.symbols_assistant import retry_unsatisfied_plugins

@@ -12,6 +12,7 @@ from pydantic import field_validator
 
 from orochi.website.defaults import OSEnum
 from orochi.website.models import Bookmark, Case, CustomRule, Dump, Folder, Host, Plugin
+from orochi.website.tlp import PAP_RANK, TLP_RANK
 from orochi.ya.models import Rule
 
 
@@ -76,6 +77,7 @@ class APITokenOut(Schema):
     expires_at: datetime | None = None
     created_at: datetime
     last_used_at: datetime | None = None
+    last_used_ip: str | None = None
     is_active: bool
 
 
@@ -468,6 +470,16 @@ class HostTimelineSchema(Schema):
     diffs: list[HostTimelineDiffSchema]
 
 
+def _validate_marking(value, ranks, name):
+    """Lower-case TLP/PAP level, or a validation error listing the accepted ones."""
+    if value is None:
+        return None
+    level = str(value).strip().lower().removeprefix(f"{name.lower()}:")
+    if level not in ranks:
+        raise ValueError(f"Invalid {name}. Must be one of {list(ranks)}")
+    return level
+
+
 ###################################################
 # Case
 ###################################################
@@ -487,6 +499,8 @@ class CaseFullSchema(ModelSchema):
     description: str | None = None
     status: str | None = None
     is_ctf: bool | None = False
+    tlp: str | None = None
+    pap: str | None = None
     collaborators: list[int] | None = None
 
     class Meta:
@@ -507,7 +521,21 @@ class CaseUpdateSchema(Schema):
     status: str | None = None
     collaborators: list[int] | None = None
     is_ctf: bool | None = None
+    tlp: str | None = None
+    pap: str | None = None
     share_dumps: bool = False
+
+    @field_validator("tlp")
+    @classmethod
+    def valid_tlp(cls, v):
+        """One of the TLP 2.0 levels."""
+        return _validate_marking(v, TLP_RANK, "TLP")
+
+    @field_validator("pap")
+    @classmethod
+    def valid_pap(cls, v):
+        """One of the PAP levels."""
+        return _validate_marking(v, PAP_RANK, "PAP")
 
 
 ###################################################
@@ -642,12 +670,26 @@ class DumpEditIn(ModelSchema):
     folder: str | dict | int | None = None
     host: str | dict | int | None = None
     authorized_users: list[int] | None = None
+    tlp: str | None = None
+    pap: str | None = None
 
     @field_validator("folder", "host", mode="before")
     @classmethod
     def parse_name_or_obj(cls, v):
         """Normalize folder and host to their names."""
         return normalize_name_or_obj(v)
+
+    @field_validator("tlp")
+    @classmethod
+    def valid_tlp(cls, v):
+        """One of the TLP 2.0 levels."""
+        return _validate_marking(v, TLP_RANK, "TLP")
+
+    @field_validator("pap")
+    @classmethod
+    def valid_pap(cls, v):
+        """One of the PAP levels."""
+        return _validate_marking(v, PAP_RANK, "PAP")
 
     class Meta:
         model = Dump
@@ -685,6 +727,8 @@ class DumpSchema(ModelSchema):
             "upload",
             "status",
             "description",
+            "tlp",
+            "pap",
         ]
 
 
@@ -727,6 +771,8 @@ class DumpInfoSchema(ModelSchema):
             "size",
             "upload",
             "banner",
+            "tlp",
+            "pap",
         ]
 
 
@@ -981,7 +1027,7 @@ class YaraLiveTestIn(Schema):
     rule_source: str | None = None
     custom_rule_id: int | None = None
     rule_ids: list[int] | None = None
-    target_mode: str = "text"  # "text" | "dump_files" | "db_artifacts"
+    target_mode: str = "text"  # "text" | "dump_files"
     sample_text: str | None = None
     dump_indexes: list[str] | None = None
     save_sidecars: bool = False
@@ -1172,7 +1218,7 @@ class ValueAnnotationOut(Schema):
     """Stored annotation of a plugin row, with optional parent_id and threaded replies (#1669)."""
 
     id: int
-    value_id: int
+    value_id: int | None = None
     parent_id: int | None = None
     user: str
     status: str
@@ -1212,6 +1258,12 @@ class TriageFindingOut(Schema):
     evidence_snippet: str | None = None
     entity: str | None = None
     created_at: str
+    # Identity and disposition (U2): fingerprint stays the same across re-evaluations
+    fingerprint: str = ""
+    status: str = "open"
+    disposition_note: str = ""
+    case_id: int | None = None
+    case_finding_id: int | None = None
 
 
 class TriageReportOut(Schema):
@@ -1506,6 +1558,7 @@ class PlaybookOut(Schema):
     is_custom: bool = False
     can_delete: bool = False
     author: str = "System"
+    visibility: str = "builtin"
 
 
 class PlaybookCreateIn(Schema):
@@ -1520,6 +1573,7 @@ class PlaybookCreateIn(Schema):
     tags: list[str] = []
     auto_run_on_upload: bool = False
     workflow: dict | None = None
+    visibility: str | None = None
 
 
 class PlaybookUpdateIn(Schema):
@@ -1534,6 +1588,7 @@ class PlaybookUpdateIn(Schema):
     tags: list[str] | None = None
     auto_run_on_upload: bool | None = None
     workflow: dict | None = None
+    visibility: str | None = None
 
 
 class PlaybookPluginStatusOut(Schema):

@@ -23,6 +23,9 @@ class User(AbstractUser):
     notify_on_dump_completion = models.BooleanField(default=True)
     notify_on_task_completion = models.BooleanField(default=True)
 
+    # Non-interactive account for automations (SOAR, SIEM, scripts): no password, sees only what is shared with it
+    is_service_account = models.BooleanField(default=False, db_default=False)
+
     def get_absolute_url(self):
         """URL of the user's bookmarks page."""
         return reverse("users:bookmarks", kwargs={"username": self.username})
@@ -48,6 +51,7 @@ class APIToken(models.Model):
     expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+    last_used_ip = models.GenericIPAddressField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -75,6 +79,10 @@ class APIToken(models.Model):
         if self.SCOPE_ADMIN in self.scopes or self.SCOPE_WRITE in self.scopes:
             return True
         return http_method.upper() in ("GET", "HEAD", "OPTIONS")
+
+    def allows_admin(self) -> bool:
+        """Return True if the token may call superuser-only endpoints. Empty scopes = full access."""
+        return not self.scopes or self.SCOPE_ADMIN in self.scopes
 
     @classmethod
     def generate_token(

@@ -73,7 +73,7 @@ def test_new_serious_triage_findings_notify_once(dump, admin):
     )
     with (
         patch("orochi.website.notifier.notify_user") as toast,
-        patch("orochi.website.signals._safe_async_external_notifications") as external,
+        patch("orochi.website.signals.notify_external_safely") as external,
     ):
         evaluate_dump_triage(dump)
         serious = TriageFinding.objects.filter(dump=dump, severity__in=["High", "Critical"]).count()

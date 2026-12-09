@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}Detection Rules Hub — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="flex items-center gap-3">
+      <div class="w-11 h-11 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 flex items-center justify-center text-lg">
+        <i class="fa-solid fa-layer-group"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Detection Rules Hub</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">Unified registry of Triage (Sigma), Reactive Watchlists, Standing Hunts and Suppression Rules. Launch a Retro-Hunt from any rule in one click.</p>
+      </div>
+    </div>
+    {% if not readonly %}
+    <details class="text-xs">
+      <summary class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold list-none shadow-sm">
+        <i class="fa-solid fa-plus"></i> New Rule
+      </summary>
+      <form method="post" class="mt-3 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg space-y-3 max-w-xl">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="dr-name" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Name</label>
+            <input id="dr-name" name="name" type="text" required maxlength="255" placeholder="e.g. Encoded PowerShell" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+          </div>
+          <div>
+            <label for="dr-mode" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Mode</label>
+            <select id="dr-mode" name="mode" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+              {% for v, label in mode_choices %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="dr-engine" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Engine</label>
+            <select id="dr-engine" name="engine" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+              {% for v, label in engine_choices %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="dr-vis" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Visibility</label>
+            <select id="dr-vis" name="visibility" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+              {% for v, label in visibility_choices %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="dr-def" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Definition (Query / YARA / Sigma YAML / Rule ID)</label>
+          <textarea id="dr-def" name="definition" rows="4" required class="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs"></textarea>
+        </div>
+        <div class="flex justify-end">
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer">Save Rule</button>
+        </div>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+
+  <!-- Mode Tabs -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="inline-flex flex-wrap rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-1 text-xs">
+      <a href="{% url 'website:rules_hub' %}" class="px-3 py-1.5 rounded-lg {% if not filters.mode %}bg-indigo-600 text-white font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">All ({{ counts.all }})</a>
+      <a href="{% url 'website:rules_hub' %}?mode=triage" class="px-3 py-1.5 rounded-lg {% if filters.mode == 'triage' %}bg-indigo-600 text-white font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">Triage ({{ counts.triage }})</a>
+      <a href="{% url 'website:rules_hub' %}?mode=watch" class="px-3 py-1.5 rounded-lg {% if filters.mode == 'watch' %}bg-indigo-600 text-white font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">Watchlists ({{ counts.watch }})</a>
+      <a href="{% url 'website:rules_hub' %}?mode=hunt" class="px-3 py-1.5 rounded-lg {% if filters.mode == 'hunt' %}bg-indigo-600 text-white font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">Standing Hunts ({{ counts.hunt }})</a>
+      <a href="{% url 'website:rules_hub' %}?mode=suppress" class="px-3 py-1.5 rounded-lg {% if filters.mode == 'suppress' %}bg-indigo-600 text-white font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">Suppressions ({{ counts.suppress }})</a>
+    </div>
+
+    <form method="get" class="flex flex-wrap items-center gap-2 text-xs">
+      {% if filters.mode %}<input type="hidden" name="mode" value="{{ filters.mode }}">{% endif %}
+      <select name="engine" aria-label="Engine" class="rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 px-2.5 py-1.5 text-xs">
+        <option value="">All engines</option>
+        {% for v, label in engine_choices %}<option value="{{ v }}" {% if filters.engine == v %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <input type="text" name="q" value="{{ filters.q }}" placeholder="Search rules..." class="rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 px-3 py-1.5 text-xs">
+      <button type="submit" class="px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-semibold cursor-pointer">Filter</button>
+    </form>
+  </div>
+
+  <!-- Unified Rules Table -->
+  <div class="overflow-x-auto rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
+    <table class="w-full text-left text-xs" id="rules-hub-table">
+      <thead class="bg-zinc-50 dark:bg-zinc-800/80 text-[10px] uppercase tracking-wider text-zinc-500 border-b border-zinc-200 dark:border-zinc-700">
+        <tr>
+          <th class="px-4 py-3">Rule</th>
+          <th class="px-4 py-3">Mode</th>
+          <th class="px-4 py-3">Engine</th>
+          <th class="px-4 py-3">Visibility / Scope</th>
+          <th class="px-4 py-3">State</th>
+          <th class="px-4 py-3 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700/60">
+        {% for row in rows %}
+        <tr class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40">
+          <td class="px-4 py-3">
+            <div class="font-semibold text-zinc-900 dark:text-white">{{ row.rule.name }}</div>
+            <div class="text-[11px] font-mono text-zinc-500 truncate max-w-md" title="{{ row.rule.definition }}">{{ row.rule.definition|truncatechars:100 }}</div>
+          </td>
+          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200">{{ row.rule.get_mode_display }}</span></td>
+          <td class="px-4 py-3 font-mono text-[11px]">{{ row.rule.get_engine_display }}</td>
+          <td class="px-4 py-3 text-[11px]">{{ row.rule.get_visibility_display }} / {{ row.rule.get_scope_display }}</td>
+          <td class="px-4 py-3">
+            {% if row.rule.enabled %}
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Enabled</span>
+            {% else %}
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">Disabled</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+            {% if row.can_hunt %}
+            <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="hunt"><input type="hidden" name="rule_id" value="{{ row.rule.pk }}"><button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold bg-cyan-50 hover:bg-cyan-100 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 cursor-pointer"><i class="fa-solid fa-crosshairs"></i> Hunt</button></form>
+            {% endif %}
+            {% if row.can_manage %}
+            <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="rule_id" value="{{ row.rule.pk }}"><button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 cursor-pointer">{% if row.rule.enabled %}Disable{% else %}Enable{% endif %}</button></form>
+            <form method="post" class="inline" data-confirm="Delete rule '{{ row.rule.name }}'?">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="rule_id" value="{{ row.rule.pk }}"><button type="submit" class="px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 cursor-pointer">Delete</button></form>
+            {% elif not row.can_hunt %}
+            <span class="text-zinc-400">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="px-4 py-8 text-center text-zinc-400 italic">No detection rules match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock content %}

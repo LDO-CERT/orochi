@@ -2,6 +2,7 @@ import hashlib
 import ipaddress
 import logging
 import socket
+from datetime import timedelta
 from urllib.parse import urlparse
 
 from django.utils import timezone
@@ -42,6 +43,34 @@ def validate_public_https_url(url: str) -> str:
     return cleaned
 
 
+# ``last_used_at`` is refreshed at most this often, so API traffic does not write the token row on every call
+LAST_USED_RESOLUTION = timedelta(minutes=1)
+
+
+def _client_ip(request) -> str | None:
+    """The address the request came from (REMOTE_ADDR, as set by the trusted reverse proxy)."""
+    raw = (getattr(request, "META", {}) or {}).get("REMOTE_ADDR") or ""
+    try:
+        return str(ipaddress.ip_address(raw.strip()))
+    except ValueError:
+        return None
+
+
+def _touch_last_used(api_token: APIToken, request=None) -> None:
+    """Record token use with a queryset update: no model signals, so no audit-log event per API request."""
+    now = timezone.now()
+    ip = _client_ip(request) if request is not None else None
+    recent = api_token.last_used_at and now - api_token.last_used_at < LAST_USED_RESOLUTION
+    if recent and (ip is None or ip == api_token.last_used_ip):
+        return
+    fields = {"last_used_at": now}
+    if ip is not None:
+        fields["last_used_ip"] = ip
+        api_token.last_used_ip = ip
+    APIToken.objects.filter(pk=api_token.pk).update(**fields)
+    api_token.last_used_at = now
+
+
 class APIKeyBearer(HttpBearer):
     """Bearer authentication with Orochi API tokens (``Authorization: Bearer oro_...``)."""
 
@@ -61,8 +90,7 @@ class APIKeyBearer(HttpBearer):
                 return None
             if not api_token.allows_method(getattr(request, "method", "GET")):
                 raise HttpError(403, "API token scope does not permit this operation.")
-            api_token.last_used_at = timezone.now()
-            api_token.save(update_fields=["last_used_at"])
+            _touch_last_used(api_token, request)
             request.api_token = api_token
             request.user = api_token.user
             return api_token.user
@@ -74,20 +102,26 @@ class APIKeyBearer(HttpBearer):
 SUPERUSER_REQUIRED = "Permission Denied: superuser required"
 
 
-class APIKeyBearerSuperuser(APIKeyBearer):
-    """Bearer authentication accepting only tokens that belong to superusers.
+ADMIN_SCOPE_REQUIRED = "API token scope does not permit this operation: 'admin' scope required."
 
-    A valid token of another user is a 403 (authenticated, not allowed), an unknown token stays a 401.
+
+class APIKeyBearerSuperuser(APIKeyBearer):
+    """Bearer authentication accepting only tokens that belong to superusers and carry the ``admin`` scope.
+
+    A valid token of another user, or a superuser token restricted to ``read``/``write``, is a 403
+    (authenticated, not allowed); an unknown token stays a 401. Tokens with no scopes keep full access.
     """
 
     def authenticate(self, request, token):
-        """Authenticate the token and return the user only when it is a superuser."""
+        """Authenticate the token and return the user only when it is a superuser with an admin-capable token."""
         user = super().authenticate(request, token)
-        if user and user.is_superuser:
-            return user
-        if user:
+        if not user:
+            return None
+        if not user.is_superuser:
             raise HttpError(403, SUPERUSER_REQUIRED)
-        return None
+        if not request.api_token.allows_admin():
+            raise HttpError(403, ADMIN_SCOPE_REQUIRED)
+        return user
 
 
 class SessionAuthSuperuser403(SessionAuthSuperUser):

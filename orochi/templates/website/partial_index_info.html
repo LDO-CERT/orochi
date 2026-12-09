@@ -51,6 +51,9 @@
                     {% endif %}
                 </dd>
 
+                <dt class="font-semibold text-zinc-500 dark:text-zinc-400">Marking</dt>
+                <dd class="col-span-3">{% include "website/partials/tlp_badge.html" with tlp=dump.tlp pap=dump.pap %}</dd>
+
                 <dt class="font-semibold text-zinc-500 dark:text-zinc-400">Risk Score</dt>
                 <dd class="col-span-3 flex items-center gap-2">
                     <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-bold font-mono {% if dump.risk_score >= 75 %}bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800{% elif dump.risk_score >= 50 %}bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300 border border-orange-200 dark:border-orange-800{% elif dump.risk_score >= 25 %}bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-800{% else %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800{% endif %}">

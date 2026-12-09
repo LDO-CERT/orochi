@@ -20,7 +20,7 @@ from django.conf import settings
 from django.db.models import Q
 from extra_settings.models import Setting
 
-from orochi.website.models import CustomRule, Dump, Value
+from orochi.website.models import CustomRule, Dump
 from orochi.ya.models import Rule
 
 logger = logging.getLogger(__name__)
@@ -263,50 +263,6 @@ def scan_dump_extracted_files(
         "dump_name": dump.name,
         "scanned_files": scanned_files,
         "matched_files": len(hits),
-        "hits": hits,
-    }
-
-
-def hunt_db_artifacts_with_yara(
-    dumps,
-    *,
-    rule_source: str | None = None,
-    custom_rule_id: int | None = None,
-    rule_ids: list[int] | None = None,
-    user=None,
-    limit_per_dump: int = 5000,
-) -> dict[str, Any]:
-    """
-    Fast retro-hunt: scan indexed forensic text rows (cmdline, bash, consoles, envars, malfind, svcscan)
-    in PostgreSQL `Value` rows using yara-x without touching raw multi-GB memory images.
-    """
-    compiled = _compile_scanner(
-        rule_source=rule_source,
-        custom_rule_id=custom_rule_id,
-        rule_ids=rule_ids,
-        user=user,
-    )
-    scanner = yara_x.Scanner(compiled)
-    scanner.set_timeout(15)
-
-    scanned_rows = 0
-    hits: list[dict[str, Any]] = []
-
-    for dump in dumps:
-        qs = (
-            Value.objects.filter(result__dump=dump)
-            .select_related("result__plugin")
-            .only("id", "value", "result__plugin__name")[:limit_per_dump]
-        )
-        scanned, dump_hits = scan_values_with_yara(qs, scanner, limit=200 - len(hits))
-        scanned_rows += scanned
-        hits.extend({"dump_index": str(dump.index), "dump_name": dump.name, **hit} for hit in dump_hits)
-        if len(hits) >= 200:
-            break
-
-    return {
-        "scanned_rows": scanned_rows,
-        "matched_rows": len(hits),
         "hits": hits,
     }
 

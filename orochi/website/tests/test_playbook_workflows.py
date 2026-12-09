@@ -100,7 +100,8 @@ def test_builtin_workflow_is_valid(plugins):
         (lambda g: g["nodes"].append({"id": "s2", "type": "start"}), "exactly one Start"),
         (lambda g: g["edges"].append({"from": "scan", "port": "yes", "to": "triage"}), "no 'yes' output"),
         (lambda g: g["nodes"][1]["config"].update(plugins=["windows.nothere.Nope"]), "not installed"),
-        (lambda g: g["nodes"][3]["config"].update(operator="regex", value="("), "invalid regular expression"),
+        (lambda g: g["nodes"][3]["config"].update(operator="regex", value="("), "Invalid regex"),
+        (lambda g: g["nodes"][3]["config"].update(operator="regex", value="(a+)+$"), "nests quantifiers"),
         (lambda g: g["edges"].append({"from": "scan", "port": "out", "to": "start"}), "into the Start"),
     ],
 )
@@ -376,3 +377,32 @@ def test_pluginless_triage_workflow_validates_and_saves(client, admin):
     )
     assert upd.status_code == 200, upd.content
     assert upd.json()["name"] == "Triage Only Flow V2"
+
+
+def test_run_visualizer_states_and_polling(client, admin, analyst_user, dump, launched, quiet):
+    """U4: the run page draws the snapshot; the JSON endpoint gives each node's state for live refresh."""
+    from orochi.website.workflows import run_node_states
+
+    run = _run(dump, admin)
+    states = run_node_states(run)
+    assert states["scan"]["state"] == "waiting" and states["start"]["state"] == "done"
+    assert states["injected"]["state"] == "pending"
+
+    client.force_login(admin)
+    page = client.get(f"/playbooks/run/{run.pk}")
+    assert page.status_code == 200 and b"workflow-run-data" in page.content
+    snap = client.get(f"/playbooks/run/{run.pk}?format=json").json()
+    assert snap["status"] == "running" and snap["nodes"]["scan"]["state"] == "waiting"
+
+    _finish(dump, PSLIST, [{"PID": 4}])
+    advance_runs_for_result(Result.objects.get(dump=dump, plugin__name=PSLIST))
+    advance_runs_for_result(_finish(dump, MALFIND, []))
+    snap = client.get(f"/playbooks/run/{run.pk}?format=json").json()
+    assert snap["status"] == "completed" and snap["nodes"]["injected"]["state"] == "no"
+    assert snap["nodes"]["dump_files"]["state"] == "pending"
+
+    playbooks_page = client.get(f"/dump/{dump.index}/playbooks")
+    assert f"/playbooks/run/{run.pk}".encode() in playbooks_page.content
+
+    client.force_login(analyst_user)  # cannot see the dump
+    assert client.get(f"/playbooks/run/{run.pk}?format=json").status_code == 403

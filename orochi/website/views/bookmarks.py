@@ -26,6 +26,7 @@ from orochi.website.views.common import (
     DUMP_ORDER_BY,
     INDEX_VALUES_LIST,
     is_not_readonly,
+    pk_param,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ def add_bookmark(request):
 @require_http_methods(["GET"])
 def edit_bookmark(request):
     """Edit bookmark information"""
-    bookmark = get_object_or_404(Bookmark, pk=request.GET.get("pk"), user=request.user)
+    bookmark = get_object_or_404(Bookmark, pk=pk_param(request.GET.get("pk")), user=request.user)
     context = {"form": EditBookmarkForm(instance=bookmark), "id": bookmark.pk}
     data = {"html_form": render_to_string("website/partial_bookmark_edit.html", context, request=request)}
     return JsonResponse(data)

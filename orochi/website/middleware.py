@@ -1,3 +1,4 @@
+from django.http import HttpResponseBadRequest
 from django.urls import reverse
 from extra_settings.models import Setting
 from guardian.shortcuts import get_objects_for_user
@@ -15,6 +16,30 @@ from orochi.website.notifier import bold
 NEWS_LIMIT = 30
 
 
+class NullCharacterMiddleware:
+    """Answer 400 to query-string or form values that contain a NUL character.
+
+    PostgreSQL text cannot hold ``\\x00``: a lookup on such a value raises ``ValueError`` (HTTP 500)
+    in every view that filters on raw GET/POST input (global search, IOC pivot, host filters...).
+    """
+
+    FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    @staticmethod
+    def _has_nul(querydict) -> bool:
+        return any("\x00" in key or any("\x00" in value for value in values) for key, values in querydict.lists())
+
+    def __call__(self, request):
+        if self._has_nul(request.GET) or (
+            request.method == "POST" and request.content_type == self.FORM_CONTENT_TYPE and self._has_nul(request.POST)
+        ):
+            return HttpResponseBadRequest("Null characters are not allowed in request parameters.")
+        return self.get_response(request)
+
+
 class UpdatesMiddleware:
     """Add the latest plugin results of the user's dumps to template responses as the ``news`` context."""
 
@@ -28,6 +53,9 @@ class UpdatesMiddleware:
         """Fill ``news`` with the latest ended plugin runs of visible dumps (skipped for anonymous users and the admin)."""
         if response.context_data is None:
             response.context_data = {}
+
+        if getattr(request, "htmx", False) or request.path.startswith("/api/"):
+            return response
 
         if (
             request.user
@@ -94,18 +122,24 @@ class APIRateLimitMiddleware:
         elif getattr(request, "user", None) and request.user.is_authenticated:
             ident = f"usr:{request.user.pk}"
         else:
-            ident = f"ip:{request.META.get('REMOTE_ADDR', 'unknown')}"
+            client_ip = request.META.get("REMOTE_ADDR", "unknown")
+            if getattr(settings, "API_RATE_LIMIT_TRUSTED_PROXY", False):
+                xff = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
+                if xff:
+                    client_ip = xff.split(",")[0].strip() or client_ip
+            ident = f"ip:{client_ip}"
 
         cache_key = f"orochi:ratelimit:{ident}:{window}"
-        count = cache.get(cache_key)
-        if count is None:
-            cache.set(cache_key, 1, timeout=65)
+        if cache.add(cache_key, 1, timeout=65):
             count = 1
         else:
             try:
                 count = cache.incr(cache_key)
+            except ValueError:
+                cache.add(cache_key, 1, timeout=65)
+                count = 1
             except Exception:
-                count = int(count) + 1
+                count = int(cache.get(cache_key) or 0) + 1
                 cache.set(cache_key, count, timeout=65)
 
         remaining = max(0, limit - count)
@@ -154,7 +188,11 @@ class ContentSecurityPolicyMiddleware:
         mode = (getattr(settings, "CSP_MODE", CSP_MODE_REPORT_ONLY) or "").strip().lower()
         if not policy or mode == CSP_MODE_OFF:
             return response
-        header = CSP_HEADERS.get(mode, CSP_HEADERS[CSP_MODE_REPORT_ONLY])
+        enforce_paths = getattr(settings, "CSP_ENFORCE_PATHS", ()) or ()
+        if mode == CSP_MODE_ENFORCE or any(request.path.startswith(prefix) for prefix in enforce_paths):
+            header = CSP_HEADERS[CSP_MODE_ENFORCE]
+        else:
+            header = CSP_HEADERS.get(mode, CSP_HEADERS[CSP_MODE_REPORT_ONLY])
         if header not in response:
             response[header] = policy
         return response

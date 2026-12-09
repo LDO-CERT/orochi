@@ -142,6 +142,30 @@ services:
       - 9000
     command: daphne -b 0.0.0.0 -p 9000 config.asgi:application
 
+  # Periodic maintenance (G1); jobs are Redis-locked, one replica is enough
+  cron:
+    image: ghcr.io/ldo-cert/orochi_django:${VERSION:-latest}
+    container_name: orochi_cron
+    hostname: cron
+    restart: always
+    depends_on:
+      - postgres
+      - redis
+      - django_wsgi
+    volumes:
+      - media_path:/media
+      - symbols_path:/symbols
+      - plugin_path:/plugins
+      - yara_path:/yara
+      - cache_path:/root/.cache/volatility3
+    env_file:
+      - ./.envs/.local/.django
+      - ./.envs/.local/.postgres
+    environment:
+      - http_proxy=${http_proxy}
+      - https_proxy=${https_proxy}
+    command: python manage.py run_scheduled_jobs --loop --interval 300
+
   postgres:
     image: postgres:${POSTGRES_VERSION:-17.4}
     container_name: orochi_postgres

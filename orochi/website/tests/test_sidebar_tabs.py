@@ -36,3 +36,21 @@ def test_active_page_colours_its_top_bar_icon(client, admin):
     html = client.get(reverse("website:list_playbooks")).content.decode()
     assert "fa-wand-magic-sparkles text-sm transition-colors text-indigo-500" in html
     assert "group-hover:text-emerald-500" in html  # other entries take their colour on hover
+
+
+def test_only_sidebar_tabs_get_the_active_state(client, admin):
+    """Navbar "Cases" links share data-sidebar-tab but must not get the tab styling or aria-selected."""
+    import re
+
+    client.force_login(admin)
+    html = client.get(reverse("website:index")).content.decode()
+    tags = re.findall(r"<[a-z]+\b[^>]*data-sidebar-tab=[^>]*>", html)
+    sidebar = [t for t in tags if 'role="tab"' in t]
+    navbar = [t for t in tags if 'role="tab"' not in t]
+    assert len(sidebar) == 2 and navbar  # workbench + cases tabs; desktop and collapsed navbar links
+    assert all("<a " in t for t in navbar)
+    workbench_js = (Path(settings.BASE_DIR) / "orochi" / "static" / "js" / "orochi_workbench.js").read_text(
+        encoding="utf-8"
+    )
+    assert "querySelectorAll('[role=\"tab\"][data-sidebar-tab]')" in workbench_js
+    assert 'querySelectorAll("[data-sidebar-tab]")' not in workbench_js

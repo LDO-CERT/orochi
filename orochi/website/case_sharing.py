@@ -19,11 +19,28 @@ logger = logging.getLogger(__name__)
 
 
 def case_dump_ids(case: Case) -> set[int]:
-    """Dumps linked to a case: those of its evidence and, when the case has a folder, the dumps in that folder."""
+    """Dumps linked to a case: those of its evidence and, when the case has a folder, the dumps in that folder.
+
+    This is the single definition of "the dumps of a case" used by sharing, TLP/PAP, SIEM/ticketing export and
+    retro-hunts; the case report also adds the dumps referenced by the forensic graph.
+    """
     dump_ids = set(case.evidences.exclude(dump__isnull=True).values_list("dump_id", flat=True))
     if case.folder_id:
         dump_ids.update(Dump.objects.filter(folder_id=case.folder_id).values_list("pk", flat=True))
     return dump_ids
+
+
+def dump_case_ids(dump: Dump) -> set[int]:
+    """Cases a dump is linked to (inverse of :func:`case_dump_ids`): through evidence or the case folder."""
+    case_ids = set(Case.objects.filter(evidences__dump=dump).values_list("pk", flat=True))
+    if dump.folder_id:
+        case_ids.update(Case.objects.filter(folder_id=dump.folder_id).values_list("pk", flat=True))
+    return case_ids
+
+
+def case_dumps(case: Case):
+    """Queryset of the dumps linked to a case (see :func:`case_dump_ids`)."""
+    return Dump.objects.filter(pk__in=case_dump_ids(case))
 
 
 def share_case_dumps_with_collaborators(case: Case, actor) -> int:

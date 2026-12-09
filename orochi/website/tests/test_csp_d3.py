@@ -244,3 +244,139 @@ def test_csp_defaults_to_report_only_script_src_self():
 
     assert base.CSP_MODE == "report-only" or base.env("CSP_MODE", default=None)
     assert "script-src 'self'" in base.CSP_DEFAULT_POLICY
+
+
+def test_error_message_reads_every_server_error_shape():
+    ninja_422 = {"detail": [{"type": "missing", "loc": ["file", "files"], "msg": "Field required"}]}
+    script = f"""
+      const s = require({json.dumps(str(SAFE_HTML_JS))});
+      console.log(JSON.stringify({{
+        ninja: s.errorMessage({{responseJSON: {json.dumps(ninja_422)}}}, "fb"),
+        detail: s.errorMessage({{responseJSON: {{detail: "Not allowed"}}}}, "fb"),
+        errors: s.errorMessage({{responseJSON: {{errors: {{name: ["Required"], __all__: ["Bad"]}}}}}}, "fb"),
+        message: s.errorMessage({{responseJSON: {{message: "Too big"}}}}, "fb"),
+        text: s.errorMessage({{responseText: '{{"errors": "From text"}}'}}, "fb"),
+        plain: s.errorMessage({{responseText: "Plain failure"}}, "fb"),
+        html: s.errorMessage({{responseText: "<!DOCTYPE html><p>500</p>"}}, "fb"),
+        empty: s.errorMessage({{responseJSON: {{}}}}, "fb"),
+        none: s.errorMessage(null, "fb"),
+      }}));
+    """
+    res = _run_node(script)
+    assert res["ninja"] == "files: Field required"
+    assert res["detail"] == "Not allowed"
+    assert res["errors"] == "name: Required; Bad"
+    assert res["message"] == "Too big"
+    assert res["text"] == "From text"
+    assert res["plain"] == "Plain failure"
+    assert res["html"] == res["empty"] == res["none"] == "fb"
+
+
+def test_rules_upload_checks_for_a_file_and_shows_the_server_error():
+    js = (SAFE_HTML_JS.parent / "orochi_rules.js").read_text()
+    assert "files.length === 0" in js and "No file selected" in js
+    assert 'errorMessage(data, "Failed to upload rules.")' in js
+
+
+def test_empty_rules_upload_returns_a_readable_error(client, admin):
+    client.force_login(admin)
+    resp = client.post("/api/rules/", {})
+    assert resp.status_code in (400, 422)
+    assert resp.json()["detail"][0]["msg"]
+
+
+def test_safe_internal_url_and_sanitize_toast_html_with_node():
+    script = f"""
+      const s = require({json.dumps(str(SAFE_HTML_JS))});
+      console.log(JSON.stringify({{
+        rel: s.safeInternalUrl("/index?tab=cases#top", ""),
+        protoRel: s.safeInternalUrl("//evil.example/pwn", "fb"),
+        slashBack: s.safeInternalUrl("/\\\\evil.example", "fb"),
+        absUrl: s.safeInternalUrl("https://evil.example/x", "fb"),
+        jsUrl: s.safeInternalUrl("javascript:alert(1)", "fb"),
+        toastAllowed: s.sanitizeToastHtml("Run <b style='x'>OK</b><br><code>pslist</code>"),
+        toastXss: s.sanitizeToastHtml("<img src=x onerror=alert(1)><script>alert(2)</script> a < b"),
+        toastUnclosed: s.sanitizeToastHtml("<b>bold"),
+      }}));
+    """
+    res = _run_node(script)
+    assert res["rel"] == "/index?tab=cases#top"
+    assert res["protoRel"] == res["slashBack"] == res["absUrl"] == res["jsUrl"] == "fb"
+    assert res["toastAllowed"] == "Run <b>OK</b><br><code>pslist</code>"
+    assert res["toastXss"] == "alert(2) a &lt; b"
+    assert "<img" not in res["toastXss"] and "<script" not in res["toastXss"]
+    assert res["toastUnclosed"] == "<b>bold</b>"
+
+
+def test_safe_internal_url_and_toast_html_edge_cases_with_node():
+    """Control characters cannot smuggle a protocol-relative URL; real notification markup still renders."""
+    script = f"""
+      const s = require({json.dumps(str(SAFE_HTML_JS))});
+      console.log(JSON.stringify({{
+        tabSmuggled: s.safeInternalUrl("/\\t/evil.example", "fb"),
+        padded: s.safeInternalUrl("  /watchlists?watchlist=3 ", "fb"),
+        notString: s.safeInternalUrl(null, "fb"),
+        notification: s.sanitizeToastHtml("Watchlist <b>ps</b>: 2 new<br/><a href='/w?x=1'>Open watchlist</a>"),
+        misnested: s.sanitizeToastHtml("<b><i>x</b> y"),
+        upper: s.sanitizeToastHtml("<B>Up</B>"),
+        text: s.sanitizeToastHtml('PID > 4 & name="a"'),
+        spacedText: s.sanitizeToastHtml("a < b > c</b>"),
+        spacedClose: s.sanitizeToastHtml("<b>x</b >"),
+      }}));
+    """
+    res = _run_node(script)
+    assert res["tabSmuggled"] == res["notString"] == "fb"
+    assert res["padded"] == "/watchlists?watchlist=3"
+    assert (
+        res["notification"]
+        == 'Watchlist <b>ps</b>: 2 new<br><a href="/w?x=1" class="underline font-semibold">Open watchlist</a>'
+    )
+    assert res["misnested"] == "<b><i>x</i></b> y"
+    assert res["upper"] == "<b>Up</b>"
+    assert res["text"] == "PID &gt; 4 &amp; name=&quot;a&quot;"
+    assert res["spacedText"] == "a &lt; b &gt; c"
+    assert res["spacedClose"] == "<b>x</b>"
+
+
+def test_export_unsupported_format_does_not_reflect_payload(client, admin, dump):
+    Plugin.objects.get_or_create(name="windows.pslist.PsList", defaults={"operating_system": "Windows"})
+    client.force_login(admin)
+    resp = client.get(
+        reverse("website:export_plugin_result"),
+        {"indexes[]": [str(dump.index)], "plugin": "windows.pslist.PsList", "format": "<script>alert(1)</script>"},
+    )
+    assert resp.status_code == 400
+    assert resp["Content-Type"].startswith("text/plain")
+    assert b"<script>" not in resp.content
+
+
+def test_get_hex_invalid_params_hide_exception_text(client, admin, dump):
+    client.force_login(admin)
+    resp = client.get(reverse("website:get_hex", kwargs={"index": dump.index}), {"start": "notanint"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status_code"] == 404
+    assert body["error"] == "Invalid pagination parameters."
+
+
+def test_ctf_regex_matcher_guards_nested_quantifiers():
+    from orochi.ctf.matcher import matches_objective
+
+    assert matches_objective(
+        "process",
+        {"regex": r"evil\d+\.exe"},
+        "windows.pslist.PsList",
+        {"ImageFileName": "evil42.exe"},
+    )
+    assert not matches_objective(
+        "process",
+        {"regex": r"^(a+)+$"},
+        "windows.pslist.PsList",
+        {"ImageFileName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa!"},
+    )
+    assert not matches_objective(
+        "process",
+        {"regex": "a" * 300},
+        "windows.pslist.PsList",
+        {"ImageFileName": "a" * 300},
+    )

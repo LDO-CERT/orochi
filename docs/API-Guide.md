@@ -12,7 +12,7 @@ _Comprehensive REST API and Developer Integration Reference_
   - [Authentication](#authentication)
     - [Session Authentication](#session-authentication)
     - [Personal API Tokens (Bearer)](#personal-api-tokens-bearer)
-    - [Error Status Codes](#error-status-codes)
+    - [Error Status Codes & Rate Limiting](#error-status-codes--rate-limiting)
   - [Interactive API Documentation (Swagger \& ReDoc)](#interactive-api-documentation-swagger--redoc)
   - [API Endpoints Reference](#api-endpoints-reference)
     - [0. Authentication \& Tokens API (`/api/auth/`)](#0-authentication--tokens-api-apiauth)
@@ -90,7 +90,7 @@ For automated scripts, CLI tools, SOAR playbooks, and external integrations:
 Tokens start with the `oro_` prefix. In the database, only an 8-character lookup prefix and a cryptographic SHA-256 hash are retained, guaranteeing zero-trust key storage.
 
 #### Token Scopes & Expiration (`APIToken`)
-- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only staff/admin users can request the `"admin"` scope.
+- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only superusers can request the `"admin"` scope. Superuser-only endpoints (`/api/admin/*`, `POST /api/users/`, `DELETE /api/users/{username}`, `POST /api/users/{username}/role`, `POST /api/utils/tasks/rerun/{task_id}`) accept a Bearer token only when it belongs to a superuser and carries the `"admin"` scope (or no scope); a `read`/`write` token gets `403`.
 - **`expires_at`**: optional UTC expiration timestamp (must be in the future). Expired tokens are automatically rejected with `401 Unauthorized`.
 - Scopes and expiration can be configured in the self-service UI (**Account Settings › API Tokens** at `/users/tokens/`), via `POST /api/auth/tokens/`, in **Admin › API Tokens**, or programmatically via `APIToken.generate_token(user, name, scopes=[...], expires_at=...)`.
 
@@ -103,7 +103,7 @@ Tokens start with the `oro_` prefix. In the database, only an 8-character lookup
 | `401`  | No valid session or Bearer token (or the token is expired/inactive).                                                                                                                                            |
 | `403`  | Authenticated, but the role, token `scopes`, or object permission does not allow the action (e.g. a ReadOnly upload, a Reviewer deleting a dump, a non-superuser on `/api/admin/*`, reading a dump not shared with you). |
 | `404`  | The object does not exist, or is not in the state the action needs (e.g. restoring a dump that is not in the recycle bin); delete, restore and purge also answer 404 for a dump you cannot see.                 |
-| `400`  | The request is valid but the operation failed (validation, upstream service error); `errors` holds the reason.                                                                                                  |
+| `400`  | The request is valid but the operation failed (validation, upstream service error, or NUL bytes `%00` in query/form parameters rejected by `NullCharacterMiddleware`); `errors` holds the reason.               |
 | `429`  | Rate limit exceeded. All `/api/*` endpoints are protected by a fixed-window Redis rate limiter (`API_RATE_LIMIT_PER_MINUTE`, default `300` req/min; `0` disables) that sets `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` response headers (also returned by CTF answer brute-force throttling). |
 
 ## Interactive API Documentation (Swagger & ReDoc)
@@ -112,6 +112,8 @@ Orochi automatically generates interactive OpenAPI documentation:
 
 - **Swagger UI**: [https://localhost/api/docs](https://localhost/api/docs)
 - **OpenAPI Schema (JSON)**: [https://localhost/api/openapi.json](https://localhost/api/openapi.json)
+
+> 🔒 **Note:** Both `/api/docs` and `/api/openapi.json` require authentication (an active browser session or `Authorization: Bearer <token>`) by default (`API_PUBLIC_SCHEMA=False`). Set `API_PUBLIC_SCHEMA=True` in `.envs/.local/.django` if you need unauthenticated OpenAPI schema access for external code generators.
 
 ![api-swagger](images/043_api_swagger.png)
 
@@ -147,7 +149,7 @@ Content-Type: application/json
   "expires_at": "2027-02-28T08:00:00Z"
 }
 ```
-> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-staff user or providing a past `expires_at` returns `400 Bad Request`.
+> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-superuser or providing a past `expires_at` returns `400 Bad Request`. When the request is authenticated with a Bearer token, asking for broader scopes than that token (an empty list counts as full access, so a scoped token must list scopes explicitly) or a later `expires_at` also returns `400`; without `expires_at` the new token expires with the calling token.
 
 **Response (201 Created):**
 ```json
@@ -307,6 +309,8 @@ GET /api/dumps/win10_compromised_host/triage HTTP/1.1
 PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positive&create_suppression=true&suppression_scope=host HTTP/1.1
 ```
 
+`suppression_scope` is `global` (Admin role only), `host` (refused when the dump has no host) or `case`; a `case` rule needs `suppression_case_id`, a case you can work on that is linked to the dump (by evidence or by its folder), and then suppresses the finding on every dump of that case.
+
 **Response:**
 ```json
 {
@@ -340,6 +344,30 @@ PATCH /api/dumps/win10_compromised_host/triage/4/disposition?status=false_positi
   ]
 }
 ```
+
+Each finding of the report also has `fingerprint`, `status` (`open`, `false_positive`, `accepted`, `escalated`), `disposition_note` and, once promoted, `case_id` and `case_finding_id`. The disposition response returns `finding_id`, `fingerprint`, `status`, `risk_score` and `suppression_rule_id`. A finding's `id` and `fingerprint` (SHA-256 of rule, entity and canonical row) stay the same across triage re-evaluations.
+
+**Bulk disposition or promotion to a case** (one risk recalculation):
+```http
+POST /api/dumps/win10_compromised_host/triage/bulk HTTP/1.1
+Content-Type: application/json
+
+{"finding_ids": [4, 7], "fingerprints": [], "action": "false_positive", "disposition_note": "lab tool"}
+```
+
+`action` is a status (`open`, `false_positive`, `accepted`, `escalated`) → `{"updated", "suppression_rule_ids", "risk_score"}`, or `promote` with `case_id` → `{"promoted", "skipped", "risk_score"}`. Promoted findings are linked to the new case finding and escalated; findings already in a case are skipped. `create_suppression` and `suppression_scope` work as in the single endpoint; for `suppression_scope: "case"` the case is `case_id`.
+
+#### Suppression rules (`/api/triage/suppressions/`)
+
+```http
+GET /api/triage/suppressions/?state=active&scope=host HTTP/1.1
+POST /api/triage/suppressions/12 HTTP/1.1
+Content-Type: application/json
+
+{"action": "set_expiry", "expires_at": "2027-03-31T23:59:59Z"}
+```
+
+`GET` lists the rules you can see (`state`: `active`, `expired`, `revoked` or `all`; optional `scope`), each with `state`, `findings` (how many it suppresses) and `can_manage`. `POST /{id}` takes `action` `revoke`, `reactivate` or `set_expiry` (`expires_at` null = never) on a rule you manage (administrators: all; others: the host and case rules they created; global rules also need an admin-scoped token) and returns the updated rule. The dumps the rule covers are re-evaluated in the background. New rules expire after `TRIAGE_SUPPRESSION_DEFAULT_DAYS` (default 90).
 
 #### Interactive Process Tree Visualization
 Retrieve the complete hierarchical process tree derived from `windows.pstree.PsTree` / `linux.pstree.PsTree` and `pslist`, enriched with command-line strings, behavioral triage detections, memory secrets, and suspicious lineage indicators.
@@ -582,7 +610,9 @@ Content-Type: application/json
 }
 ```
 
-**Status Choices**: `under_review`, `suspicious`, `malicious`, `benign`.
+**Status Choices**: `comment`, `false_positive`, `suspicious`, `verified_threat`, `resolved`.
+
+Annotations follow their row across plugin re-runs (matched by the row's canonical SHA-256). An annotation whose row disappeared in a re-run is *orphaned*: it is no longer listed under any row, so `value_id` can be `null` where annotations are returned.
 
 #### AI First-Pass Forensic Triage Narrative
 Retrieve or generate an executive forensic narrative summarizing structured plugin evidence via local Ollama inference, complete with anti-hallucination verification telemetry and cited plugin rows.
@@ -639,6 +669,10 @@ POST /api/dumps/{index}/sandbox/submit?filepath={index}/windows.pslist/pid.4242.
 - The response contains the sandbox `task_id` and the raw sandbox answer.
 
 ---
+
+### 3b. TLP & PAP fields
+
+Cases and dumps expose `tlp` (`clear`, `green`, `amber`, `amber+strict`, `red`) and `pap` (`clear`, `green`, `amber`, `red`) and accept them on update; any other value returns `400`. Exports to MISP, TheHive, Cortex, sandboxes, SIEM and remote LLMs of a case or dump whose effective level is in `OROCHI_TLP_BLOCK_EXTERNAL` return an error (and are audited).
 
 ### 4. Cases API (`/api/cases/`)
 
@@ -764,6 +798,8 @@ Both require the corresponding service in **Admin > Services** (see the [Service
 
 The same actions are available from the case page (**TheHive** / **SIEM** buttons, shown only when the service is configured).
 
+Besides these on-demand exports, Orochi pushes every notification to the SIEM and to webhooks as an `orochi.event/v1` document (type, severity, dump, case, findings with `fingerprint`, `url`). The schema, the event types and the per-service **Event types** filter are described in the [Services Guide](Services-and-MaxMind-Guide.md#4-webhook-notifications).
+
 #### Graded Exercise / CTF Mode
 Turn a case into a training exercise: the owner defines questions with an expected answer, collaborators submit answers and get points, hints cost points.
 
@@ -775,14 +811,14 @@ Turn a case into a training exercise: the owner defines questions with an expect
 | `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit`   | Case members.                                                                                                            |
 | `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`           | Case members.                                                                                                            |
 | `GET`    | `/api/cases/{id}/ctf/objectives`                       | Case members (`criteria` hidden from non-managers).                                                                      |
-| `POST`   | `/api/cases/{id}/ctf/objectives`                       | Case owner or superuser. Create a ground-truth forensic discovery objective.                                             |
+| `POST`   | `/api/cases/{id}/ctf/objectives`                       | Case owner or superuser. Create a ground-truth forensic discovery objective. `400` for an unknown `entity_type` or an unsafe `regex`/`pattern` (see below). |
 | `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`        | Case owner or superuser.                                                                                                 |
 | `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`        | Case owner or superuser. Promote Golden Case Evidences into objectives.                                                  |
 | `POST`   | `/api/cases/{id}/ctf/discoveries/submit`               | Case members. Evaluate a Volatility row or `evidence_id` against ground truth.                                           |
 | `GET`    | `/api/cases/{id}/ctf/metrics`                          | Case members. Returns `tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`.                                               |
 | `PATCH`  | `/api/cases/{id}/ctf/settings`                         | Case owner or superuser (`ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring`, `ctf_published`). |
 | `GET`    | `/api/cases/{id}/ctf/scenario/export`                  | Case owner or superuser (`?format=yaml\|json`).                                                                          |
-| `POST`   | `/api/cases/{id}/ctf/scenario/import`                  | Case owner or superuser. Import YAML/JSON scenario payload.                                                              |
+| `POST`   | `/api/cases/{id}/ctf/scenario/import`                  | Case owner or superuser. Import YAML/JSON scenario payload. All or nothing: `400` with the reason when an item is invalid. |
 | `GET`    | `/api/cases/{id}/ctf/leaderboard`                      | Case members (empty in Competition blind mode for non-managers).                                                         |
 | `POST`   | `/api/cases/{id}/ctf/objective-hints/{hint_id}/unlock` | Case members and participants. The cost is deducted when the objective is discovered.                                    |
 | `GET`    | `/api/cases/{id}/ctf/attack-progress`                  | Case members and participants (`{"blind": true}` in Competition mode for non-managers).                                  |
@@ -811,6 +847,28 @@ Content-Type: application/json
 ```json
 {"submission_id": 12, "is_correct": true, "already_solved": false, "awarded_points": 75}
 ```
+
+```http
+POST /api/cases/7/ctf/objectives HTTP/1.1
+Content-Type: application/json
+
+{
+  "title": "C2 connection",
+  "entity_type": "network",
+  "criteria": {"foreign_port": 4444, "regex": "198\\.51\\.(\\d{1,3}\\.)\\d{1,3}"},
+  "points": 100,
+  "required_mitre": "T1071",
+  "mitre_bonus": 20
+}
+```
+
+A `regex` or `pattern` in `criteria` is checked before the objective is saved. It must compile, be at most 256 characters long and must not nest an unbounded quantifier inside another one (`(a+)+`, `(\w+\s)+`) or nest bounded ones whose maximum counts multiply to more than 1000. Otherwise the call returns `400` and nothing is created:
+
+```json
+{"errors": "The regex nests quantifiers (e.g. (a+)+) and could hang the matcher; use small bounded repeats such as {1,3}."}
+```
+
+The same check runs on `POST /api/cases/{id}/ctf/scenario/import` (`"errors": "Objective #2: ..."`). See [Limits on regex criteria](Cases-and-CTF-Guide.md#limits-on-regex-criteria).
 
 ```http
 POST /api/cases/7/ctf/discoveries/submit HTTP/1.1
@@ -975,7 +1033,13 @@ Manage and compile YARA rulesets for memory artifact scanning. Automated Feed Up
 | `POST`   | `/api/rules/feeds/{id}/toggle_auto_update` | Enable or disable periodic auto-updating for a specific feed                                                  | **Admin Only**               |
 | `POST`   | `/api/rules/compile_default`               | Recompile all enabled rules into default and distribute to workers                                            | **Admin Only**               |
 | `POST`   | `/api/rules/sync_workers`                  | Verify and synchronize compiled YARA rules on all Dask workers                                                | **Admin Only**               |
-| `POST`   | `/api/rules/test`                          | Live YARA-X tester: run a rule against text, a dump's extracted files or indexed rows (`target_mode`)         | Authenticated                |
+| `POST`   | `/api/rules/test`                          | Live YARA-X tester: run a rule against text or a dump's extracted files (`target_mode`: `text` \| `dump_files`; use `POST /api/hunts/` for DB retro-hunts) | Authenticated                |
+| `GET`    | `/api/detection-rules/`                    | List unified `DetectionRule`s (filter by `mode`, `engine`, `enabled`, `q`)                                    | Authenticated                |
+| `POST`   | `/api/detection-rules/`                    | Create a `DetectionRule` (`text`, `yara`, `sigma`, `ioc`, `suppression`; global rules Admin-only)            | Non-ReadOnly                 |
+| `POST`   | `/api/detection-rules/validate`            | Dry-run validation of a rule definition against `rules_engine/`                                              | Authenticated                |
+| `PATCH`  | `/api/detection-rules/{rule_id}`           | Update or toggle a managed `DetectionRule`                                                                    | Rule Owner / Admin           |
+| `DELETE` | `/api/detection-rules/{rule_id}`           | Delete a managed `DetectionRule`                                                                              | Rule Owner / Admin           |
+| `POST`   | `/api/detection-rules/{rule_id}/hunt`      | Launch a 1-click Retro-Hunt directly from a Text/YARA/Sigma `DetectionRule`                                  | Non-ReadOnly                 |
 | `POST`   | `/api/rules/scan_file`                     | Scan an uploaded `sample` with `rule_source`, `custom_rule_id` or the default ruleset (`multipart/form-data`) | Authenticated                |
 | `POST`   | `/api/rules/generate`                      | Generate a YARA rule from a `malfind` hexdump or artifact strings, optionally saved to your ruleset           | Non-ReadOnly                 |
 | `GET`    | `/api/customrules/`                        | List user-created compiled custom rulesets                                                                    | Authenticated                |
@@ -1023,6 +1087,11 @@ Chained execution recipes for rapid incident response triage based on target OS 
 | `GET`    | `/api/playbooks/{playbook_id}/status/{index}`         | Per-plugin state and row count of the playbook's plugins on a dump   | Dump Viewer   |
 | `GET`    | `/api/playbooks/workflow/blocks`                      | Workflow blocks with their outputs, filter operators and `If` metrics | Authenticated |
 | `POST`   | `/api/playbooks/workflow/validate`                    | Errors of a workflow for an OS (`{"operating_system", "workflow"}`)  | Authenticated |
+| `GET`    | `/api/playbooks/pack/export`                          | Download an `orochi-automation-pack/v1` JSON (visible custom playbooks, your watchlists; admins also hunting and global suppression rules); `?ids=a,b` narrows it, `include_rules=false` leaves rules out | Authenticated |
+| `GET`    | `/api/playbooks/runs/{run_id}`                        | State of a workflow run: status, steps, per-node state and log | Dump Viewer |
+| `POST`   | `/api/playbooks/pack/import`                          | Import a pack (`{"pack": {...}, "dry_run": false}`) → `created`, `skipped`, `errors`; rules need a superuser | Non-ReadOnly |
+
+Custom playbooks accept `visibility`: `private` (default), `team` (every user can see and launch it) or `global` (superusers only). Workflow runs: the run id is `workflow_run.id` in `GET /api/playbooks/{playbook_id}/status/{index}`; `GET /api/playbooks/runs/{run_id}` returns its `status`, `steps`, per-node `state` (`pending`, `waiting`, `done`, `yes`, `no`, `error`, `aborted`), the execution `log`, `playbook_id` and `dump_index` (`403` if you cannot see the dump). In the browser the same run is drawn at `/playbooks/run/{run_id}`.
 
 Custom playbooks carry a `version` that increases at every edit.
 
@@ -1101,7 +1170,7 @@ Execute PostgreSQL full-text and vector search across Cases, Dumps, and Plugin R
 
 ### 12b. Watchlists API (`/api/watchlists/`)
 
-Saved text queries and YARA rules run on every plugin result that completes on a dump the owner can see. Every endpoint works on the caller's own watchlists.
+Saved text queries and YARA rules run on every plugin result that completes on a dump the owner can see. Every endpoint works on the caller's own watchlists. `hit_count` and `/hits` only include matches on dumps the caller can still see (a hit on a dump that is no longer shared is hidden, not deleted).
 
 | Method   | Endpoint                               | Description                                                     | Permissions   |
 | -------- | -------------------------------------- | --------------------------------------------------------------- | ------------- |
@@ -1117,6 +1186,16 @@ A YARA watchlist whose rules do not compile, or a text watchlist without a query
 
 ---
 
+### 12c. Retro-Hunt API (`/api/hunts/`)
+
+| Method | Endpoint | Description |
+| ------ | -------- | ----------- |
+| `POST` | `/api/hunts/` | Start a hunt: `kind` (`text`, `yara`, `sigma`), `query`, optional `name`, `host_id`, `case_id`, `plugin_filter`. Invalid YARA or Sigma returns `400`; ReadOnly users get `403` |
+| `GET`  | `/api/hunts/` | Your hunts (all hunts for superusers) with status, progress, `hits_count` and `truncated` |
+| `GET`  | `/api/hunts/{id}` | One hunt |
+| `GET`  | `/api/hunts/{id}/hits` | Its hits (dump, plugin, row, matches), paginated with `limit`/`offset` |
+| `POST` | `/api/hunts/{id}/cancel` | Stop a queued or running hunt after the dump it is scanning |
+
 ### 13. Admin API (`/api/admin/`)
 
 Trigger administrative synchronization and default YARA rule compilation jobs.
@@ -1128,6 +1207,7 @@ Trigger administrative synchronization and default YARA rule compilation jobs.
 | `GET`  | `/api/admin/plugins/update` | Trigger Volatility plugins sync (`plugins_sync`)                                                         | **Superuser Only** |
 | `GET`  | `/api/admin/symbols/update` | Trigger Volatility symbols sync (`symbols_sync`)                                                         | **Superuser Only** |
 | `GET`  | `/api/admin/settings`       | Runtime settings and configured services. Service keys are masked (`abcd...yz`), never returned in clear | **Superuser Only** |
+| `POST` | `/api/admin/service-accounts` | Create a service account (`username`, `cases`, `scopes` = `read`/`write`, optional `expires_at`); returns its token once | **Superuser Only** |
 
 ---
 
@@ -1150,7 +1230,14 @@ print(c.get_playbook_status("win_malware_quick", dump["index"]))
 open("case.md", "wb").write(c.export_case_report(1, "markdown"))
 ```
 
-The CLI exposes the same operations (`orochi-cli --help`); see [clients/python/README.md](../clients/python/README.md).
+Since client 0.2.0 (Orochi 2.8.3) it also covers triage (`get_triage`, `evaluate_triage`, `set_triage_disposition`, `triage_bulk`), Retro-Hunt (`start_hunt`, `wait_for_hunt`, `get_hunt_hits`, `cancel_hunt`), workflow runs (`get_workflow_run`), automation packs (`export_automation_pack`, `import_automation_pack`), watchlists, hosts, `update_case` (TLP/PAP) and `create_service_account`:
+
+```python
+hunt = c.wait_for_hunt(c.start_hunt("text", "powershell -enc")["id"])
+c.triage_bulk(dump["index"], "promote", finding_ids=[12], case_id=1)
+```
+
+The CLI exposes the same operations (`orochi-cli --help`: `upload`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
 
 ## Python Integration Example
 

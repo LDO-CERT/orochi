@@ -257,6 +257,38 @@
         </div>
     </div>
 
+    {% if findings and not readonly %}
+    <!-- Bulk actions on the selected findings (U2): one disposition or promotion, one risk recalculation -->
+    <form id="triage-bulk-form" class="flex flex-wrap items-center gap-2 pb-3 mb-1 shrink-0 text-xs"
+          hx-post="{% url 'website:triage_bulk' dump.index %}"
+          {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
+          hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+        <button type="button" data-action="triageSelectAll" class="px-2.5 py-1.5 font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 cursor-pointer">
+            <i class="fa-regular fa-square-check"></i> Select visible
+        </button>
+        <select name="bulk_action" aria-label="Bulk action" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="false_positive">Mark false positive</option>
+            <option value="accepted">Accept risk</option>
+            <option value="escalated">Escalate</option>
+            <option value="open">Reopen</option>
+            <option value="promote">Add to case…</option>
+        </select>
+        <select name="case_id" aria-label="Case" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="">Case (for "Add to case" or a case rule)</option>
+            {% for c in bulk_cases %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
+        </select>
+        <select name="suppression_scope" aria-label="Suppression rule" title="False positives only: also create a suppression rule" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="">No suppression rule</option>
+            {% if dump.host_id %}<option value="host">Suppress on this host</option>{% endif %}
+            <option value="case">Suppress in the selected case</option>
+            {% if can_suppress_global %}<option value="global">Suppress everywhere</option>{% endif %}
+        </select>
+        <input name="disposition_note" placeholder="Note (optional)" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5 w-44">
+        <button type="submit" class="px-3 py-1.5 font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer">Apply to selected</button>
+        <a href="{% url 'website:triage_suppressions' %}" class="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"><i class="fa-solid fa-filter-circle-xmark"></i> Suppression rules</a>
+    </form>
+    {% endif %}
+
     <!-- ========================================== -->
     <!-- 5. FINDINGS STREAM                         -->
     <!-- ========================================== -->
@@ -271,6 +303,9 @@
                 <!-- Header Row: Severity Pill + Rule Title + Category + Action Buttons -->
                 <div class="flex items-start justify-between gap-3">
                     <div class="flex items-center gap-2.5 flex-wrap">
+                        {% if not readonly %}
+                        <input type="checkbox" name="finding" value="{{ f.id }}" form="triage-bulk-form" class="triage-select w-4 h-4 rounded border-zinc-300 text-indigo-600" aria-label="Select finding {{ f.rule_name }}">
+                        {% endif %}
                         <!-- Severity Badge -->
                         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wide
                             {% if f.severity == 'Critical' %}bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30
@@ -288,6 +323,19 @@
                         <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-700/80 text-zinc-700 dark:text-zinc-300 font-medium">
                             {{ f.category }}
                         </span>
+                        {% if f.case_finding %}
+                        {% if f.case_finding.case_id in visible_case_ids %}
+                        <a href="{% url 'website:case_detail' f.case_finding.case_id %}" class="triage-in-case text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold hover:underline">
+                            <i class="fa-solid fa-briefcase text-[10px]"></i> In case {{ f.case_finding.case.name }}
+                        </a>
+                        {% else %}
+                        <span class="triage-in-case text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold" title="Linked to a restricted case">
+                            <i class="fa-solid fa-briefcase text-[10px]"></i> In a case
+                        </span>
+                        {% endif %}
+                        {% elif f.status == 'escalated' %}
+                        <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 font-semibold">Escalated</span>
+                        {% endif %}
                     </div>
 
                     <!-- Action Button Toolbar -->
@@ -335,14 +383,19 @@
                                     class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 rounded-lg transition-colors cursor-pointer">
                                 <i class="fa-solid fa-ban text-[10px]"></i> FP
                             </button>
+                            {% if suppress_scope %}
                             <button type="button"
-                                    hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
-                                    hx-vals='{"status": "false_positive", "create_suppression": "1", "suppression_scope": "{% if dump.host_id %}host{% else %}global{% endif %}"}'
-                                    {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
-                                    title="Mark FP &amp; create suppression rule"
+                                    data-action="openSuppressDialog"
+                                    data-suppress-url="{% url 'website:triage_finding_disposition' dump.index f.id %}"
+                                    data-rule-name="{{ f.rule_name }}"
+                                    data-default-scope="{{ suppress_scope }}"
+                                    data-default-case-id="{{ suppress_case_id }}"
+                                    data-hx-target="{% if is_standalone %}#dump-triage-container{% else %}#orochi-modal-content{% endif %}"
+                                    title="Mark FP &amp; create a {{ suppress_scope }} suppression rule"
                                     class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 rounded-lg transition-colors cursor-pointer">
                                 <i class="fa-solid fa-filter-circle-xmark text-[10px]"></i> Suppress
                             </button>
+                            {% endif %}
                             {% else %}
                             <span class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">
                                 <i class="fa-solid fa-ban text-[10px] mr-1"></i>False Positive{% if f.suppressed_by_rule %} (Rule){% endif %}
@@ -609,3 +662,39 @@
         });
     }
 </script>
+
+{% if not readonly and suppress_scope %}
+<dialog id="triage-suppress-dialog" class="rounded-2xl p-0 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-2xl max-w-md w-full backdrop:bg-zinc-950/60">
+  <form method="post" class="p-5 space-y-4 text-xs">
+    {% csrf_token %}
+    <input type="hidden" name="status" value="false_positive">
+    <input type="hidden" name="create_suppression" value="1">
+    <input type="hidden" name="suppression_case_id" value="{{ suppress_case_id }}">
+    <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-700 pb-3">
+      <div>
+        <h3 class="text-sm font-bold text-zinc-900 dark:text-white">Create Suppression Rule</h3>
+        <p class="text-[11px] text-zinc-500 dark:text-zinc-400" data-suppress-rule-label></p>
+      </div>
+      <button type="button" data-action="closeSuppressDialog" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer" aria-label="Close">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+    <div>
+      <label for="suppress-reason-input" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Reason <span class="text-rose-500">*</span></label>
+      <input id="suppress-reason-input" name="disposition_note" type="text" required maxlength="300" placeholder="e.g. Authorized IT admin script on DC01" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+    </div>
+    <div>
+      <label for="suppress-scope-select" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Scope</label>
+      <select id="suppress-scope-select" name="suppression_scope" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+        {% if dump.host_id %}<option value="host">This host ({{ dump.host.name }})</option>{% endif %}
+        {% if suppress_case_id %}<option value="case">Linked case</option>{% endif %}
+        {% if can_suppress_global %}<option value="global">Global (all dumps)</option>{% endif %}
+      </select>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" data-action="closeSuppressDialog" class="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold cursor-pointer">Cancel</button>
+      <button type="submit" data-action="closeSuppressDialog" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer">Mark FP &amp; Suppress</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}

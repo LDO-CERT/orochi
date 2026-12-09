@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% load static i18n %}
+
+{% block title %}Retro-Hunt — Orochi{% endblock title %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-700">
+    <div class="w-11 h-11 rounded-2xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 flex items-center justify-center text-lg">
+      <i class="fa-solid fa-crosshairs"></i>
+    </div>
+    <div>
+      <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Retro-Hunt</h1>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">Search every plugin row of every dump you can see with a text query, YARA rules or a Sigma rule. Hunts run in the background and cover all rows.</p>
+    </div>
+  </div>
+
+  {% if not readonly %}
+  <form method="post" id="hunt-form" class="bg-white dark:bg-zinc-800/90 rounded-2xl border border-zinc-200 dark:border-zinc-700 p-5 space-y-4">
+    {% csrf_token %}
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div>
+        <label for="hunt-kind" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Query type</label>
+        <select name="kind" id="hunt-kind" class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+          {% for value, label in kind_choices %}<option value="{{ value }}" {% if form.kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="hunt-name" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Name (optional)</label>
+        <input type="text" name="name" id="hunt-name" value="{{ form.name }}" maxlength="200" class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+      </div>
+      <div>
+        <label for="hunt-host" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Host</label>
+        <select name="host" id="hunt-host" class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+          <option value="">All hosts</option>
+          {% for h in hosts %}<option value="{{ h.pk }}" {% if form.host == h.pk|stringformat:"s" %}selected{% endif %}>{{ h.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="hunt-case" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Case</label>
+        <select name="case" id="hunt-case" class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+          <option value="">All dumps</option>
+          {% for c in cases %}<option value="{{ c.pk }}" {% if form.case == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div>
+      <label for="hunt-query" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Query</label>
+      <textarea name="query" id="hunt-query" rows="6" required placeholder="Text: powershell -enc    ·    YARA: rule x { strings: $a = &quot;mimikatz&quot; condition: $a }    ·    Sigma: title / detection / condition"
+                class="w-full text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">{{ form.query }}</textarea>
+    </div>
+    <div class="flex flex-col sm:flex-row sm:items-end gap-4">
+      <div class="flex-1">
+        <label for="hunt-plugin" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Plugin (optional)</label>
+        <input type="text" name="plugin_filter" id="hunt-plugin" value="{{ form.plugin_filter }}" placeholder="e.g. cmdline.CmdLine: only results of plugins ending with this"
+               class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+      </div>
+      <div class="sm:w-44">
+        <label for="hunt-schedule" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Schedule</label>
+        <select name="schedule_hours" id="hunt-schedule" class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+          {% for value, label in schedule_choices %}<option value="{{ value }}" {% if form.schedule_hours == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <button type="submit" id="hunt-start" class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold rounded-lg text-white bg-cyan-600 hover:bg-cyan-700 shadow-sm transition-all cursor-pointer">
+        <i class="fa-solid fa-play text-xs"></i> Start hunt
+      </button>
+    </div>
+  </form>
+  {% endif %}
+
+  <div class="bg-white dark:bg-zinc-800/90 rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-x-auto">
+    <table class="w-full text-left text-xs" id="hunt-runs">
+      <thead class="bg-zinc-50 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
+        <tr><th class="px-4 py-3">Hunt</th><th class="px-4 py-3">Scope</th><th class="px-4 py-3">Status</th><th class="px-4 py-3">Hits</th><th class="px-4 py-3">Started</th></tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/80">
+        {% for run in runs %}
+        <tr class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40">
+          <td class="px-4 py-3">
+            <a href="{% url 'website:hunt_detail' pk=run.pk %}" class="font-semibold text-zinc-900 dark:text-white hover:underline">{{ run.name|default:run.query|truncatechars:60 }}</a>
+            {% if run.schedule_hours %}<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-100 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300">Every {{ run.schedule_hours }}h</span>{% endif %}
+            <div class="text-[10px] text-zinc-400">{{ run.get_kind_display }}{% if request.user.is_superuser and run.owner_id != request.user.pk %} · @{{ run.owner.username }}{% endif %}</div>
+          </td>
+          <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300">{% if run.host %}{{ run.host.name }}{% elif run.case %}{{ run.case.name }}{% else %}All visible dumps{% endif %}{% if run.plugin_filter %} · {{ run.plugin_filter }}{% endif %}</td>
+          <td class="px-4 py-3">{% include "website/partials/hunt_status.html" %}</td>
+          <td class="px-4 py-3 font-mono">{{ run.hits_count }}{% if run.truncated %}+{% endif %}</td>
+          <td class="px-4 py-3 text-zinc-500">{{ run.created_at|date:"Y-m-d H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="px-4 py-8 text-center text-zinc-400">No hunts yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock content %}

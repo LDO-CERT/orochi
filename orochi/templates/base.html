@@ -79,12 +79,10 @@
         <button type="button" id="mobile_search_trigger" class="sm:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Global Search" aria-label="Global Search">
           <i class="fas fa-magnifying-glass text-sm"></i>
         </button>
-        <!-- Mobile Navigation Collapse Toggle -->
-        {% if not request.user|has_group:"ReadOnly" %}
+        <!-- Mobile Navigation Collapse Toggle (every role: _nav_links.html filters the links per role) -->
         <button type="button" id="mobile-nav-toggle" aria-controls="mobile-nav-menu" aria-expanded="false" class="min-[1440px]:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Navigation Menu" aria-label="Toggle navigation menu" data-action="toggleMobileNav">
           <i class="fas fa-bars text-sm"></i>
         </button>
-        {% endif %}
         <!-- Navigation Links (Desktop) -->
         <ul class="hidden min-[1440px]:flex items-center space-x-0.5 2xl:space-x-1 font-medium">
           {% include "includes/_nav_links.html" with mobile=False %}
@@ -95,7 +93,7 @@
           <button id="bookmarksDropdownButton" data-dropdown-toggle="bookmarksDropdown" class="group inline-flex items-center gap-1 sm:gap-1.5 px-1 sm:px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white transition-all cursor-pointer">
             <i class="fa fa-bookmark text-sm text-zinc-400 dark:text-zinc-500 group-hover:text-amber-500 transition-colors"></i>
             <span class="hidden sm:inline">{% trans "Bookmarks" %}</span>
-            <i class="fas fa-chevron-down text-[10px] text-zinc-400 ml-0.5"></i>
+            <span class="hidden sm:inline"><i class="fas fa-chevron-down text-[10px] text-zinc-400 ml-0.5"></i></span>
           </button>
           <div id="bookmarksDropdown" class="z-50 hidden bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-700/60 rounded-xl shadow-xl w-56">
             <ul class="py-1.5 text-sm text-zinc-700 dark:text-zinc-200" aria-labelledby="bookmarksDropdownButton">
@@ -126,7 +124,7 @@
               <i class="fa fa-user"></i>
             </div>
             <span class="max-w-[48px] sm:max-w-[100px] truncate font-semibold">{{request.user}}</span>
-            <i class="fas fa-chevron-down text-[10px] text-zinc-400"></i>
+            <span class="hidden sm:inline"><i class="fas fa-chevron-down text-[10px] text-zinc-400"></i></span>
           </button>
           <div id="userDropdown" class="z-50 hidden bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-700/60 rounded-xl shadow-xl w-64">
             <ul class="py-1.5 text-sm text-zinc-700 dark:text-zinc-200" aria-labelledby="userDropdownButton">
@@ -134,7 +132,9 @@
               <li><a href="{% url 'admin:index' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-crown w-5 text-zinc-400 mr-1.5"></i> {% trans "Admin" %}</a></li>
               <li><a href="{% url 'website:operations' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-heart-pulse w-5 text-zinc-400 mr-1.5"></i> {% trans "Operations" %}</a></li>
               <li><a href="{% url 'website:audit_log' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-clipboard-list w-5 text-zinc-400 mr-1.5"></i> {% trans "Audit Trail" %}</a></li>
-              <li><a href="/dask/status" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-gauge-high w-5 text-zinc-400 mr-1.5"></i> {% trans "Dask Status" %}</a></li>
+              {% if settings.DASK_DASHBOARD_URL %}
+              <li><a href="{{ settings.DASK_DASHBOARD_URL }}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-gauge-high w-5 text-zinc-400 mr-1.5"></i> {% trans "Dask Status" %}</a></li>
+              {% endif %}
               <div class="my-1 border-t border-zinc-100 dark:border-zinc-700"></div>
               {% endif %}
               <li><a href="#" data-action="showAbout" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-circle-info w-5 text-zinc-400 mr-1.5"></i> {% trans "About" %}</a></li>
@@ -185,7 +185,7 @@
       </div>
       {% endif %}
     </div>
-    {% if request.user.is_authenticated and not request.user|has_group:"ReadOnly" %}
+    {% if request.user.is_authenticated %}
     <div id="mobile-nav-menu" class="hidden min-[1440px]:hidden border-t border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-4 py-2">
       <ul class="flex flex-col space-y-1 font-medium">
         {% include "includes/_nav_links.html" with mobile=True %}
@@ -438,8 +438,8 @@
   {% block modal %}
   {% endblock modal %}
   {% block javascript %}
-  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261202_1" type="text/javascript"></script>
-  <script src="{% static 'js/orochi_csp.js' %}?v=20261202_3" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261209_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_csp.js' %}?v=20261209_1" type="text/javascript"></script>
   <script src="{% static 'js/sweetalert2.all.min.js' %}"></script>
   <script src="{% static 'js/flowbite.min.js' %}"></script>
   <script src="{% static 'js/htmx/htmx.min.js' %}" type="text/javascript" language="javascript"></script>
@@ -460,11 +460,13 @@
   <script src="{% static 'colorfield/coloris/coloris.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'colorfield/colorfield.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/orochi_ui.js' %}?v=20261119_1" type="text/javascript"></script>
-  <script src="{% static 'js/orochi_base.js' %}?v=20261202_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_base.js' %}?v=20261203_3" type="text/javascript"></script>
   {% if request.user.is_authenticated %}
   <script id="orochi-palette-config" type="application/json">{
     "indexUrl": "{% url 'website:index' %}",
     "playbooksUrl": "{% url 'website:list_playbooks' %}",
+    "hostsUrl": "{% url 'website:hosts_list' %}",
+    "huntUrl": "{% url 'website:hunt' %}",
     "bookmarksUrl": "{% url 'users:bookmarks' request.user.username %}",
     "tokensUrl": "{% url 'users:tokens' %}",
     "globalSearchUrl": "{% url 'website:global_search' %}"{% if settings.ENABLE_CTF_APP %},
@@ -472,7 +474,7 @@
     "operationsUrl": "{% url 'website:operations' %}",
     "auditUrl": "{% url 'website:audit_log' %}"{% endif %}
   }</script>
-  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261130_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261209_3" type="text/javascript"></script>
   {% endif %}
   {% endblock javascript %}
   {% block flash_toasts %}

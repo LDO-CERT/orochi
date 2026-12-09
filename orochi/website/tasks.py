@@ -25,8 +25,9 @@ from orochi.website.defaults import (
     DUMP_STATUS_CREATED,
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_NOT_STARTED,
+    RESULT_STATUS_SUCCESS,
 )
-from orochi.website.detection.engine import evaluate_dump_triage
+from orochi.website.detection.engine import evaluate_dump_triage, request_triage
 from orochi.website.models import Dump, Plugin, Result, SymbolStatus, UserPlugin
 from orochi.website.notifications import send_external_notifications
 from orochi.website.notifier import bold, notify_user
@@ -686,7 +687,7 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
 
     # Initial triage evaluation
     try:
-        evaluate_dump_triage(dump)
+        request_triage(dump)
     except Exception as triage_err:
         logger.warning(f"Error updating triage during playbook run: {triage_err}")
 
@@ -794,11 +795,11 @@ def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = No
             _send_task_notification(
                 user,
                 "Triage complete",
-                f"Dump {bold(dump.name)} scored {dump.risk_score}/100 ({len(findings)} findings).",
+                f"Dump {bold(dump.name)} scored {dump.risk_score}/100 ({findings['active_findings']} active findings).",
                 event_type="task",
                 kind="dump",
             )
-        return {"dump_pk": dump.pk, "risk_score": dump.risk_score, "findings": len(findings)}
+        return {"dump_pk": dump.pk, "risk_score": dump.risk_score, "findings": findings["active_findings"]}
     finally:
         cache.delete(lock_key)
 
@@ -826,6 +827,30 @@ def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None)
         return {"dump_pk": dump.pk, "secrets": len(secrets)}
     finally:
         cache.delete(lock_key)
+
+
+@task(queue_name="default")
+def deliver_event_task(event: dict):
+    """Queue one orochi.event/v1 document in the outbox (kept for tasks queued before A2)."""
+    from orochi.website.event_outbox import queue_event_deliveries
+
+    return {"event": event.get("id"), "type": event.get("type"), "queued": queue_event_deliveries(event)}
+
+
+@task(queue_name="default", priority=50)
+def deliver_event_delivery_task(delivery_pk: int):
+    """Send one outbox row (event x service) now; failures are retried by the scheduler (A2)."""
+    from orochi.website.event_outbox import deliver
+
+    return {"delivery": delivery_pk, "status": deliver(delivery_pk)}
+
+
+@task(queue_name="default")
+def send_personal_notifications_task(user_pks: list, title: str, message: str, event_type: str = "dump"):
+    """Slack and email notifications of one occurrence, for every user who asked for them (A2)."""
+    from orochi.website.notifications import send_personal_notifications
+
+    return {"sent": send_personal_notifications(user_pks, title, message, event_type)}
 
 
 @task(queue_name="default")
@@ -858,6 +883,9 @@ def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
         dump = Dump.objects.get(pk=dump_pk)
         user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
         enriched = 0
+        from orochi.website.ioc import extract_dump_iocs
+
+        extract_dump_iocs(dump)  # catch up results that finished before IOCs were extracted per result
         for ioc in dump.iocs.filter(enrichment={}):
             try:
                 enrich_ioc(ioc)
@@ -910,24 +938,6 @@ def manage_upload_task(
 
 manage_upload = manage_upload_task
 _manage_upload = manage_upload_task
-
-
-def _index_result_values_impl(result_pk: int | str):
-    """Batch updates search vectors in background without blocking ingestion."""
-    from django.contrib.postgres.search import SearchVector
-
-    from orochi.website.models import Value
-
-    count = Value.objects.filter(result_id=int(result_pk), search_vector__isnull=True).update(
-        search_vector=SearchVector("value", config="english")
-    )
-    logger.info("Batch indexed %s Value rows for result %s", count, result_pk)
-    return count
-
-
-index_result_values_task = task(queue_name="default")(_index_result_values_impl)
-_index_result_values_task = _index_result_values_impl
-index_result_values = _index_result_values_impl
 
 
 def _parse_forensic_timestamp(val):
@@ -1149,14 +1159,21 @@ def backfill_host_diffs_task(host_pk: int | str):
 
 @task(queue_name="default")
 def on_result_finished_task(result_pk: int | str):
-    """Advance the workflow playbooks waiting for this result and run the watchlists on its rows (audit B3)."""
+    """Extract the result's IOCs, advance the workflow playbooks waiting for it and run the watchlists (B3, P1)."""
     from orochi.website.watchlists import evaluate_result
     from orochi.website.workflows import advance_runs_for_result
 
     result = Result.objects.filter(pk=result_pk).select_related("dump", "plugin").first()
     if result is None:
         return {"result_pk": result_pk}
-    out = {"result_pk": result.pk, "workflow_runs": 0, "watchlist_hits": 0}
+    out = {"result_pk": result.pk, "iocs": 0, "workflow_runs": 0, "watchlist_hits": 0}
+    if result.result == RESULT_STATUS_SUCCESS:
+        try:  # before the workflows, so their IOC conditions and enrichment see this result's indicators (P1)
+            from orochi.website.ioc import extract_result_iocs
+
+            out["iocs"] = len(extract_result_iocs(result))
+        except Exception as exc:
+            logger.warning("IOCs not extracted for result %s: %s", result.pk, exc)
     try:
         out["workflow_runs"] = advance_runs_for_result(result)
     except Exception as exc:
@@ -1171,8 +1188,35 @@ def on_result_finished_task(result_pk: int | str):
 @task(queue_name="default")
 def retro_run_watchlist_task(watchlist_pk: int | str):
     """Run a watchlist on the existing results of the dumps its owner can see (audit B3)."""
-    from orochi.website.models import Watchlist
+    from orochi.website.models import DetectionRule
     from orochi.website.watchlists import retro_run
 
-    watchlist = Watchlist.objects.filter(pk=watchlist_pk).select_related("owner").first()
+    watchlist = (
+        DetectionRule.objects.filter(pk=watchlist_pk, mode=DetectionRule.MODE_WATCH).select_related("owner").first()
+    )
     return {"watchlist_pk": watchlist_pk, "new_hits": retro_run(watchlist) if watchlist else 0}
+
+
+@task(queue_name="default")
+def reapply_suppression_rule_task(rule_pk: int):
+    """Apply a created or changed triage suppression rule to every dump of its scope (G2)."""
+    from orochi.website.detection.suppressions import reapply_rule
+
+    return reapply_rule(rule_pk)
+
+
+@task(queue_name="default", priority=10)
+def run_hunt_task(run_pk: int):
+    """Run a retro-hunt (P2/ARC-2) in the background (low priority)."""
+    from orochi.website.hunting import run_hunt
+
+    run = run_hunt(run_pk)
+    return {"run_pk": run.pk, "status": run.status, "hits": run.hits_count}
+
+
+@task(queue_name="default", priority=10)
+def run_hunt_shard_task(run_pk: int, dump_pk: int):
+    """Scan one dump shard of a distributed retro-hunt (ARC-2)."""
+    from orochi.website.hunting import run_hunt_dump_shard
+
+    return run_hunt_dump_shard(run_pk, dump_pk)

@@ -13,15 +13,13 @@ logger = logging.getLogger(__name__)
 
 
 def _collect_case_dumps(case: Case) -> list:
-    """Return unique Dump objects linked to a case via evidences or forensic nodes."""
-    dumps_by_pk = {}
-    for ev in case.evidences.select_related("dump").all():
-        if ev.dump:
-            dumps_by_pk[ev.dump.pk] = ev.dump
-    for node in case.graph_nodes.select_related("dump").all():
-        if node.dump:
-            dumps_by_pk[node.dump.pk] = node.dump
-    return list(dumps_by_pk.values())
+    """Dumps of a case (evidence and case folder, see ``case_sharing.case_dump_ids``) plus those of its graph nodes."""
+    from orochi.website.case_sharing import case_dump_ids
+    from orochi.website.models import Dump
+
+    dump_ids = case_dump_ids(case)
+    dump_ids.update(case.graph_nodes.exclude(dump__isnull=True).values_list("dump_id", flat=True))
+    return list(Dump.objects.filter(pk__in=dump_ids).order_by("pk"))
 
 
 def _collect_artefact_timeline(case: Case, dumps: list, *, include_manual: bool = True) -> list[tuple]:
@@ -100,11 +98,15 @@ def export_case_to_markdown(case: Case) -> str:
     import volatility3
 
     from orochi.website.models import DumpIOC, Result, ResultRun
+    from orochi.website.tlp import effective_case_pap, effective_case_tlp, pap_label, tlp_label
 
     dumps = _collect_case_dumps(case)
     vol_version = getattr(volatility3, "__version__", "unknown")
+    marking = f"{tlp_label(effective_case_tlp(case))} · {pap_label(effective_case_pap(case))}"
 
     lines = [
+        f"**{marking}**",
+        "",
         f"# Incident Report: {case.name}",
         "",
         f"**Case ID**: {case.pk}  ",
@@ -263,7 +265,10 @@ def export_case_to_html(case: Case) -> str:
     md_content = export_case_to_markdown(case)
     html_body = markdown.markdown(md_content, extensions=["tables", "fenced_code"])
 
+    from orochi.website.tlp import effective_case_tlp, tlp_label
+
     case_name_escaped = html.escape(case.name)
+    marking = html.escape(tlp_label(effective_case_tlp(case)))
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -312,6 +317,10 @@ def export_case_to_html(case: Case) -> str:
         }}
         @page {{
             margin: 2cm;
+            @top-right {{
+                content: "{marking}";
+                font-weight: bold;
+            }}
             @bottom-right {{
                 content: counter(page);
             }}
@@ -432,5 +441,9 @@ def export_case_to_stix(case: Case) -> str:
     )
     objects.append(report)
 
-    bundle = stix2.Bundle(objects=objects, allow_custom=True)
-    return bundle.serialize(pretty=True)
+    import json
+
+    from orochi.website.tlp import apply_stix_marking, effective_case_tlp
+
+    bundle = json.loads(stix2.Bundle(objects=objects, allow_custom=True).serialize())
+    return json.dumps(apply_stix_marking(bundle, effective_case_tlp(case)), indent=4)

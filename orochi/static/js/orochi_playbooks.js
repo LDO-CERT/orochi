@@ -134,6 +134,7 @@ document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('playbook-name-input').value = '';
       document.getElementById('playbook-desc-input').value = '';
       document.getElementById('playbook-tags-input').value = '';
+      document.getElementById('playbook-visibility-select').value = 'private';
       document.getElementById('playbook-icon-select').value = 'fa-bolt';
       document.getElementById('playbook-color-select').value = 'indigo';
       document.getElementById('playbook-os-select').value = 'Windows';
@@ -165,6 +166,7 @@ document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('playbook-name-input').value = name;
       document.getElementById('playbook-desc-input').value = desc;
       document.getElementById('playbook-tags-input').value = tags;
+      document.getElementById('playbook-visibility-select').value = this.dataset.visibility || 'private';
       document.getElementById('playbook-icon-select').value = icon;
       document.getElementById('playbook-color-select').value = color;
       document.getElementById('playbook-os-select').value = os;
@@ -289,4 +291,52 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 });
+})();
+
+// Automation pack import (P4): validate with a dry run, confirm, then import
+(function () {
+  const input = document.getElementById('pack-import-input');
+  if (!input) return;
+
+  function summary(report) {
+    const c = report.created;
+    const parts = [`${c.playbooks} playbook(s)`, `${c.watchlists} watchlist(s)`];
+    if (c.hunting_rules || c.suppressions) parts.push(`${c.hunting_rules} hunting rule(s)`, `${c.suppressions} suppression(s)`);
+    let text = parts.join(', ');
+    if (report.skipped.length) text += `\nSkipped: ${report.skipped.join('; ')}`;
+    if (report.errors.length) text += `\nRejected: ${report.errors.join('; ')}`;
+    return text;
+  }
+
+  async function send(pack, dryRun) {
+    const resp = await fetch(input.dataset.importUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': input.dataset.csrf },
+      body: JSON.stringify({ pack: pack, dry_run: dryRun }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.errors || data.detail || `HTTP ${resp.status}`);
+    return data;
+  }
+
+  input.addEventListener('change', async function () {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const pack = JSON.parse(await file.text());
+      const preview = await send(pack, true);
+      const c = preview.created;
+      if (!(c.playbooks || c.watchlists || c.hunting_rules || c.suppressions)) {
+        window.alert(`Nothing to import from ${file.name}.\n\n${summary(preview)}`);
+        return;
+      }
+      if (!window.confirm(`Import ${file.name}?\n\nWill create: ${summary(preview)}`)) return;
+      const report = await send(pack, false);
+      window.alert(`Imported: ${summary(report)}`);
+      window.location.reload();
+    } catch (err) {
+      window.alert(`Automation pack not imported: ${err.message}`);
+    }
+  });
 })();

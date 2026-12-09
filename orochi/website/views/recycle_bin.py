@@ -20,9 +20,11 @@ def recycle_bin(request):
     )
     for dump in dumps:
         dump.purge_date = purge_at(dump)
+    is_htmx = getattr(request, "htmx", False) or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    template = "website/partial_recycle_bin.html" if is_htmx else "website/recycle_bin_standalone.html"
     return TemplateResponse(
         request,
-        "website/partial_recycle_bin.html",
+        template,
         {
             "dumps": dumps,
             "retention_days": retention_days(),

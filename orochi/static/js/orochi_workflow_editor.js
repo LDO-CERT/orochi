@@ -33,6 +33,29 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  function safeInternalUrl(url, fallback) {
+    // Same-origin, root-relative paths only (kept local, mirrors OrochiSafe.safeInternalUrl, so static
+    // analysis sees the check at every navigation sink).
+    var fb = fallback == null ? "" : String(fallback);
+    if (typeof url !== "string") return fb;
+    var trimmed = url.trim();
+    if (!trimmed || trimmed.charAt(0) !== "/" || trimmed.charAt(1) === "/" || trimmed.charAt(1) === "\\") {
+      return fb;
+    }
+    try {
+      var parsed = new URL(trimmed, "https://orochi.invalid");
+      if (parsed.origin !== "https://orochi.invalid") return fb;
+      // Constant "/" prefix: the result can only be a same-origin path, never a javascript: or remote URL.
+      return "/" + (parsed.pathname + parsed.search + parsed.hash).replace(/^\/+/, "");
+    } catch (e) {
+      return fb;
+    }
+  }
+
+  function iconClass(type) {
+    return Object.prototype.hasOwnProperty.call(ICONS, type) ? ICONS[type] : "fa-square";
+  }
+
   function shortName(plugin) {
     var parts = String(plugin || "").split(".");
     return parts.length > 1 ? parts.slice(-2).join(".") : String(plugin || "");
@@ -51,6 +74,19 @@
     this.bind();
     this.load(data.workflow);
     this.setEditable(!!data.can_edit);
+    if (data.workflow) {
+      // An existing workflow may be wider than the canvas: show all of it now (stylesheets are applied by
+      // DOMContentLoaded) and again once fonts and images are in, unless the user has zoomed or panned since
+      var self = this;
+      this.fit();
+      var fitted = { x: this.editor.canvas_x, y: this.editor.canvas_y, zoom: this.editor.zoom };
+      var refit = function () {
+        var e = self.editor;
+        if (e.canvas_x === fitted.x && e.canvas_y === fitted.y && e.zoom === fitted.zoom) self.fit();
+      };
+      if (document.readyState === "complete") refit();
+      else window.addEventListener("load", refit, { once: true });
+    }
   }
 
   WorkflowEditor.prototype.ports = function (type) {
@@ -76,7 +112,7 @@
 
   WorkflowEditor.prototype.nodeHtml = function (type, cfg) {
     var label = (this.blocks[type] || {}).label || type;
-    return '<div class="wf-node"><div class="wf-title"><i class="fa-solid ' + (ICONS[type] || "fa-square") + '"></i> ' +
+    return '<div class="wf-node"><div class="wf-title"><i class="fa-solid ' + iconClass(type) + '"></i> ' +
       esc(label) + '</div><div class="wf-summary">' + esc(this.summary(type, cfg)) + "</div></div>";
   };
 
@@ -188,7 +224,7 @@
     var cfg = node.data.config || {};
     var dis = this.editable ? "" : " disabled";
     var html = '<div class="space-y-3"><div class="text-xs font-bold text-zinc-800 dark:text-zinc-100"><i class="fa-solid ' +
-      (ICONS[type] || "") + '"></i> ' + esc((this.blocks[type] || {}).label || type) +
+      iconClass(type) + '"></i> ' + esc((this.blocks[type] || {}).label || type) +
       ' <span class="font-mono font-normal text-zinc-400">' + esc(node.data.nid) + "</span></div>";
     var plugins = this.osPlugins();
     var pluginOptions = function (selected, multiple) {
@@ -199,7 +235,7 @@
     };
     var field = function (label, input, help) {
       return '<label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">' +
-        esc(label) + "</span>" + input + (help ? '<span class="block text-[11px] text-zinc-500 mt-1">' + help + "</span>" : "") + "</label>";
+        esc(label) + "</span>" + input + (help ? '<span class="block text-[11px] text-zinc-500 mt-1">' + esc(help) + "</span>" : "") + "</label>";
     };
     var options = function (values, labels, selected) {
       return values.map(function (v) {
@@ -285,8 +321,9 @@
         var zoom = self.editor.zoom || 1;
         var count = Object.keys((self.editor.drawflow.drawflow.Home || {}).data || {}).length;
         var offset = (count % 6) * 28;
-        var x = (canvas.width / 2 - self.editor.canvas_x) / zoom - 90 + offset;
-        var y = (canvas.height / 2 - self.editor.canvas_y) / zoom - 40 + offset;
+        // The canvas scales around its centre: the visible centre is at (W/2 - canvas_x/zoom, H/2 - canvas_y/zoom)
+        var x = canvas.width / 2 - self.editor.canvas_x / zoom - 90 + offset;
+        var y = canvas.height / 2 - self.editor.canvas_y / zoom - 40 + offset;
         self.addBlock(btn.getAttribute("data-block"), x, y);
       });
       btn.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", btn.getAttribute("data-block")); });
@@ -315,7 +352,42 @@
     });
     root.querySelector("#wf-zoom-in").addEventListener("click", function () { self.editor.zoom_in(); });
     root.querySelector("#wf-zoom-out").addEventListener("click", function () { self.editor.zoom_out(); });
-    root.querySelector("#wf-zoom-reset").addEventListener("click", function () { self.editor.zoom_reset(); });
+    root.querySelector("#wf-zoom-reset").addEventListener("click", function () { self.fit(); });
+  };
+
+  /*
+   * Zoom and pan so every node is visible and centred. Drawflow draws the canvas (.drawflow) with
+   * `translate(canvas_x, canvas_y) scale(zoom)` around its centre, so a node point p lands on screen at
+   * W/2 + zoom * (p - W/2) + canvas_x: centring the nodes' bounding box gives canvas_x = zoom * (W/2 - mid).
+   */
+  WorkflowEditor.prototype.fit = function () {
+    var editor = this.editor;
+    var container = editor.container;
+    var nodes = editor.precanvas.querySelectorAll(".drawflow-node");
+    var width = container.clientWidth;
+    var height = container.clientHeight;
+    if (!nodes.length || !width || !height) {
+      editor.zoom_reset();
+      return;
+    }
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    Array.prototype.forEach.call(nodes, function (node) {
+      minX = Math.min(minX, node.offsetLeft);
+      minY = Math.min(minY, node.offsetTop);
+      maxX = Math.max(maxX, node.offsetLeft + node.offsetWidth);
+      maxY = Math.max(maxY, node.offsetTop + node.offsetHeight);
+    });
+    var pad = 40;
+    var zoom = Math.min(1, (width - 2 * pad) / Math.max(1, maxX - minX), (height - 2 * pad) / Math.max(1, maxY - minY));
+    zoom = Math.max(0.2, Math.round(zoom * 100) / 100);
+    // Let the - button go on from a fitted zoom below Drawflow's default minimum
+    editor.zoom_min = Math.min(0.5, zoom);
+    editor.zoom = zoom;
+    editor.zoom_last_value = zoom;
+    editor.canvas_x = zoom * (width / 2 - (minX + maxX) / 2);
+    editor.canvas_y = zoom * (height / 2 - (minY + maxY) / 2);
+    editor.precanvas.style.transform = "translate(" + editor.canvas_x + "px, " + editor.canvas_y + "px) scale(" + zoom + ")";
+    editor.dispatch("zoom", zoom);
   };
 
   WorkflowEditor.prototype.csrf = function () {
@@ -331,7 +403,15 @@
       return;
     }
     box.className = "text-xs rounded-lg p-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300";
-    box.innerHTML = "<ul class=\"list-disc ps-4 space-y-0.5\">" + errors.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>";
+    box.textContent = "";
+    var list = document.createElement("ul");
+    list.className = "list-disc ps-4 space-y-0.5";
+    errors.forEach(function (e) {
+      var li = document.createElement("li");
+      li.textContent = String(e == null ? "" : e);
+      list.appendChild(li);
+    });
+    box.appendChild(list);
   };
 
   WorkflowEditor.prototype.request = function (method, url, body) {
@@ -378,7 +458,13 @@
     call.then(function (res) {
       if (!res.ok) { self.showErrors([res.json.errors || res.json.detail || "Save failed."]); return; }
       self.showErrors([], "Saved.");
-      if (!id && res.json.id) window.location = root.getAttribute("data-editor-url").replace("__ID__", encodeURIComponent(res.json.id));
+      if (!id && res.json.id) {
+        var nextUrl = safeInternalUrl(
+          (root.getAttribute("data-editor-url") || "").replace("__ID__", encodeURIComponent(res.json.id)),
+          ""
+        );
+        if (nextUrl) window.location.assign(nextUrl);
+      }
     }).catch(function () {
       self.showErrors(["Save request failed."]);
     });
@@ -389,7 +475,11 @@
     var root = document.getElementById("workflow-editor");
     var dataEl = document.getElementById("workflow-editor-data");
     if (root && dataEl && window.Drawflow) {
-      window.orochiWorkflowEditor = new WorkflowEditor(root, JSON.parse(dataEl.textContent));
+      try {
+        window.orochiWorkflowEditor = new WorkflowEditor(root, JSON.parse(dataEl.textContent || "{}"));
+      } catch (e) {
+        /* ignore malformed bootstrap JSON */
+      }
     }
   });
 })();

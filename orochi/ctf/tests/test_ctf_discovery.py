@@ -484,3 +484,70 @@ def test_ctf_leaderboard_websocket_auth_and_broadcast(user, analyst_user, readon
         await comm.disconnect()
 
     async_to_sync(_run)()
+
+
+# ------------------------------------------------------------------ Regex criteria guard (CodeQL ReDoS fix)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"(\d{1,3}\.){3}\d{1,3}",
+        r"([0-9a-f]{2}:){5}[0-9a-f]{2}",
+        r"flag\{[a-z0-9_]+\}",
+        r"(evil|bad)+\.exe",
+        r".*mimikatz.*",
+    ],
+)
+def test_regex_guard_accepts_common_instructor_patterns(pattern):
+    """Bounded nesting (IPv4, MAC) and single quantifiers stay usable after the ReDoS fix."""
+    from orochi.ctf.matcher import regex_safety_error
+
+    assert regex_safety_error(pattern) is None
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [r"^(a+)+$", r"(\w+\s)+x", r"(?>(a+)+)b", r"(?=(a*)*)", r"(a{1,100}){1,100}", r"(?(1)(a+)+|b)", "(", "a" * 300],
+)
+def test_regex_guard_refuses_catastrophic_or_invalid_patterns(pattern):
+    from orochi.ctf.matcher import regex_safety_error
+
+    assert regex_safety_error(pattern)
+
+
+def test_ipv4_regex_objective_matches_netscan_row():
+    assert matches_objective(
+        "network",
+        {"regex": r"198\.51\.(\d{1,3}\.)\d{1,3}"},
+        "windows.netscan.NetScan",
+        {"ForeignAddr": "198.51.100.23", "ForeignPort": 4444},
+    )
+
+
+def test_unsafe_regex_rejected_by_form_api_and_scenario_import(client, user):
+    from orochi.ctf.forms import CTFObjectiveForm
+
+    form = CTFObjectiveForm(
+        data={"title": "t", "entity_type": "generic", "criteria": '{"regex": "^(a+)+$"}', "points": 10, "order": 1}
+    )
+    assert not form.is_valid()
+    assert "nests quantifiers" in str(form.errors["criteria"])
+
+    case = Case.objects.create(name="Regex CTF", user=user, is_ctf=True)
+    client.force_login(user)
+    resp = client.post(
+        f"/api/cases/{case.pk}/ctf/objectives",
+        {"title": "bad", "entity_type": "generic", "criteria": {"regex": "(x+)*y"}},
+        content_type="application/json",
+    )
+    assert resp.status_code == 400
+    assert "nests quantifiers" in resp.json()["errors"]
+    assert case.ctf_objectives.count() == 0
+
+    scenario = json.dumps(
+        {"objectives": [{"title": "bad", "entity_type": "generic", "criteria": {"pattern": "(a*)*"}}]}
+    )
+    with pytest.raises(ctf.ScenarioImportError, match="Objective #1"):
+        ctf.import_scenario(case, scenario)
+    assert case.ctf_objectives.count() == 0

@@ -16,6 +16,7 @@ from orochi.api.models import (
 from orochi.api.permissions import ninja_test_required
 from orochi.api.security import dual_auth
 from orochi.ctf import services as ctf
+from orochi.ctf.matcher import criteria_regex_error
 from orochi.ctf.models import (
     CTFHint,
     CTFObjective,
@@ -285,6 +286,8 @@ def ctf_create_objective(request, case_id: int, payload: CTFObjectiveIn):
     valid_types = {c[0] for c in CTFObjective.ENTITY_TYPE_CHOICES}
     if payload.entity_type not in valid_types:
         return Status(400, {"errors": f"Invalid entity_type '{payload.entity_type}'"})
+    if regex_error := criteria_regex_error(payload.criteria):
+        return Status(400, {"errors": regex_error})
     obj = ctf.create_objective(
         case,
         title=payload.title,

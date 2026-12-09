@@ -82,7 +82,7 @@ def test_post_install_plugins_sync_waits_for_scheduler_receipt():
     mock_wait.assert_called_once_with("task-sync-123")
 
 
-def test_plugin_completion_triggers_configured_webhook():
+def test_plugin_completion_triggers_configured_webhook(django_capture_on_commit_callbacks):
     """AC4 (#1671): Plugin completion fires the configured webhook via registered signals."""
     analyst = _make_analyst("analyst_webhook")
     Service.objects.create(name=SERVICE_WEBHOOK, url="http://127.0.0.1:9999/hook", key="")
@@ -100,11 +100,9 @@ def test_plugin_completion_triggers_configured_webhook():
 
     with (
         patch("orochi.website.signals.notify_user"),
-        patch("orochi.website.signals.close_old_connections"),
-        patch("orochi.website.signals.threading.Thread") as mock_thread,
-        patch("orochi.website.notifications.requests.post") as mock_post,
+        patch("orochi.website.notifications.requests.post", return_value=MagicMock(status_code=200)) as mock_post,
+        django_capture_on_commit_callbacks(execute=True),
     ):
-        mock_thread.side_effect = lambda target=None, *args, **kwargs: MagicMock(start=target)
         res.result = RESULT_STATUS_SUCCESS
         res.save()
 

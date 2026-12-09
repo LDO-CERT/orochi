@@ -15,7 +15,7 @@ from django_file_form.model_admin import FileFormAdmin
 from django_file_form.models import TemporaryUploadedFile
 from django_json_widget.widgets import JSONEditorWidget
 from guardian.admin import GuardedModelAdminMixin
-from guardian.shortcuts import assign_perm, get_perms, remove_perm
+from guardian.shortcuts import assign_perm, remove_perm
 from import_export import fields, resources
 from import_export.admin import ExportActionMixin, ImportExportModelAdmin
 from import_export.widgets import ForeignKeyWidget
@@ -32,14 +32,15 @@ from orochi.website.models import (
     Bookmark,
     Case,
     CustomRule,
+    DetectionRule,
     Dump,
     DumpIOC,
     DumpNarrative,
+    EventDelivery,
     Evidence,
     Folder,
     Host,
     HostDiff,
-    HuntingRule,
     Indicator,
     Playbook,
     PlaybookRun,
@@ -48,10 +49,8 @@ from orochi.website.models import (
     Result,
     Service,
     TaskLog,
-    TriageSuppressionRule,
     UserPlugin,
     Value,
-    Watchlist,
     WatchlistHit,
 )
 
@@ -173,7 +172,6 @@ class ValueResource(resources.ModelResource):
         exclude = ("id",)
         skip_diff = True
         use_bulk = True
-        batch_size = 10000
         force_init_instance = True
 
 
@@ -240,9 +238,11 @@ class DumpAdmin(ImportExportModelAdmin, GuardedModelAdminMixin, ExportActionMixi
     resource_classes = [DumpResource]
 
     def get_auth_users(self, obj):
-        """Usernames with the ``can_see`` permission on the dump."""
-        auth_users = [user.username for user in get_user_model().objects.all() if "can_see" in get_perms(user, obj)]
-        return ", ".join(auth_users)
+        """Usernames with the ``can_see`` permission on the dump (single query via guardian)."""
+        from guardian.shortcuts import get_users_with_perms
+
+        usernames = get_users_with_perms(obj, only_with_perms_in=["can_see"]).values_list("username", flat=True)
+        return ", ".join(usernames)
 
     get_auth_users.short_description = "Authorized Users"
 
@@ -368,7 +368,7 @@ class UserPluginAdmin(admin.ModelAdmin):
 class ServiceAdmin(admin.ModelAdmin):
     """Admin for external services (URL, encrypted key, proxy, TLS verification)."""
 
-    list_display = ("get_name_display", "url", "verify_ssl")
+    list_display = ("get_name_display", "url", "verify_ssl", "event_types")
 
 
 @admin.register(DumpIOC)
@@ -395,25 +395,6 @@ class IndicatorAdmin(admin.ModelAdmin):
     list_display = ("ioc_type", "value", "threat_score", "is_malicious", "enriched_at", "updated_at")
     list_filter = ("ioc_type", "is_malicious")
     search_fields = ("value",)
-
-
-@admin.register(TriageSuppressionRule)
-class TriageSuppressionRuleAdmin(admin.ModelAdmin):
-    """Admin for behavioral triage false-positive suppression rules (B1)."""
-
-    list_display = (
-        "name",
-        "rule_id",
-        "entity_pattern",
-        "scope",
-        "host",
-        "case",
-        "is_active",
-        "expires_at",
-        "created_by",
-    )
-    list_filter = ("scope", "is_active")
-    search_fields = ("name", "rule_id", "entity_pattern", "reason")
 
 
 @admin.register(Plugin)
@@ -478,16 +459,6 @@ class HostDiffAdmin(admin.ModelAdmin):
     raw_id_fields = ("dump_before", "dump_after")
 
 
-@admin.register(Watchlist)
-class WatchlistAdmin(admin.ModelAdmin):
-    """Saved text queries and YARA rules run on completed plugin results (audit B3)."""
-
-    list_display = ("name", "owner", "kind", "operating_system", "enabled", "notify", "updated_at")
-    list_filter = ("kind", "enabled")
-    search_fields = ("name", "query", "owner__username")
-    filter_horizontal = ("plugins",)
-
-
 @admin.register(WatchlistHit)
 class WatchlistHitAdmin(admin.ModelAdmin):
     """Rows matched by watchlists."""
@@ -509,6 +480,33 @@ class PlaybookRunAdmin(admin.ModelAdmin):
 
 admin.site.unregister(Group)
 admin.site.unregister(TemporaryUploadedFile)
+
+
+@admin.register(EventDelivery)
+class EventDeliveryAdmin(admin.ModelAdmin):
+    """Read-only outbox of SIEM/webhook deliveries (A2), with an action to retry failed rows."""
+
+    list_display = ("event_type", "event_id", "service", "status", "attempts", "last_status_code", "created_at")
+    list_filter = ("status", "service", "event_type")
+    search_fields = ("event_id", "event_type")
+    readonly_fields = [f.name for f in EventDelivery._meta.fields]
+    actions = ["retry_now"]
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.action(description="Retry the selected deliveries now")
+    def retry_now(self, request, queryset):
+        from django.utils import timezone
+
+        from orochi.website.event_outbox import deliver
+
+        pks = list(queryset.exclude(status=EventDelivery.STATUS_DELIVERED).values_list("pk", flat=True))
+        EventDelivery.objects.filter(pk__in=pks).update(
+            status=EventDelivery.STATUS_PENDING, attempts=0, next_attempt_at=timezone.now()
+        )
+        done = sum(1 for pk in pks if deliver(pk) == EventDelivery.STATUS_DELIVERED)
+        self.message_user(request, f"{done} of {len(pks)} deliveries sent.")
 
 
 @admin.register(TaskLog)
@@ -646,70 +644,82 @@ class PlaybookAdmin(admin.ModelAdmin):
     filter_horizontal = ("plugins",)
 
 
-class HuntingRuleForm(forms.ModelForm):
-    """Validates the Sigma-style YAML before the rule is saved (#1545)."""
+class DetectionRuleAdminForm(forms.ModelForm):
+    """Validates Sigma, YARA, Text, IOC and Suppression definitions before saving in Django Admin."""
 
     class Meta:
-        model = HuntingRule
+        model = DetectionRule
         fields = [
             "name",
             "slug",
             "description",
+            "engine",
+            "mode",
+            "owner",
+            "visibility",
             "enabled",
-            "severity",
-            "score",
-            "mitre_technique",
+            "operating_system",
             "plugin_filter",
-            "yaml_content",
-            "author",
+            "plugins",
+            "definition",
+            "custom_rule",
+            "scope",
+            "host",
+            "case",
+            "reason",
+            "expires_at",
+            "config",
         ]
 
-    EXAMPLE = (
-        "title: Encoded PowerShell command line\n"
-        "description: PowerShell started with an encoded command\n"
-        "level: high\n"
-        "logsource:\n"
-        "  plugin: cmdline.CmdLine\n"
-        "detection:\n"
-        "  encoded:\n"
-        "    Args|contains: [' -enc ', ' -encodedcommand ']\n"
-        "  condition: encoded\n"
-    )
+    def clean(self):
+        from orochi.website.rules_engine import RuleValidationError, validate_rule_payload
 
-    def __init__(self, *args, **kwargs):
-        """Start new rules from a working example."""
-        super().__init__(*args, **kwargs)
-        if not self.is_bound and not self.instance.pk:
-            self.initial.setdefault("yaml_content", self.EXAMPLE)
-
-    def clean_yaml_content(self):
-        """Reject YAML that the hunting engine could not evaluate."""
-        from orochi.website.detection.sigma_engine import SigmaRuleValidationError, parse_and_validate_sigma_rule
-
-        content = self.cleaned_data["yaml_content"]
-        try:
-            parse_and_validate_sigma_rule(content)
-        except SigmaRuleValidationError as exc:
-            raise forms.ValidationError(str(exc)) from exc
-        return content
+        cleaned = super().clean()
+        engine = cleaned.get("engine")
+        mode = cleaned.get("mode")
+        if engine and mode:
+            try:
+                validate_rule_payload(
+                    engine=engine,
+                    mode=mode,
+                    definition=cleaned.get("definition") or "",
+                    custom_rule=cleaned.get("custom_rule"),
+                    visibility=cleaned.get("visibility") or DetectionRule.VISIBILITY_PRIVATE,
+                    scope=cleaned.get("scope") or DetectionRule.SCOPE_GLOBAL,
+                    host=cleaned.get("host"),
+                    case=cleaned.get("case"),
+                    config=cleaned.get("config") or {},
+                )
+            except RuleValidationError as exc:
+                self.add_error("definition", str(exc))
+        return cleaned
 
 
-@admin.register(HuntingRule)
-class HuntingRuleAdmin(admin.ModelAdmin):
-    """Declarative hunting rules evaluated with triage over every dump's plugin rows (#1545)."""
+@admin.register(DetectionRule)
+class DetectionRuleAdmin(admin.ModelAdmin):
+    """Unified Detection, Watchlist, Standing Hunt & Suppression rule registry."""
 
-    form = HuntingRuleForm
-    list_display = ("name", "slug", "severity", "plugin_filter", "enabled", "author", "updated_at")
-    list_filter = ("enabled", "severity")
-    search_fields = ("name", "slug", "description", "yaml_content")
+    form = DetectionRuleAdminForm
+    list_display = ("name", "slug", "mode", "engine", "visibility", "scope", "enabled", "owner", "updated_at")
+    list_filter = ("mode", "engine", "visibility", "scope", "enabled")
+    search_fields = ("name", "slug", "description", "definition", "reason")
     prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("created_at", "updated_at")
+    filter_horizontal = ("plugins",)
+    readonly_fields = ("created_at", "updated_at", "legacy_kind", "legacy_id")
+    actions = ["enable_selected", "disable_selected"]
 
     def save_model(self, request, obj, form, change):
-        """Record who wrote the rule."""
-        if not obj.author_id:
-            obj.author = request.user
+        if not obj.owner_id:
+            obj.owner = request.user
         super().save_model(request, obj, form, change)
+
+    @admin.action(description="Enable selected rules")
+    def enable_selected(self, request, queryset):
+        queryset.update(enabled=True)
+
+    @admin.action(description="Disable selected rules")
+    def disable_selected(self, request, queryset):
+        queryset.update(enabled=False)
 
 
 admin.site.site_header = "Orochi Admin"

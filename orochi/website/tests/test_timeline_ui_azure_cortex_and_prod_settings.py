@@ -6,6 +6,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 import pytest
 from django.urls import reverse
@@ -143,7 +144,9 @@ def test_cortex_never_sends_the_stored_key_to_a_caller_supplied_url(client, admi
         client.post(
             f"/api/cases/{case.pk}/cortex/analyze?evidence_id={ev.pk}&analyzer_id=X&cortex_url=https://attacker.example"
         )
-    assert mock_post.call_args.args[0].startswith("https://cortex.local:9001/")
+    parsed_url = urlparse(mock_post.call_args.args[0])
+    assert parsed_url.scheme == "https"
+    assert parsed_url.netloc == "cortex.local:9001"
 
     from orochi.website.integrations import run_cortex_analyzer
 
