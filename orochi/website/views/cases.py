@@ -595,7 +595,7 @@ def case_report(request, pk):
     import requests
     from django.http import HttpResponse
     from django.template import engines
-    from docxtpl import DocxTemplate
+    from docform import DocxTemplate
 
     from orochi.website.defaults import SERVICE_OLLAMA
 
