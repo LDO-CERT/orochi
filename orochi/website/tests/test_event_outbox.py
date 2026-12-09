@@ -145,7 +145,7 @@ def test_errors_never_store_the_webhook_token(webhook):
     with mock.patch("orochi.website.notifications.requests.post", side_effect=exc):
         deliver_webhook_payload(HOOK, {"event": "x"}, max_attempts=1, backoff_base=0)
     log = TaskLog.objects.filter(name="webhook:dump").latest("created_at")
-    assert "s3cr3tT0k3n" not in log.error and "hooks.example.org" in log.error
+    assert "s3cr3tT0k3n" not in log.error and redact_url(HOOK) in log.error
 
 
 def test_webhook_title_is_plain_text(webhook, analyst_user, django_capture_on_commit_callbacks):

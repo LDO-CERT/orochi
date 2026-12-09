@@ -15,6 +15,20 @@ class DispositionError(ValueError):
     pass
 
 
+INVALID_STATUS = "Invalid disposition status."
+GLOBAL_SCOPE_ADMIN_ONLY = "Only administrators create global suppression rules: choose the host or case scope."
+DUMP_WITHOUT_HOST = "This dump has no host: choose the global or case scope."
+CASE_REQUIRED = "Choose the case the suppression rule applies to."
+CASE_NOT_LINKED = "The case is not linked to this dump."
+_PUBLIC_MESSAGES = (INVALID_STATUS, GLOBAL_SCOPE_ADMIN_ONLY, DUMP_WITHOUT_HOST, CASE_REQUIRED, CASE_NOT_LINKED)
+
+
+def public_error_message(exc: Exception) -> str:
+    """The user-facing text of a :class:`DispositionError`: one of the fixed messages above, never raw text."""
+    text = str(exc)
+    return next((msg for msg in _PUBLIC_MESSAGES if msg == text), "Disposition not applied.")
+
+
 def _valid_statuses():
     from orochi.website.models import TriageFinding
 
@@ -41,25 +55,23 @@ def set_disposition(
     from orochi.website.models import DetectionRule, TriageFinding
 
     if status not in _valid_statuses():
-        raise DispositionError(f"Invalid status '{status}'.")
+        raise DispositionError(INVALID_STATUS)
     scopes = {c[0] for c in DetectionRule.SCOPE_CHOICES}
     scope = suppression_scope if suppression_scope in scopes else DetectionRule.SCOPE_GLOBAL
     from orochi.website.detection.suppressions import can_use_scope, default_expires_at, enqueue_reapply
 
     if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
         if not can_use_scope(user, scope):
-            raise DispositionError(
-                "Only administrators create global suppression rules: choose the host or case scope."
-            )
+            raise DispositionError(GLOBAL_SCOPE_ADMIN_ONLY)
         if scope == DetectionRule.SCOPE_HOST and not dump.host_id:
-            raise DispositionError("This dump has no host: choose the global or case scope.")
+            raise DispositionError(DUMP_WITHOUT_HOST)
         if scope == DetectionRule.SCOPE_CASE:
             from orochi.website.case_sharing import dump_case_ids
 
             if suppression_case is None:
-                raise DispositionError("Choose the case the suppression rule applies to.")
+                raise DispositionError(CASE_REQUIRED)
             if suppression_case.pk not in dump_case_ids(dump):
-                raise DispositionError("The case is not linked to this dump.")
+                raise DispositionError(CASE_NOT_LINKED)
     note = (note or "").strip()
     now = timezone.now()
     rule_ids: list[int] = []

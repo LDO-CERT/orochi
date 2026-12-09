@@ -11,11 +11,21 @@
   }
 
   function safeInternalUrl(url, fallback) {
-    // orochi_safe_html.js is loaded first by base.html; without it no URL is trusted (fail closed).
-    if (window.OrochiSafe && typeof window.OrochiSafe.safeInternalUrl === "function") {
-      return window.OrochiSafe.safeInternalUrl(url, fallback);
+    // Same-origin, root-relative paths only (kept local, mirrors OrochiSafe.safeInternalUrl, so static
+    // analysis sees the check at every navigation sink).
+    var fb = fallback == null ? "" : String(fallback);
+    if (typeof url !== "string") return fb;
+    var trimmed = url.trim();
+    if (!trimmed || trimmed.charAt(0) !== "/" || trimmed.charAt(1) === "/" || trimmed.charAt(1) === "\\") {
+      return fb;
     }
-    return "";
+    try {
+      var parsed = new URL(trimmed, "https://orochi.invalid");
+      if (parsed.origin !== "https://orochi.invalid") return fb;
+      return parsed.pathname + parsed.search + parsed.hash;
+    } catch (e) {
+      return fb;
+    }
   }
 
   function navigateInternal(url) {

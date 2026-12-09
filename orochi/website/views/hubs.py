@@ -260,7 +260,7 @@ def dump_triage(request, index):
 @require_http_methods(["POST"])
 def triage_finding_disposition(request, index, finding_id):
     """Update a TriageFinding's disposition (open/false_positive/accepted/escalated) and optionally suppress it (B1)."""
-    from orochi.website.detection.disposition import DispositionError, set_disposition
+    from orochi.website.detection.disposition import DispositionError, public_error_message, set_disposition
     from orochi.website.models import TriageFinding
 
     dump = get_object_or_404(Dump, index=index)
@@ -282,7 +282,7 @@ def triage_finding_disposition(request, index, finding_id):
             suppression_case=_suppression_case(request),
         )
     except DispositionError as exc:
-        return HttpResponse(str(exc), status=400)
+        return HttpResponse(public_error_message(exc), status=400, content_type="text/plain")
     dump.refresh_from_db()
     return _render_triage(request, dump)
 
@@ -299,7 +299,12 @@ def _suppression_case(request, field="suppression_case_id"):
 @require_http_methods(["POST"])
 def triage_bulk(request, index):
     """Bulk actions on the selected triage findings (U2): one disposition or promotion to a case, one risk update."""
-    from orochi.website.detection.disposition import DispositionError, promote_triage_findings, set_disposition
+    from orochi.website.detection.disposition import (
+        DispositionError,
+        promote_triage_findings,
+        public_error_message,
+        set_disposition,
+    )
     from orochi.website.models import Case, TriageFinding
 
     dump = get_object_or_404(Dump, index=index)
@@ -335,7 +340,7 @@ def triage_bulk(request, index):
                 suppression_case=_suppression_case(request, "case_id"),
             )
         except DispositionError as exc:
-            return HttpResponse(str(exc), status=400)
+            return HttpResponse(public_error_message(exc), status=400, content_type="text/plain")
         message = f"{report['updated']} finding(s) updated."
     dump.refresh_from_db()
     return _render_triage(request, dump, message=message)

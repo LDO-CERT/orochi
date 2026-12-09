@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
@@ -46,7 +47,9 @@ def triage_suppressions(request):
             messages.error(request, str(exc))
         except ValueError as exc:
             messages.error(request, f"Not updated: {exc}")
-        return redirect(request.get_full_path())
+        query = request.GET.urlencode()
+        target = reverse("website:triage_suppressions")
+        return redirect(f"{target}?{query}" if query else target)
 
     state = request.GET.get("state") or "active"
     scope = request.GET.get("scope") or ""

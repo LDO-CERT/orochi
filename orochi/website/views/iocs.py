@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.http.response import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.defaults import (
@@ -26,7 +27,7 @@ from orochi.website.models import (
     DumpIOC,
     Service,
 )
-from orochi.website.tlp import TLPExportBlocked
+from orochi.website.tlp import TLPExportBlocked, tlp_label
 from orochi.website.views.common import (
     forbidden_response,
     is_not_readonly,
@@ -172,8 +173,9 @@ def ioc_export_misp(request, index):
     try:
         res = _views_pkg().export_iocs_to_misp(dump, iocs, request.user)
         return JsonResponse(res)
-    except TLPExportBlocked as exc:
-        return JsonResponse({"detail": str(exc), "message": str(exc)}, status=403)
+    except TLPExportBlocked:
+        msg = f"{tlp_label(dump.tlp)} data cannot be sent to MISP."
+        return JsonResponse({"detail": msg, "message": msg}, status=403)
     except Exception:
         logger.exception("MISP IOC export failed")
         msg = "MISP IOC export failed, check the server logs for details."
@@ -382,7 +384,9 @@ def ioc_pivot_view(request, ioc_type):
                 )
             else:
                 messages.info(request, f"You already watch this IOC ('{watchlist.name}').")
-        return redirect(f"{request.path}?{urlencode({'value': value})}")
+        # Rebuilt from the route and the validated type (never request.path), with the value only in the query
+        safe_type = next(t for t in dict(DumpIOC.IOC_TYPE_CHOICES) if t == ioc_type)
+        return redirect(f"{reverse('website:ioc_pivot', args=[safe_type])}?{urlencode({'value': value})}")
 
     context = ioc_pivot(request.user, ioc_type, value)
     context["readonly"] = not is_not_readonly(request.user)
