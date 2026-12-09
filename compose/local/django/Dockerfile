@@ -12,6 +12,8 @@ ENV DJANGO_SETTINGS_MODULE=config.settings.production \
 ARG local_folder=/uploads
 
 RUN apt-get update \
+  # pick up Debian security updates for packages already in the base image
+  && apt-get upgrade -y --no-install-recommends \
   # dependencies for building Python packages
   && apt-get install -y --no-install-recommends build-essential \
   # ldap

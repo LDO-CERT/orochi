@@ -110,7 +110,10 @@ jobs:
           push: true
           sbom: true
           provenance: true
-          cache-from: type=gha,scope=${{ matrix.image_suffix }}
+          # Releases never reuse cached layers: a cached apt layer shipped an already-fixed CRITICAL CVE in
+          # v.2.8.3 (linux-libc-dev). Pull the base image and reinstall packages; still refresh the cache.
+          no-cache: true
+          pull: true
           cache-to: type=gha,mode=max,scope=${{ matrix.image_suffix }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}:latest
