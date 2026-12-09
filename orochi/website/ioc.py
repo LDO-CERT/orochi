@@ -248,13 +248,92 @@ def _iocs_from_row(plugin_name: str, row: dict):
 
 
 def _save_iocs(dump: Dump, found) -> list[DumpIOC]:
-    """Upsert the indicators; one write per (type, value), the last row seen wins as before."""
+    """Bulk-upsert indicators for ``dump`` (ARC-1): one write batch per (type, value), last row wins."""
+    from django.db.models import Q
+
     unique = {(ioc_type, value): defaults for ioc_type, value, defaults in found}
-    saved = []
+    if not unique:
+        return []
+    # Like update_or_create(defaults=...): a field is overwritten only when the extractor supplied it (YARA hits
+    # carry is_malicious/threat_score, network rows do not), so rows are upserted in groups of identical fields.
+    groups: dict[tuple[str, ...], list[DumpIOC]] = {}
     for (ioc_type, value), defaults in unique.items():
-        ioc, _ = DumpIOC.objects.update_or_create(dump=dump, ioc_type=ioc_type, value=value, defaults=defaults)
-        saved.append(ioc)
+        fields = tuple(sorted({"source_plugin", "context", *defaults}))
+        attrs = {"source_plugin": "", **defaults}
+        attrs["context"] = attrs.get("context") or {}
+        groups.setdefault(fields, []).append(DumpIOC(dump=dump, ioc_type=ioc_type, value=value, **attrs))
+    for fields, rows in groups.items():
+        DumpIOC.objects.bulk_create(
+            rows,
+            batch_size=500,
+            update_conflicts=True,
+            unique_fields=["dump", "ioc_type", "value"],
+            update_fields=list(fields),
+        )
+    saved: list[DumpIOC] = []
+    keys = list(unique.keys())
+    for i in range(0, len(keys), 200):
+        q = Q()
+        for ioc_type, value in keys[i : i + 200]:
+            q |= Q(ioc_type=ioc_type, value=value)
+        saved.extend(DumpIOC.objects.filter(dump=dump).filter(q).select_related("indicator"))
     return saved
+
+
+def bulk_sync_dump_ioc_indicators(iocs: list[DumpIOC]) -> None:
+    """Link a batch of DumpIOC rows to their canonical global Indicator and inherit fresh enrichment (ARC-1)."""
+    from django.db.models import Q
+
+    from orochi.website.models import Indicator
+
+    if not iocs:
+        return
+    pairs = {(ioc.ioc_type, ioc.value): ioc for ioc in iocs}
+    Indicator.objects.bulk_create(
+        [
+            Indicator(
+                ioc_type=ioc_type,
+                value=value,
+                enrichment=ioc.enrichment or {},
+                is_malicious=bool(ioc.is_malicious),
+                threat_score=int(ioc.threat_score or 0),
+            )
+            for (ioc_type, value), ioc in pairs.items()
+        ],
+        batch_size=500,
+        ignore_conflicts=True,
+    )
+    indicators: dict[tuple[str, str], Indicator] = {}
+    keys = list(pairs.keys())
+    for i in range(0, len(keys), 200):
+        q = Q()
+        for ioc_type, value in keys[i : i + 200]:
+            q |= Q(ioc_type=ioc_type, value=value)
+        for ind in Indicator.objects.filter(q):
+            indicators[(ind.ioc_type, ind.value)] = ind
+
+    to_update: list[DumpIOC] = []
+    for ioc in iocs:
+        indicator = indicators.get((ioc.ioc_type, ioc.value))
+        if indicator is None:
+            continue
+        changed = False
+        if ioc.indicator_id != indicator.pk:
+            ioc.indicator = indicator
+            changed = True
+        if _indicator_cache_is_fresh(indicator) and not ioc.enrichment:
+            ioc.enrichment = dict(indicator.enrichment)
+            ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+            ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+            changed = True
+        if changed:
+            to_update.append(ioc)
+    if to_update:
+        DumpIOC.objects.bulk_update(
+            to_update,
+            fields=["indicator", "enrichment", "is_malicious", "threat_score"],
+            batch_size=500,
+        )
 
 
 def extract_result_iocs(result) -> list[DumpIOC]:
@@ -266,40 +345,48 @@ def extract_result_iocs(result) -> list[DumpIOC]:
         if isinstance(row, dict):
             found.extend(_iocs_from_row(plugin_name, row))
     saved = _save_iocs(result.dump, found)
-    for ioc in saved:
-        sync_dump_ioc_indicator(ioc)
+    bulk_sync_dump_ioc_indicators(saved)
+    if saved:
+        try:
+            from orochi.website.ioc_feeds import match_ioc_watchlists_on_dump
+
+            match_ioc_watchlists_on_dump(result.dump, result=result)
+        except Exception:
+            logger.debug("IOC watchlist matching skipped for result %s", result.pk, exc_info=True)
     return saved
 
 
 def extract_dump_iocs(dump: Dump) -> list[DumpIOC]:
     """Extract IOCs across network, dumped files, YARA hits, and command lines for a dump."""
-    created_or_updated: list[DumpIOC] = []
     values_qs = Value.objects.filter(result__dump=dump).select_related("result__plugin")
     found = []
     for val in values_qs.iterator(chunk_size=1000):
         if isinstance(val.value, dict):
             found.extend(_iocs_from_row(val.result.plugin.name, val.value))
-    created_or_updated.extend(_save_iocs(dump, found))
 
     # 5. Extract URLs/Domains from DumpSecret records
     for secret in DumpSecret.objects.filter(dump=dump):
         if secret.matched_data:
             for url in URL_REGEX.findall(secret.matched_data):
                 if len(url) < 500:
-                    ioc, _ = DumpIOC.objects.update_or_create(
-                        dump=dump,
-                        ioc_type="url",
-                        value=url,
-                        defaults={
-                            "source_plugin": f"Secrets Scanner ({secret.rule_name})",
-                            "context": {"pid": secret.pid, "process": secret.process_name, "category": secret.category},
-                        },
+                    found.append(
+                        (
+                            "url",
+                            url,
+                            {
+                                "source_plugin": f"Secrets Scanner ({secret.rule_name})",
+                                "context": {
+                                    "pid": secret.pid,
+                                    "process": secret.process_name,
+                                    "category": secret.category,
+                                },
+                            },
+                        )
                     )
-                    created_or_updated.append(ioc)
 
-    all_iocs = list(DumpIOC.objects.filter(dump=dump))
-    for ioc in all_iocs:
-        sync_dump_ioc_indicator(ioc)
+    _save_iocs(dump, found)
+    all_iocs = list(DumpIOC.objects.filter(dump=dump).select_related("indicator"))
+    bulk_sync_dump_ioc_indicators(all_iocs)
     return all_iocs
 
 

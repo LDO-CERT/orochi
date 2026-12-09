@@ -36,7 +36,7 @@ _Comprehensive Integration Manual for External Threat Intelligence, Local LLMs, 
       - [Hardware Acceleration (GPU Passthrough)](#hardware-acceleration-gpu-passthrough)
     - [4. Webhook Notifications](#4-webhook-notifications)
       - [Admin Form Configuration:](#admin-form-configuration-2)
-      - [Outbound JSON Payload Structure:](#outbound-json-payload-structure)
+      - [Outbound Headers, Payload & Reliable Delivery](#outbound-headers-payload--reliable-delivery)
     - [5. Slack Alerts](#5-slack-alerts)
       - [Admin Form Configuration:](#admin-form-configuration-3)
       - [Slack Message Format:](#slack-message-format)
@@ -447,11 +447,14 @@ The **Webhook** service dispatches outbound HTTP POST requests to third-party en
   - `Authorization: Bearer <key>`
   - `X-Orochi-Signature: sha256=<hmac-sha256-hex>` (computed over the compact sorted-key UTF-8 JSON request body)
 - **Proxy:** Optional proxy JSON object
+- **Verify ssl:** Enabled by default (`Service.verify_ssl`); uncheck only for internal endpoints using self-signed certificates.
 
 #### Outbound Headers, Payload & Reliable Delivery:
-Every webhook request includes `X-Orochi-Event: <dump|task|finding>`, `X-Orochi-Schema: 1.0`, `X-Orochi-Event-Schema: orochi.event/v1` and `X-Orochi-Event-Type: <type>`, and is dispatched asynchronously with exponential backoff retry (up to 3 attempts on `5xx` or network errors; `4xx` responses are not retried). Every delivery attempt and final status is audited in `TaskLog` (`webhook:<event_type>`).
+Every webhook request includes `X-Orochi-Event: <dump|task|finding>`, `X-Orochi-Schema: 1.0`, `X-Orochi-Event-Schema: orochi.event/v1`, `X-Orochi-Event-Type: <type>` and `X-Orochi-Event-Id: <id>`.
 
-The body is an `orochi.event/v1` document plus the legacy keys (`schema_version`, `timestamp`, `event`, `title`, `message`, `user`), so receivers written for earlier versions keep working:
+**One delivery per event.** Each event is sent to the webhook **once**, however many users are notified of it: Orochi queues it in an outbox (one *Event delivery* row per event and service, unique on the event `id`) and sends it after the change is saved. Use the event `id` (body or `X-Orochi-Event-Id` header) to de-duplicate on the receiver side if a retry arrives after a timeout. A failed attempt is retried by the scheduler (`cron` service) on its next loops, after 5 min, 15 min, 1 h and 4 h: at most **5 attempts** on network errors, `5xx`, `408` and `429`; any other `4xx` fails at once. Pending and failed deliveries are listed on the **Operations** page and in *Admin › Website › Event deliveries* (with a **Retry the selected deliveries now** action). Errors are stored without the URL path and query, which may hold a token.
+
+The body is an `orochi.event/v1` document plus the legacy keys (`schema_version`, `timestamp`, `event`, `title`, `message`, `user`) and `recipients`, so receivers written for earlier versions keep working. `title` and `message` are plain text. `user` is the user the event is about (`actor`) or, when there is none, the first recipient; `recipients` lists the users who asked for webhook notifications of this event:
 
 ```json
 {
@@ -473,7 +476,8 @@ The body is an `orochi.event/v1` document plus the legacy keys (`schema_version`
   "data": {"counts": {"High": 2}, "priority": true},
   "schema_version": "1.0",
   "timestamp": "2026-12-03T10:00:00+00:00",
-  "user": "analyst_alice"
+  "user": "analyst_alice",
+  "recipients": ["analyst_alice", "analyst_bob"]
 }
 ```
 
@@ -489,7 +493,7 @@ The body is an `orochi.event/v1` document plus the legacy keys (`schema_version`
 
 `url` is absolute when `OROCHI_BASE_URL` is set (Admin > Settings), otherwise a path. `findings` holds at most 50 items.
 
-**Event types filter:** the service's **Event types** field (JSON list) restricts what it receives, e.g. `["triage.*", "watchlist.hit"]`. `family.*` matches every type of the family; an empty list sends everything. Webhooks still follow each user's notification preferences: a user with `notify_via_webhook` enabled triggers one delivery per event they are notified of.
+**Event types filter:** the service's **Event types** field (JSON list) restricts what it receives, e.g. `["triage.*", "watchlist.hit"]`. `family.*` matches every type of the family; an empty list sends everything. The webhook still depends on the users' notification preferences: an event is sent only if at least one of the users notified of it has `notify_via_webhook` enabled (and accepts that kind of notification), and then it is sent once for all of them.
 
 ---
 
@@ -503,6 +507,7 @@ Posts real-time forensic activity notifications directly into a designated Slack
   *(e.g., `https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX`)*
 - **Key:** Leave blank (not required)
 - **Proxy:** Optional proxy JSON object
+- **Verify ssl:** Enabled by default (`Service.verify_ssl`); uncheck only for internal/self-signed Slack-compatible webhooks. Services without a configured URL are skipped.
 
 #### Slack Message Format:
 Orochi formats messages with markdown styling and user attribution:
@@ -598,7 +603,7 @@ These incident response integrations send case data out of Orochi. Leave **Verif
 | **Proxy** | Optional. Add `"provider": "splunk" \| "elastic" \| "sentinel"` to force the format, otherwise it is guessed from the URL (default Splunk).                                                                                                                                          |
 
 What is sent:
-- **Every event** (`orochi.event/v1`, see [Webhook Notifications](#4-webhook-notifications)) once per occurrence, asynchronously, whoever is notified. The SIEM is an organisation audit stream, so personal notification preferences do not apply. The **Event types** field of the service filters the types it receives (empty = all).
+- **Every event** (`orochi.event/v1`, see [Webhook Notifications](#4-webhook-notifications)) once per occurrence, asynchronously, whoever is notified, through the same outbox and retries as the webhook. The SIEM is an organisation audit stream, so personal notification preferences do not apply. The **Event types** field of the service filters the types it receives (empty = all).
 - **On demand**, a case summary (findings, severity, up to 200 IOCs) from the **SIEM** button of the case page or `POST /api/cases/{id}/siem/forward`.
 
 Formats: Splunk HEC envelope (`sourcetype=orochi:forensics:json`), Elastic Common Schema document (`event.dataset=orochi.forensics`), Sentinel record array (`TimeGenerated`, `Title`, `Severity`, `Payload`).

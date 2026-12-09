@@ -9,12 +9,12 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.forms import WatchlistForm
-from orochi.website.models import Watchlist
-from orochi.website.views.common import is_not_readonly
+from orochi.website.models import DetectionRule
+from orochi.website.views.common import is_not_readonly, pk_param
 from orochi.website.watchlists import owned_watchlists, visible_hits
 
 
-def _queue_retro_run(watchlist: Watchlist) -> None:
+def _queue_retro_run(watchlist: DetectionRule) -> None:
     from orochi.website.tasks import _using_dummy_task_backend, retro_run_watchlist_task
 
     if _using_dummy_task_backend():
@@ -24,9 +24,10 @@ def _queue_retro_run(watchlist: Watchlist) -> None:
 
 
 def _int_pk_or_404(qs, raw_id):
-    if not raw_id or not str(raw_id).isdigit():
+    pk = pk_param(raw_id)
+    if not pk:
         raise Http404("No Watchlist matches the given query.")
-    return get_object_or_404(qs, pk=int(raw_id))
+    return get_object_or_404(qs, pk=pk)
 
 
 @login_required
@@ -78,8 +79,8 @@ def watchlists(request):
     selected = None
     hits_page = None
     wl_param = request.GET.get("watchlist")
-    if wl_param and str(wl_param).isdigit():
-        selected = own.filter(pk=int(wl_param)).first()
+    if pk_param(wl_param):
+        selected = own.filter(pk=pk_param(wl_param)).first()
     if selected:
         hits = visible_hits(request.user, selected)
         hits_page = Paginator(hits, 50).get_page(request.GET.get("page"))

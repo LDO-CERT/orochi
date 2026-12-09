@@ -59,6 +59,7 @@ from orochi.website.views.common import (
     DUMP_ORDER_BY,
     INDEX_VALUES_LIST,
     is_not_readonly,
+    pk_param,
     role_required,
     user_can_see_dump,
 )
@@ -176,7 +177,7 @@ def case_edit(request):
     """Render or save the edit form of a case the user can access (``?pk=`` query parameter)."""
     case = get_object_or_404(
         _accessible_cases_qs(request.user),
-        pk=request.GET.get("pk"),
+        pk=pk_param(request.GET.get("pk")),
     )
     edit_url = reverse("website:case_edit") + f"?pk={case.pk}"
     if request.method == "POST":
@@ -446,11 +447,9 @@ def case_detail(request, pk):
         elif action == "delete_timeline_event":
             from orochi.website.defaults import ACTIVITY_EVENT_TYPES
 
-            ev_id = request.POST.get("event_id")
-            if ev_id and str(ev_id).isdigit():
-                TimelineEvent.objects.filter(case=case, pk=int(ev_id)).exclude(
-                    event_type__in=ACTIVITY_EVENT_TYPES
-                ).delete()
+            ev_pk = pk_param(request.POST.get("event_id"))
+            if ev_pk:
+                TimelineEvent.objects.filter(case=case, pk=ev_pk).exclude(event_type__in=ACTIVITY_EVENT_TYPES).delete()
                 messages.success(request, "Timeline event deleted.")
             return redirect("website:case_detail", pk=case.pk)
 
@@ -1026,7 +1025,7 @@ def add_to_case_from_search(request):
     if not value_ids and request.POST.get("selected_values_str"):
         value_ids = [v.strip() for v in request.POST.get("selected_values_str").split(",") if v.strip()]
     # Primary keys only: a stray non-numeric id must not turn into a 500
-    value_ids = [v for v in value_ids if str(v).isdigit()]
+    value_ids = [pk for v in value_ids if (pk := pk_param(v))]
 
     allowed_dumps = get_objects_for_user(request.user, "website.can_see")
     created_evidences = []
@@ -1070,7 +1069,7 @@ def add_to_case_from_search(request):
     dump_ids = request.POST.getlist("selected_dumps[]") or request.POST.getlist("selected_dumps")
     if not dump_ids and request.POST.get("selected_dumps_str"):
         dump_ids = [d.strip() for d in request.POST.get("selected_dumps_str").split(",") if d.strip()]
-    dump_ids = [d for d in dump_ids if str(d).isdigit()]
+    dump_ids = [pk for d in dump_ids if (pk := pk_param(d))]
 
     if dump_ids:
         dumps = allowed_dumps.filter(pk__in=dump_ids)

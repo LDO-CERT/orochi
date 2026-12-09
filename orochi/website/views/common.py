@@ -6,7 +6,8 @@ from functools import wraps
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db.models import F
-from django.http.response import HttpResponse
+from django.http.response import HttpResponse, HttpResponseForbidden
+from django.shortcuts import render
 
 from orochi.utils.volatility_dask_elk import manage_upload
 from orochi.website.roles import (
@@ -112,6 +113,16 @@ def resolve_dump_file(filepath, user):
             return None, None
         return real, dump
     return None, None
+
+
+def pk_param(raw) -> int:
+    """Primary key from a GET/POST value; ``0`` (matches nothing) when missing or not a positive integer.
+
+    A non-numeric ``pk=`` lookup raises ``ValueError`` (HTTP 500): this turns it into an empty match (404/400).
+    ``str.isdigit()`` alone accepts Unicode digits such as ``"²"`` that ``int()`` rejects, so ASCII is required.
+    """
+    raw = str(raw or "").strip()
+    return int(raw) if raw.isascii() and raw.isdigit() else 0
 
 
 def user_can_see_dump(user, dump) -> bool:
@@ -235,6 +246,13 @@ def get_hex_rec(path, length, start):
             )
 
         return values, (file_size + 15) // 16
+
+
+def forbidden_response(request, message="Unauthorized to view this dump."):
+    """Return the styled 403 HTML page for browser navigation, plain text for HTMX/AJAX."""
+    if getattr(request, "htmx", False) or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return HttpResponseForbidden(message)
+    return render(request, "403.html", {"reason": message}, status=403)
 
 
 def index_f_and_f(dump_pk, user_pk, password=None, restart=None, move=True):

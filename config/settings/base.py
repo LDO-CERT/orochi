@@ -80,15 +80,23 @@ THIRD_PARTY_APPS = [
 
 ENABLE_CTF_APP = env.bool("ENABLE_CTF_APP", default=True)
 API_RATE_LIMIT_PER_MINUTE = env.int("API_RATE_LIMIT_PER_MINUTE", default=300)
-# Content-Security-Policy (D3/D6). CSP_POLICY is the header value; CSP_MODE picks how it is sent:
+API_RATE_LIMIT_TRUSTED_PROXY = env.bool("API_RATE_LIMIT_TRUSTED_PROXY", default=False)
+# Require authentication for /api/docs and /api/openapi.json by default (ARC-3)
+API_PUBLIC_SCHEMA = env.bool("API_PUBLIC_SCHEMA", default=False)
+# Content-Security-Policy (D3/D6/ARC-3). CSP_POLICY is the header value; CSP_MODE picks how it is sent:
 #   "report-only" (default) -> Content-Security-Policy-Report-Only: violations are only reported
 #   "enforce"               -> Content-Security-Policy: violations are blocked
 #   "off"                   -> no header
-# Switch to "enforce" only after the pages you use show no violations in report-only mode.
+# Routes listed in CSP_ENFORCE_PATHS are always enforced (unless CSP_MODE="off") because they are
+# verified free of inline scripts/handlers.
 # CSP_REPORT_ONLY_POLICY is the pre-2.8.2 name of CSP_POLICY and is still read as a fallback.
 CSP_DEFAULT_POLICY = "script-src 'self'; object-src 'none'; base-uri 'self'"
 CSP_POLICY = env("CSP_POLICY", default=env("CSP_REPORT_ONLY_POLICY", default=CSP_DEFAULT_POLICY))
 CSP_MODE = env("CSP_MODE", default="report-only")
+CSP_ENFORCE_PATHS = env.list(
+    "CSP_ENFORCE_PATHS",
+    default=["/hosts/", "/hunt/", "/playbooks/run/", "/triage/suppressions", "/operations", "/audit", "/rules-hub/"],
+)
 
 LOCAL_APPS = [
     "orochi.users.apps.UsersConfig",
@@ -135,6 +143,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # ------------------------------------------------------------------------------
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "orochi.website.middleware.NullCharacterMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -297,6 +306,7 @@ MFA_WEBAUTHN_ALLOW_INSECURE_ORIGIN = env.bool("MFA_WEBAUTHN_ALLOW_INSECURE_ORIGI
 # Dask
 # -------------------------------------------------------------------------------
 DASK_SCHEDULER_URL = env("DASK_SCHEDULER_URL")
+DASK_DASHBOARD_URL = env("DASK_DASHBOARD_URL", default="/dask/status")
 
 # AUTOFIELD
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
@@ -580,6 +590,9 @@ EXTRA_SETTINGS_DEFAULTS = [
         "value": None,
     },
 ]
+
+# Per-search timeout (milliseconds) of user supplied regexes: Sigma |re, CTF criteria, workflow filters
+OROCHI_REGEX_TIMEOUT_MS = env.int("OROCHI_REGEX_TIMEOUT_MS", default=50)
 
 # local path for yara folder
 LOCAL_YARA_PATH = env("LOCAL_YARA_PATH")

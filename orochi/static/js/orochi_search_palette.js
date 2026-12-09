@@ -11,22 +11,11 @@
   }
 
   function safeInternalUrl(url, fallback) {
+    // orochi_safe_html.js is loaded first by base.html; without it no URL is trusted (fail closed).
     if (window.OrochiSafe && typeof window.OrochiSafe.safeInternalUrl === "function") {
       return window.OrochiSafe.safeInternalUrl(url, fallback);
     }
-    var fb = fallback == null ? "" : String(fallback);
-    if (typeof url !== "string") return fb;
-    var trimmed = url.trim();
-    if (!trimmed || trimmed.charAt(0) !== "/" || trimmed.charAt(1) === "/" || trimmed.charAt(1) === "\\") {
-      return fb;
-    }
-    try {
-      var parsed = new URL(trimmed, "https://orochi.invalid");
-      if (parsed.origin !== "https://orochi.invalid") return fb;
-      return parsed.pathname + parsed.search + parsed.hash;
-    } catch (e) {
-      return fb;
-    }
+    return "";
   }
 
   function navigateInternal(url) {
@@ -422,14 +411,77 @@
       $searchResults.html(html);
     }
 
+    var activePaletteIdx = -1;
+
+    function getPaletteItems() {
+      return $searchResults.find("a[href], button.cmd-palette-item").filter(":visible");
+    }
+
+    function setActivePaletteItem(idx) {
+      var $items = getPaletteItems();
+      $items
+        .removeClass("orochi-palette-active ring-2 ring-blue-500/60 bg-blue-50/70 dark:bg-blue-950/50")
+        .attr("aria-selected", "false");
+      if (!$items.length || idx < 0) {
+        activePaletteIdx = -1;
+        $searchInput.removeAttr("aria-activedescendant");
+        return;
+      }
+      activePaletteIdx = ((idx % $items.length) + $items.length) % $items.length;
+      var $el = $items.eq(activePaletteIdx);
+      if (!$el.attr("id")) {
+        $el.attr("id", "orochi-palette-opt-" + activePaletteIdx);
+      }
+      $el
+        .attr("role", "option")
+        .attr("aria-selected", "true")
+        .addClass("orochi-palette-active ring-2 ring-blue-500/60 bg-blue-50/70 dark:bg-blue-950/50");
+      $searchInput.attr("aria-activedescendant", $el.attr("id"));
+      if ($el[0] && $el[0].scrollIntoView) {
+        $el[0].scrollIntoView({ block: "nearest" });
+      }
+    }
+
     $searchInput.on("input", function () {
+      activePaletteIdx = -1;
+      $searchInput.removeAttr("aria-activedescendant");
       clearTimeout(searchDebounceTimer);
       searchDebounceTimer = setTimeout(triggerSearch, 250);
     });
 
     $searchInput.on("keydown", function (e) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActivePaletteItem(activePaletteIdx + 1);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActivePaletteItem(activePaletteIdx <= 0 ? getPaletteItems().length - 1 : activePaletteIdx - 1);
+        return;
+      }
+      if (e.key === "Home" && getPaletteItems().length) {
+        e.preventDefault();
+        setActivePaletteItem(0);
+        return;
+      }
+      if (e.key === "End" && getPaletteItems().length) {
+        e.preventDefault();
+        setActivePaletteItem(getPaletteItems().length - 1);
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
+        var $items = getPaletteItems();
+        if (activePaletteIdx >= 0 && activePaletteIdx < $items.length) {
+          var $selected = $items.eq(activePaletteIdx);
+          if ($selected.is("a[href]")) {
+            navigateInternal($selected.attr("href"));
+          } else {
+            $selected[0].click();
+          }
+          return;
+        }
         var query = ($searchInput.val() || "").trim();
         if (query.startsWith(">")) {
           var $firstCmd = $searchResults.find(".cmd-palette-item").first();

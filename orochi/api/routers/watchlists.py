@@ -9,14 +9,14 @@ from ninja.pagination import paginate
 from orochi.api.models import ErrorsOut, SuccessResponse
 from orochi.api.permissions import ninja_test_required
 from orochi.api.security import dual_auth
-from orochi.website.models import Plugin, Watchlist
+from orochi.website.models import DetectionRule, Plugin
 
 router = Router()
 
 
 class WatchlistIn(Schema):
     name: str
-    kind: str = Watchlist.KIND_TEXT
+    kind: str = DetectionRule.ENGINE_TEXT
     query: str = ""
     yara_source: str = ""
     custom_rule_id: int | None = None
@@ -56,7 +56,7 @@ class WatchlistHitOut(Schema):
     dump_index: str
     dump_name: str
     plugin: str
-    value_id: int
+    value_id: int | None = None
     preview: str
     matches: list
     created_at: datetime
@@ -80,19 +80,21 @@ def _own(request):
     return owned_watchlists(request.user)
 
 
-def _apply(watchlist: Watchlist, payload: WatchlistIn) -> list[str]:
+def _apply(watchlist: DetectionRule, payload: WatchlistIn) -> list[str]:
     """Copy the payload on the watchlist and return the validation errors (nothing saved when there are any)."""
     from django.db.models import Q
 
     from orochi.website.models import CustomRule
     from orochi.website.watchlists import validate_watchlist
 
-    if payload.kind not in dict(Watchlist.KIND_CHOICES):
+    if payload.kind not in dict(DetectionRule.KIND_CHOICES):
         return [f"Unknown kind '{payload.kind}'."]
+    watchlist.mode = DetectionRule.MODE_WATCH
     watchlist.name = payload.name.strip()[:150]
-    watchlist.kind = payload.kind
-    watchlist.query = payload.query.strip()[:500]
-    watchlist.yara_source = payload.yara_source
+    watchlist.engine = payload.kind
+    watchlist.definition = (
+        payload.query.strip()[:500] if payload.kind == DetectionRule.ENGINE_TEXT else payload.yara_source
+    )
     watchlist.operating_system = payload.operating_system
     watchlist.enabled = payload.enabled
     watchlist.notify = payload.notify
@@ -108,7 +110,7 @@ def _apply(watchlist: Watchlist, payload: WatchlistIn) -> list[str]:
     return validate_watchlist(watchlist)
 
 
-def _set_plugins(watchlist: Watchlist, names: list[str]) -> list[str]:
+def _set_plugins(watchlist: DetectionRule, names: list[str]) -> list[str]:
     plugins = list(Plugin.objects.filter(name__in=names))
     missing = sorted(set(names) - {p.name for p in plugins})
     if missing:
@@ -128,7 +130,11 @@ def list_watchlists(request):
 @ninja_test_required("is_not_readonly")
 def create_watchlist(request, payload: WatchlistIn):
     """Create a watchlist: ``kind`` is ``text`` (``query``) or ``yara`` (``yara_source`` or ``custom_rule_id``)."""
-    watchlist = Watchlist(owner=request.user)
+    watchlist = DetectionRule(
+        owner=request.user,
+        mode=DetectionRule.MODE_WATCH,
+        visibility=DetectionRule.VISIBILITY_PRIVATE,
+    )
     if errors := _apply(watchlist, payload):
         return Status(400, {"errors": " ".join(errors)})
     watchlist.save()

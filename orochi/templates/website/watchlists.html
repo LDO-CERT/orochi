@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static i18n widget_tweaks %}
+{% load static i18n widget_tweaks custom_tags %}
 
 {% block title %}Watchlists — Orochi{% endblock title %}
 
@@ -74,7 +74,7 @@
               <span><span class="font-semibold">{{ hit.dump.name }}</span> &middot; <span class="font-mono">{{ hit.result.plugin.name }}</span></span>
               <span class="text-zinc-500">{{ hit.created_at|date:"SHORT_DATETIME_FORMAT" }}</span>
             </div>
-            <pre class="mt-1.5 text-[11px] whitespace-pre-wrap break-all text-zinc-600 dark:text-zinc-300">{{ hit.preview }}</pre>
+            <div class="mt-1.5">{% if hit.row %}{% row_chips hit.row selected.query %}{% elif hit.value %}{% row_chips hit.value.value selected.query %}{% else %}{% row_chips hit.preview selected.query %}{% endif %}</div>
             {% for m in hit.matches %}{% if m.rule %}<span class="inline-block mt-1 mr-1 px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 text-[10px]">{{ m.rule }}</span>{% endif %}{% endfor %}
           </li>
           {% endfor %}

@@ -19,6 +19,7 @@ from guardian.shortcuts import assign_perm
 
 from orochi.ctf.matcher import (
     build_criteria_from_evidence,
+    criteria_regex_error,
     extract_canonical_entity,
     matches_objective,
 )
@@ -1054,6 +1055,9 @@ def import_scenario(case: Case, raw_content: str, *, replace_existing: bool = Fa
             criteria = item.get("criteria") or item.get("canonical_match") or {}
             if not isinstance(criteria, dict):
                 raise ScenarioImportError(f"Objective #{idx} criteria must be a mapping.")
+            regex_error = criteria_regex_error(criteria)
+            if regex_error:
+                raise ScenarioImportError(f"Objective #{idx}: {regex_error}")
             create_objective(
                 case,
                 title=str(item["title"]),

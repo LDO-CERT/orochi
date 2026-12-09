@@ -512,7 +512,7 @@ Optional filters restrict a watchlist to one operating system or to specific plu
 
 - **Text**: the same web-search syntax as watchlists and the global search.
 - **YARA**: inline rules, compiled before the hunt starts.
-- **Sigma**: one Sigma rule, matched row by row like a hunting rule (the `logsource.plugin` restricts the plugins unless you set a plugin filter).
+- **Sigma**: one Sigma rule, matched row by row like a hunting rule (the `logsource.plugin` restricts the plugins unless you set a plugin filter). A `|re` value must compile, be at most 512 characters and not nest unbounded quantifiers (`(a+)+`); each match has a time limit, and a pattern that keeps hitting it stops matching.
 
 You can narrow a hunt to one host or one case, and to plugins whose name ends with a filter (e.g. `pslist.PsList`). Hunts run in the background: the detail page shows dumps scanned, rows read and hits so far, refreshes every 2 seconds and has **Cancel**. All hits are stored up to 10,000. When the cap is reached the run is marked *cap reached* instead of stopping silently. From the hits you can **promote** selected rows to a case as evidence, **save the query as a watchlist** (text and YARA) or **create a hunting rule** (Sigma; a rule created by an analyst starts disabled, an administrator enables it). You get a notification when the hunt ends.
 
@@ -562,7 +562,7 @@ For timeline and delta analysis of the same machine captured at two points in ti
 ### 3. Host page & automatic diffs
 Every host has a page (`/host/<id>/`, opened via `/host/by-name?name=<host>` when clicking the host name in the sidebar): it requires at least one visible dump (returning `404` otherwise) and shows its dumps you can see, newest first, with risk score, High/Critical triage findings and malicious IOCs, a Plotly chart of the risk score over time, and the list of changes between consecutive dumps. Admins, and non-ReadOnly users who can see every dump of the host, can set the host **criticality** and **tags** and run **Compute missing diffs** there; with only some of its dumps visible (or as ReadOnly) the page is read-only. The risk chart appears once at least two dumps are visible.
 
-When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get a notification with a link to the host page. **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
+When a dump of a host completes, Orochi compares it with the previous completed dump of the same host and stores the result; if there are new processes, injected regions or connections, the users who can see **both** dumps get an in-app notification with the number of new processes, injected regions and connections; open the host from **Hosts** (`/hosts/`). **Compute missing diffs** (or `manage.py backfill_host_diffs`) fills in the diffs of dumps uploaded before this feature. **Full diff** opens the Temporal Diff of a pair, and the **Compare ... with ... Diff** bar diffs any two dumps of the host.
 
 ![Host detail page with risk trend chart, automatic consecutive dump diffs, and visible dumps table](images/127_host_detail_diffs.png)
 
@@ -741,7 +741,7 @@ A playbook can also be a **workflow**: a graph of blocks that runs on the dump w
 | **Start** | Where the workflow begins when the playbook is launched (or auto-run on upload) |
 | **Run plugins** | Queues the selected plugins; the next blocks run when all of them have finished. *Parameter from filtered values* passes the values kept by an earlier **Filter rows** block as a plugin parameter (e.g. `pid`) |
 | **Has result** | *yes* when the plugin stored at least N rows, otherwise *no* |
-| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks |
+| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks. A `regex` follows the same limits as Sigma `\|re` (checked by **Validate**) |
 | **If** | Compares the dump's risk score, its High/Critical triage findings, its malicious IOCs or its OS with a value |
 | **Run triage** · **Enrich IOCs** · **Notify** | Re-evaluate triage, enrich the dump's indicators, send you a notification (toast, plus e-mail / webhook / Slack per your preferences) |
 
@@ -1082,8 +1082,8 @@ You can:
 
 ### YARA Forensic Toolkit (Live Hunt, Artifact Scanning, MITRE Correlation & Rule Generator)
 Beyond Volatility's memory scan plugins, Orochi leverages `yara-x` directly in the workbench and in the dedicated **YARA Hunt Sandbox** tab inside `/users/<username>/rules/` (accessible directly via `#hunt`):
-- **YARA Live Tester & Retro-Hunt Sandbox** (`POST /api/rules/test` & `POST /api/rules/scan_file`):
-  - **Indexed Forensic Artifacts (DB Retro-Hunt)**: Run any custom YARA-X rule or your default compiled ruleset across indexed PostgreSQL plugin rows (`cmdline`, `bash`, `consoles`, `envars`, `malfind`, `svcscan`) for all accessible dumps in milliseconds—without re-scanning multi-GB raw images.
+- **YARA Live Tester & Sandbox** (`POST /api/rules/test` & `POST /api/rules/scan_file`):
+  - **Retro-Hunt Console (`/hunt/`)**: For full asynchronous YARA, Sigma, or Text retro-hunts across all accessible dumps (one-shot or recurring standing hunts), use the dedicated **Retro-Hunt Console** linked directly from the Sandbox header.
   - **Extracted Dump Files (`dumped_files`)**: Scan every binary/file extracted by `dumpfiles`, `malfind --dump`, or `pslist --dump` under `/media/<dump_index>/` and save `.yara.json` sidecar reports alongside `.vt.json` and ClamAV results.
   - **Ad-hoc Text Buffer & Sample Upload**: Instantly test new rules against pasted command lines, payloads, or an uploaded suspicious sample file before compiling them into a production ruleset.
 - **YARA Forensic Match Intelligence & MITRE ATT&CK Correlation**:
@@ -1122,6 +1122,19 @@ You can:
 - Automatically inherits your selected **Dark** or **Light** theme preference.
 
 ![json-viewer](images/074_json_viewer.png)
+
+---
+
+## Detection Rules Hub (`/rules-hub/`)
+
+The **Detection Rules Hub** (`/rules-hub/`) provides a unified registry across all detection and hunting rule modes (**Triage Sigma**, **Reactive Watchlists**, **Standing Hunts**, and **Suppression Rules**):
+
+- Filter by mode tab, engine (`Text`, `YARA`, `Sigma`, `IOC`, `Suppression`), or free-text search.
+- Create rules with RBAC visibility (`Private`, `Team`, and `Global` for administrators) validated centrally by `rules_engine/`.
+- Launch a **Retro-Hunt** directly from any Text, YARA, or Sigma rule in one click (**Hunt** button), or toggle/delete rules you manage.
+- Also accessible programmatically via `/api/detection-rules/` and portable via `orochi-automation-pack/v2`.
+
+![Detection Rules Hub](images/136_rules_hub.png)
 
 ---
 

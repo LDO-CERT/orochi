@@ -84,3 +84,14 @@ def test_service_account_api_refuses_admin_scope(client, admin):
     ok = client.post(url, data=json.dumps({"username": "b", "scopes": ["write"]}), content_type="application/json")
     assert ok.status_code == 201, ok.content
     assert ok.json()["role"] == "Analyst" and ok.json()["token"].startswith("oro_")
+
+
+@pytest.mark.parametrize("name", ["svc bad", "svc/x", "<svc>"])
+def test_service_account_api_refuses_invalid_username(client, admin, name):
+    """Service account names follow the username rule: no spaces, slashes or markup (they appear in URLs)."""
+    client.force_login(admin)
+    resp = client.post(
+        "/api/admin/service-accounts", data=json.dumps({"username": name}), content_type="application/json"
+    )
+    assert resp.status_code == 400
+    assert not User.objects.filter(username=name).exists()

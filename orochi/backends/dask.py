@@ -10,6 +10,11 @@ from django.tasks.base import TaskResult, TaskResultStatus
 
 logger = logging.getLogger(__name__)
 
+# Fair-scheduling priority classes for Dask workers (ARC-2)
+PRIORITY_INTERACTIVE = 100  # UI-triggered single plugin, dossier, hex/export
+PRIORITY_NORMAL = 50  # ingest, triage, workflows, event outbox
+PRIORITY_BACKGROUND = 10  # retro-hunts, integrity sweep, backfills
+
 _current_task_id: ContextVar[str | None] = ContextVar("orochi_current_task_id", default=None)
 
 
@@ -131,6 +136,8 @@ def _dask_task_wrapper(task_func, task_id, *args, **kwargs):
 class DaskTaskBackend(BaseTaskBackend):
     """Django Tasks backend that submits tasks to the Dask cluster and records each one in TaskLog."""
 
+    supports_priority = True
+
     def __init__(self, alias, **kwargs):
         super().__init__(alias, **kwargs)
         self._client = None
@@ -159,13 +166,21 @@ class DaskTaskBackend(BaseTaskBackend):
             pass
 
         try:
+            from django.conf import settings
+
+            task_priority = getattr(task, "priority", 0)
+            dask_priority = task_priority if task_priority else PRIORITY_NORMAL
+            submit_kwargs = {"pure": False, "key": task_id, "priority": dask_priority}
+            resource_map = getattr(settings, "DASK_TASK_RESOURCES", None) or {}
+            if task.name in resource_map and resource_map[task.name]:
+                submit_kwargs["resources"] = resource_map[task.name]
+
             future = self.client.submit(
                 _dask_task_wrapper,
                 task.module_path,
                 task_id,
                 *args,
-                pure=False,
-                key=task_id,
+                **submit_kwargs,
                 **kwargs,
             )
             fire_and_forget(future)

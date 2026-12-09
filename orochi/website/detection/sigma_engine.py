@@ -8,9 +8,10 @@ from typing import Any
 
 import yaml
 
+from orochi.utils.safe_regex import regex_safety_error, safe_search
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.detection.rules import DetectionResult
-from orochi.website.models import Dump, HuntingRule, Result, Value
+from orochi.website.models import DetectionRule, Dump, Result, Value
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +50,24 @@ def parse_and_validate_sigma_rule(yaml_content: str) -> dict[str, Any]:
     for name, block in named_blocks.items():
         if not isinstance(block, (dict, list)):
             raise SigmaRuleValidationError(f"Detection block '{name}' must be a mapping or list of mappings.")
+        _validate_regex_values(name, block)
 
     return parsed
+
+
+def _validate_regex_values(block_name: str, block: dict[str, Any] | list[Any]) -> None:
+    """Refuse ``|re`` values that the bounded regex engine would not run (length, syntax, nested quantifiers)."""
+    mappings = block if isinstance(block, list) else [block]
+    for mapping in mappings:
+        if not isinstance(mapping, dict):
+            continue
+        for field_spec, expected in mapping.items():
+            modifiers = {p.lower() for p in str(field_spec).split("|")[1:]}
+            if "re" not in modifiers:
+                continue
+            for value in expected if isinstance(expected, list) else [expected]:
+                if error := regex_safety_error(str(value)):
+                    raise SigmaRuleValidationError(f"Detection block '{block_name}', field '{field_spec}': {error}")
 
 
 def _match_single_value(actual: Any, expected: Any, modifiers: set[str]) -> bool:
@@ -60,10 +77,7 @@ def _match_single_value(actual: Any, expected: Any, modifiers: set[str]) -> bool
     expected_str = str(expected)
 
     if "re" in modifiers:
-        try:
-            return bool(re.search(expected_str, actual_str, re.IGNORECASE))
-        except re.error:
-            return False
+        return safe_search(expected_str, actual_str, re.IGNORECASE)
 
     a_low = actual_str.lower()
     e_low = expected_str.lower()
@@ -169,7 +183,7 @@ def match_sigma_rule_on_row(parsed_rule: dict[str, Any], row: dict[str, Any]) ->
     return _evaluate_condition(str(condition), block_results)
 
 
-def _rule_plugin_filter(rule: HuntingRule, parsed: dict[str, Any]) -> str:
+def _rule_plugin_filter(rule: DetectionRule, parsed: dict[str, Any]) -> str:
     """The plugin suffix a rule applies to; ``*`` means every plugin."""
     logsource = parsed.get("logsource") if isinstance(parsed.get("logsource"), dict) else {}
     # The rule's own filter wins only when set; "*" (the default) defers to the YAML logsource
@@ -180,17 +194,19 @@ def _rule_plugin_filter(rule: HuntingRule, parsed: dict[str, Any]) -> str:
 
 
 def evaluate_hunting_rules(dump: Dump) -> list[DetectionResult]:
-    """Evaluate all enabled HuntingRule definitions against a dump's successful plugin rows (#1545).
+    """Evaluate all enabled Sigma triage DetectionRule definitions against a dump's successful plugin rows (#1545).
 
     Each result's rows are streamed from the database once and tested against every rule that applies to its
     plugin, instead of loading every row of every plugin in memory (R1).
     """
-    compiled: list[tuple[HuntingRule, dict[str, Any], str, str, int]] = []
-    for rule in HuntingRule.objects.filter(enabled=True):
+    compiled: list[tuple[DetectionRule, dict[str, Any], str, str, int]] = []
+    for rule in DetectionRule.objects.filter(
+        mode=DetectionRule.MODE_TRIAGE, engine=DetectionRule.ENGINE_SIGMA, enabled=True
+    ):
         try:
             parsed = parse_and_validate_sigma_rule(rule.yaml_content)
         except SigmaRuleValidationError as exc:
-            logger.warning("Skipping invalid HuntingRule '%s': %s", rule.slug, exc)
+            logger.warning("Skipping invalid Sigma DetectionRule '%s': %s", rule.slug, exc)
             continue
         # A ``level`` in the YAML sets severity and score; otherwise the rule's own fields apply
         level = str(parsed.get("level") or "").lower()

@@ -1,4 +1,5 @@
 from django.urls import path, register_converter
+from django.views.generic import RedirectView
 
 from orochi.website import views
 
@@ -125,6 +126,8 @@ urlpatterns = [
     path("host/<int:pk>/", views.host_detail, name="host_detail"),
     path("host/by-name", views.host_by_name, name="host_by_name"),
     path("watchlists", views.watchlists, name="watchlists"),
+    path("rules-hub/", views.rules_hub, name="rules_hub"),
+    path("rules-hub", RedirectView.as_view(pattern_name="website:rules_hub", query_string=True)),
     path("result_run/diff/<int:run_a_id>/<int:run_b_id>", views.result_run_diff, name="result_run_diff"),
     path("dump/<str:index>/playbooks", views.dump_playbooks, name="dump_playbooks"),
     path("dump/<str:index>/narrative", views.dump_narrative, name="dump_narrative"),
@@ -180,6 +183,15 @@ urlpatterns = [
     path("upload_packages", views.upload_packages, name="upload_packages"),
     path("download_isf", views.download_isf, name="download_isf"),
     path("list_symbols", views.list_symbols, name="list_symbols"),
+    # CANONICAL TRAILING-SLASH & LEGACY ALIAS REDIRECTS (GET)
+    path("operations/", RedirectView.as_view(pattern_name="website:operations", query_string=True)),
+    path("audit/", RedirectView.as_view(pattern_name="website:audit_log", query_string=True)),
+    path("watchlists/", RedirectView.as_view(pattern_name="website:watchlists", query_string=True)),
+    path("playbooks/", RedirectView.as_view(pattern_name="website:list_playbooks", query_string=True)),
+    path("playbooks/workflow/", RedirectView.as_view(pattern_name="website:workflow_editor_new", query_string=True)),
+    path("triage/suppressions/", RedirectView.as_view(pattern_name="website:triage_suppressions", query_string=True)),
+    path("symbols", RedirectView.as_view(pattern_name="website:list_symbols", query_string=True)),
+    path("symbols/", RedirectView.as_view(pattern_name="website:list_symbols", query_string=True)),
     # INTERNAL
     path("auth-check", views.auth_check, name="auth_check"),
 ]

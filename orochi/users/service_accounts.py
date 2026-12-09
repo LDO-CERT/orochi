@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from orochi.users.models import APIToken, User
@@ -37,6 +38,11 @@ def create_service_account(
     username = (username or "").strip()
     if not username:
         raise ServiceAccountError("Service account name cannot be empty.")
+    try:
+        # Same rule as interactive users: names end up in URLs such as /users/<username>/plugins/
+        User.username_validator(username)
+    except ValidationError as exc:
+        raise ServiceAccountError(" ".join(exc.messages)) from exc
     if User.objects.filter(username=username).exists():
         raise ServiceAccountError(f"User '{username}' already exists.")
     scopes = list(dict.fromkeys(scopes or [APIToken.SCOPE_READ]))

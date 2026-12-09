@@ -102,12 +102,20 @@
     }
   }
 
-  var ALLOWED_TOAST_TAGS = { b: true, strong: true, i: true, em: true, code: true, br: true };
+  var ALLOWED_TOAST_TAGS = { b: true, strong: true, i: true, em: true, code: true, br: true, a: true };
+
+  function _extractHref(rawAttrs) {
+    if (!rawAttrs) return "";
+    var m = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(rawAttrs);
+    if (!m) return "";
+    return (m[1] != null ? m[1] : m[2] != null ? m[2] : m[3] || "").trim();
+  }
 
   /*
    * Linear-time allowlist HTML sanitizer for toast messages (no DOMParser or innerHTML).
-   * Preserves only <b>, <strong>, <i>, <em>, <code>, <br> (no attributes); strips all
-   * other tags and escapes untrusted angle brackets and quotes.
+   * Preserves <b>, <strong>, <i>, <em>, <code>, <br> (no attributes) and <a href="...">
+   * ONLY when href passes safeInternalUrl (same-origin root-relative path). Strips all
+   * other tags/attributes and escapes untrusted angle brackets and quotes.
    */
   function sanitizeToastHtml(raw) {
     if (raw == null) return "";
@@ -135,8 +143,9 @@
         pos = nextLt;
         continue;
       }
-      var token = src.slice(lt + 1, gt).trim();
-      var match = /^(\/?)\s*([a-zA-Z][a-zA-Z0-9]*)(?:\s[^>]*)?\/?$/.exec(token);
+      // As in HTML, "<" followed by whitespace is text ("a < b > c"), not a tag.
+      var token = src.slice(lt + 1, gt).replace(/\s+$/, "");
+      var match = /^(\/?)([a-zA-Z][a-zA-Z0-9]*)(\s[^>]*)?\/?$/.exec(token);
       if (!match) {
         out += escapeHtml(src.slice(lt, gt + 1));
         pos = gt + 1;
@@ -150,6 +159,12 @@
       }
       if (tag === "br") {
         if (!isClosing) out += "<br>";
+      } else if (tag === "a" && !isClosing) {
+        var safeHref = safeInternalUrl(_extractHref(match[3]), "");
+        if (safeHref) {
+          out += '<a href="' + escapeHtml(safeHref) + '" class="underline font-semibold">';
+          stack.push("a");
+        }
       } else if (!isClosing) {
         out += "<" + tag + ">";
         stack.push(tag);

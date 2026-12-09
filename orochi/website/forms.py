@@ -25,6 +25,7 @@ from orochi.website.defaults import (
 from orochi.website.models import (
     Bookmark,
     Case,
+    DetectionRule,
     Dump,
     Evidence,
     Finding,
@@ -33,7 +34,6 @@ from orochi.website.models import (
     Plugin,
     Result,
     UserPlugin,
-    Watchlist,
 )
 
 
@@ -746,26 +746,44 @@ class SandboxSubmitForm(forms.Form):
 class WatchlistForm(forms.ModelForm):
     """Create or edit a watchlist: a text query or YARA rules, optional OS and plugin filters (audit B3)."""
 
+    kind = forms.ChoiceField(choices=DetectionRule.KIND_CHOICES, initial=DetectionRule.KIND_TEXT)
+    query = forms.CharField(
+        max_length=500,
+        required=False,
+        help_text='Web-search syntax: words, "quoted phrases", OR, -excluded. A single word also matches inside longer values (powershell finds powershell.exe).',
+    )
+    yara_source = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 6, "spellcheck": "false"}),
+        help_text="Inline YARA rules. Empty: the selected custom rule, else your default ruleset.",
+    )
+    notify = forms.BooleanField(required=False, initial=True)
+
+    field_order = [
+        "name",
+        "kind",
+        "query",
+        "yara_source",
+        "custom_rule",
+        "operating_system",
+        "plugins",
+        "enabled",
+        "notify",
+    ]
+
     class Meta:
-        model = Watchlist
+        model = DetectionRule
         fields = [
             "name",
-            "kind",
-            "query",
-            "yara_source",
             "custom_rule",
             "operating_system",
             "plugins",
             "enabled",
-            "notify",
         ]
         widgets = {
-            "yara_source": forms.Textarea(attrs={"rows": 6, "spellcheck": "false"}),
             "plugins": forms.SelectMultiple(attrs={"size": 6}),
         }
         help_texts = {
-            "query": 'Web-search syntax: words, "quoted phrases", OR, -excluded. A single word also matches inside longer values (powershell finds powershell.exe).',
-            "yara_source": "Inline YARA rules. Empty: the selected custom rule, else your default ruleset.",
             "plugins": "Empty: every plugin.",
         }
 
@@ -782,12 +800,17 @@ class WatchlistForm(forms.ModelForm):
         self.fields["plugins"].queryset = Plugin.objects.order_by("operating_system", "name")
         self.fields["plugins"].required = False
         self.fields["operating_system"].required = False
+        if self.instance and self.instance.pk:
+            self.initial.setdefault("kind", self.instance.kind)
+            self.initial.setdefault("query", self.instance.query)
+            self.initial.setdefault("yara_source", self.instance.yara_source)
+            self.initial.setdefault("notify", self.instance.notify)
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("kind") == Watchlist.KIND_TEXT and not (cleaned.get("query") or "").strip():
+        if cleaned.get("kind") == DetectionRule.ENGINE_TEXT and not (cleaned.get("query") or "").strip():
             self.add_error("query", "A text watchlist needs a query.")
-        if cleaned.get("kind") == Watchlist.KIND_YARA and cleaned.get("yara_source"):
+        if cleaned.get("kind") == DetectionRule.ENGINE_YARA and cleaned.get("yara_source"):
             try:
                 import yara_x
 
@@ -795,3 +818,21 @@ class WatchlistForm(forms.ModelForm):
             except Exception as exc:
                 self.add_error("yara_source", f"YARA does not compile: {exc}")
         return cleaned
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.mode = DetectionRule.MODE_WATCH
+        if not instance.pk:
+            instance.visibility = DetectionRule.VISIBILITY_PRIVATE
+        kind = self.cleaned_data.get("kind") or DetectionRule.ENGINE_TEXT
+        instance.engine = kind
+        instance.definition = (
+            (self.cleaned_data.get("query") or "").strip()[:500]
+            if kind == DetectionRule.ENGINE_TEXT
+            else (self.cleaned_data.get("yara_source") or "")
+        )
+        instance.notify = bool(self.cleaned_data.get("notify", False))
+        if commit:
+            instance.save()
+            self.save_m2m()
+        return instance

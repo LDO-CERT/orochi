@@ -24,7 +24,7 @@ from orochi.website.models import (
     Value,
 )
 from orochi.website.temporal import compute_temporal_diff
-from orochi.website.views.common import is_not_readonly, user_can_see_dump
+from orochi.website.views.common import forbidden_response, is_not_readonly, pk_param, user_can_see_dump
 
 # Rows per side rendered by the plugin diff: jsondiffpatch runs in the browser and stalls on huge arrays.
 DIFF_VIEW_PAGE_SIZE = 1000
@@ -150,7 +150,7 @@ def dump_secrets(request, index):
     """View and scan secrets for a specific memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     task_enqueued = False
     if request.method == "POST":
@@ -207,6 +207,7 @@ def _render_triage(request, dump, *, task_enqueued=False, task_running=False, me
     is_htmx = getattr(request, "htmx", False)
     template = "website/partial_dump_triage.html" if is_htmx else "website/dump_triage.html"
     readonly = not is_not_readonly(request.user)
+    visible_case_ids = set(Case.objects.visible_to(request.user).values_list("pk", flat=True))
     response = render(
         request,
         template,
@@ -221,6 +222,7 @@ def _render_triage(request, dump, *, task_enqueued=False, task_running=False, me
             "is_standalone": not is_htmx,
             "task_enqueued": task_enqueued,
             "task_running": task_running,
+            "visible_case_ids": visible_case_ids,
             "bulk_cases": [] if readonly else Case.objects.visible_to(request.user).order_by("name"),
             **_suppress_defaults(request.user, dump, readonly),
         },
@@ -236,7 +238,7 @@ def dump_triage(request, index):
     """View and evaluate behavioral triage rules and risk scoring for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     task_enqueued = False
     if request.method == "POST":
@@ -263,7 +265,7 @@ def triage_finding_disposition(request, index, finding_id):
 
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot update triage findings.")
 
@@ -289,8 +291,8 @@ def _suppression_case(request, field="suppression_case_id"):
     """The case a case-scoped suppression rule is for, among those the user can work on (``None`` if absent)."""
     from orochi.website.models import Case
 
-    case_id = (request.POST.get(field) or "").strip()
-    return Case.objects.visible_to(request.user).filter(pk=case_id).first() if case_id.isdigit() else None
+    case_id = pk_param(request.POST.get(field))
+    return Case.objects.visible_to(request.user).filter(pk=case_id).first() if case_id else None
 
 
 @login_required
@@ -302,18 +304,18 @@ def triage_bulk(request, index):
 
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot update triage findings.")
 
-    ids = [i for i in request.POST.getlist("finding") if str(i).isdigit()]
+    ids = [pk for i in request.POST.getlist("finding") if (pk := pk_param(i))]
     findings = list(TriageFinding.objects.filter(dump=dump, pk__in=ids))
     if not findings:
         return HttpResponse("Select at least one finding.", status=400)
     action = (request.POST.get("bulk_action") or "").strip()
     scope = (request.POST.get("suppression_scope") or "").strip()  # blank: no suppression rule
     if action == "promote":
-        case = Case.objects.visible_to(request.user).filter(pk=request.POST.get("case_id") or 0).first()
+        case = Case.objects.visible_to(request.user).filter(pk=pk_param(request.POST.get("case_id"))).first()
         if case is None:
             return HttpResponse("Choose a case you can work on.", status=400)
         report = promote_triage_findings(dump, findings, case, request.user)
@@ -345,7 +347,7 @@ def dump_process_tree(request, index):
     """View interactive visual process tree for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.process_tree import build_process_tree
 
@@ -378,7 +380,7 @@ def dump_narrative(request, index):
     """Generate and display natural-language first-pass triage narrative with local Ollama."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     error = None
     if request.method == "POST":
@@ -446,7 +448,7 @@ def dump_network(request, index):
     """View interactive network topology graph and geo-map for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
 
@@ -476,7 +478,7 @@ def partial_dump_network(request, index):
     """Render HTMX partial for network topology graph and geo-map."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.network import extract_network_report
 
@@ -503,7 +505,7 @@ def dump_process_dossier(request, index, pid: int):
     """
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.process_dossier import build_process_dossier
 

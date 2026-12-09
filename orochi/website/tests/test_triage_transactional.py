@@ -9,7 +9,7 @@ from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.detection import engine
 from orochi.website.detection.engine import evaluate_dump_triage, request_triage
 from orochi.website.detection.fingerprint import finding_fingerprint
-from orochi.website.models import HuntingRule, Plugin, Result, TriageFinding, Value
+from orochi.website.models import DetectionRule, Plugin, Result, TriageFinding, Value
 
 pytestmark = pytest.mark.django_db
 
@@ -81,12 +81,15 @@ def test_request_triage_coalesces_while_an_evaluation_runs(dump):
 def test_hunting_rules_stream_rows_once_per_result(dump):
     _rows(dump, "windows.cmdline.CmdLine", [{"PID": 7, "Process": "evil.exe", "Args": "evil.exe -enc AAA"}])
     for slug, needle in (("enc", "-enc"), ("evil", "evil.exe")):
-        HuntingRule.objects.create(
+        DetectionRule.objects.create(
             name=slug,
             slug=slug,
+            mode=DetectionRule.MODE_TRIAGE,
+            engine=DetectionRule.ENGINE_SIGMA,
+            visibility=DetectionRule.VISIBILITY_GLOBAL,
             enabled=True,
             plugin_filter="cmdline.CmdLine",
-            yaml_content=(
+            definition=(
                 f"title: {slug}\nlevel: high\ndetection:\n  sel:\n    Args|contains: '{needle}'\n  condition: sel\n"
             ),
         )

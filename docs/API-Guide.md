@@ -12,7 +12,7 @@ _Comprehensive REST API and Developer Integration Reference_
   - [Authentication](#authentication)
     - [Session Authentication](#session-authentication)
     - [Personal API Tokens (Bearer)](#personal-api-tokens-bearer)
-    - [Error Status Codes](#error-status-codes)
+    - [Error Status Codes & Rate Limiting](#error-status-codes--rate-limiting)
   - [Interactive API Documentation (Swagger \& ReDoc)](#interactive-api-documentation-swagger--redoc)
   - [API Endpoints Reference](#api-endpoints-reference)
     - [0. Authentication \& Tokens API (`/api/auth/`)](#0-authentication--tokens-api-apiauth)
@@ -90,7 +90,7 @@ For automated scripts, CLI tools, SOAR playbooks, and external integrations:
 Tokens start with the `oro_` prefix. In the database, only an 8-character lookup prefix and a cryptographic SHA-256 hash are retained, guaranteeing zero-trust key storage.
 
 #### Token Scopes & Expiration (`APIToken`)
-- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only staff/admin users can request the `"admin"` scope. Superuser-only endpoints (`/api/admin/*`, `POST /api/users/`, `DELETE /api/users/{username}`, `POST /api/users/{username}/role`, `POST /api/utils/tasks/rerun/{task_id}`) accept a Bearer token only when it belongs to a superuser and carries the `"admin"` scope (or no scope); a `read`/`write` token gets `403`.
+- **`scopes`**: optional JSON list of allowed scopes (`"read"`, `"write"`, `"admin"`). An empty list (`[]`) grants full access for backward compatibility. Tokens restricted to `"read"` only permit `GET`/`HEAD`/`OPTIONS` requests and return `403 Forbidden` on mutating requests. Only superusers can request the `"admin"` scope. Superuser-only endpoints (`/api/admin/*`, `POST /api/users/`, `DELETE /api/users/{username}`, `POST /api/users/{username}/role`, `POST /api/utils/tasks/rerun/{task_id}`) accept a Bearer token only when it belongs to a superuser and carries the `"admin"` scope (or no scope); a `read`/`write` token gets `403`.
 - **`expires_at`**: optional UTC expiration timestamp (must be in the future). Expired tokens are automatically rejected with `401 Unauthorized`.
 - Scopes and expiration can be configured in the self-service UI (**Account Settings › API Tokens** at `/users/tokens/`), via `POST /api/auth/tokens/`, in **Admin › API Tokens**, or programmatically via `APIToken.generate_token(user, name, scopes=[...], expires_at=...)`.
 
@@ -103,7 +103,7 @@ Tokens start with the `oro_` prefix. In the database, only an 8-character lookup
 | `401`  | No valid session or Bearer token (or the token is expired/inactive).                                                                                                                                            |
 | `403`  | Authenticated, but the role, token `scopes`, or object permission does not allow the action (e.g. a ReadOnly upload, a Reviewer deleting a dump, a non-superuser on `/api/admin/*`, reading a dump not shared with you). |
 | `404`  | The object does not exist, or is not in the state the action needs (e.g. restoring a dump that is not in the recycle bin); delete, restore and purge also answer 404 for a dump you cannot see.                 |
-| `400`  | The request is valid but the operation failed (validation, upstream service error); `errors` holds the reason.                                                                                                  |
+| `400`  | The request is valid but the operation failed (validation, upstream service error, or NUL bytes `%00` in query/form parameters rejected by `NullCharacterMiddleware`); `errors` holds the reason.               |
 | `429`  | Rate limit exceeded. All `/api/*` endpoints are protected by a fixed-window Redis rate limiter (`API_RATE_LIMIT_PER_MINUTE`, default `300` req/min; `0` disables) that sets `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` response headers (also returned by CTF answer brute-force throttling). |
 
 ## Interactive API Documentation (Swagger & ReDoc)
@@ -112,6 +112,8 @@ Orochi automatically generates interactive OpenAPI documentation:
 
 - **Swagger UI**: [https://localhost/api/docs](https://localhost/api/docs)
 - **OpenAPI Schema (JSON)**: [https://localhost/api/openapi.json](https://localhost/api/openapi.json)
+
+> 🔒 **Note:** Both `/api/docs` and `/api/openapi.json` require authentication (an active browser session or `Authorization: Bearer <token>`) by default (`API_PUBLIC_SCHEMA=False`). Set `API_PUBLIC_SCHEMA=True` in `.envs/.local/.django` if you need unauthenticated OpenAPI schema access for external code generators.
 
 ![api-swagger](images/043_api_swagger.png)
 
@@ -147,7 +149,7 @@ Content-Type: application/json
   "expires_at": "2027-02-28T08:00:00Z"
 }
 ```
-> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-staff user or providing a past `expires_at` returns `400 Bad Request`. When the request is authenticated with a Bearer token, asking for broader scopes than that token (an empty list counts as full access, so a scoped token must list scopes explicitly) or a later `expires_at` also returns `400`; without `expires_at` the new token expires with the calling token.
+> Both `scopes` (default `[]` = full access) and `expires_at` (default `null` = never expires) are optional. Requesting `"admin"` scope as a non-superuser or providing a past `expires_at` returns `400 Bad Request`. When the request is authenticated with a Bearer token, asking for broader scopes than that token (an empty list counts as full access, so a scoped token must list scopes explicitly) or a later `expires_at` also returns `400`; without `expires_at` the new token expires with the calling token.
 
 **Response (201 Created):**
 ```json
@@ -809,14 +811,14 @@ Turn a case into a training exercise: the owner defines questions with an expect
 | `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit`   | Case members.                                                                                                            |
 | `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`           | Case members.                                                                                                            |
 | `GET`    | `/api/cases/{id}/ctf/objectives`                       | Case members (`criteria` hidden from non-managers).                                                                      |
-| `POST`   | `/api/cases/{id}/ctf/objectives`                       | Case owner or superuser. Create a ground-truth forensic discovery objective.                                             |
+| `POST`   | `/api/cases/{id}/ctf/objectives`                       | Case owner or superuser. Create a ground-truth forensic discovery objective. `400` for an unknown `entity_type` or an unsafe `regex`/`pattern` (see below). |
 | `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`        | Case owner or superuser.                                                                                                 |
 | `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`        | Case owner or superuser. Promote Golden Case Evidences into objectives.                                                  |
 | `POST`   | `/api/cases/{id}/ctf/discoveries/submit`               | Case members. Evaluate a Volatility row or `evidence_id` against ground truth.                                           |
 | `GET`    | `/api/cases/{id}/ctf/metrics`                          | Case members. Returns `tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`.                                               |
 | `PATCH`  | `/api/cases/{id}/ctf/settings`                         | Case owner or superuser (`ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring`, `ctf_published`). |
 | `GET`    | `/api/cases/{id}/ctf/scenario/export`                  | Case owner or superuser (`?format=yaml\|json`).                                                                          |
-| `POST`   | `/api/cases/{id}/ctf/scenario/import`                  | Case owner or superuser. Import YAML/JSON scenario payload.                                                              |
+| `POST`   | `/api/cases/{id}/ctf/scenario/import`                  | Case owner or superuser. Import YAML/JSON scenario payload. All or nothing: `400` with the reason when an item is invalid. |
 | `GET`    | `/api/cases/{id}/ctf/leaderboard`                      | Case members (empty in Competition blind mode for non-managers).                                                         |
 | `POST`   | `/api/cases/{id}/ctf/objective-hints/{hint_id}/unlock` | Case members and participants. The cost is deducted when the objective is discovered.                                    |
 | `GET`    | `/api/cases/{id}/ctf/attack-progress`                  | Case members and participants (`{"blind": true}` in Competition mode for non-managers).                                  |
@@ -845,6 +847,28 @@ Content-Type: application/json
 ```json
 {"submission_id": 12, "is_correct": true, "already_solved": false, "awarded_points": 75}
 ```
+
+```http
+POST /api/cases/7/ctf/objectives HTTP/1.1
+Content-Type: application/json
+
+{
+  "title": "C2 connection",
+  "entity_type": "network",
+  "criteria": {"foreign_port": 4444, "regex": "198\\.51\\.(\\d{1,3}\\.)\\d{1,3}"},
+  "points": 100,
+  "required_mitre": "T1071",
+  "mitre_bonus": 20
+}
+```
+
+A `regex` or `pattern` in `criteria` is checked before the objective is saved. It must compile, be at most 256 characters long and must not nest an unbounded quantifier inside another one (`(a+)+`, `(\w+\s)+`) or nest bounded ones whose maximum counts multiply to more than 1000. Otherwise the call returns `400` and nothing is created:
+
+```json
+{"errors": "The regex nests quantifiers (e.g. (a+)+) and could hang the matcher; use small bounded repeats such as {1,3}."}
+```
+
+The same check runs on `POST /api/cases/{id}/ctf/scenario/import` (`"errors": "Objective #2: ..."`). See [Limits on regex criteria](Cases-and-CTF-Guide.md#limits-on-regex-criteria).
 
 ```http
 POST /api/cases/7/ctf/discoveries/submit HTTP/1.1
@@ -1009,7 +1033,13 @@ Manage and compile YARA rulesets for memory artifact scanning. Automated Feed Up
 | `POST`   | `/api/rules/feeds/{id}/toggle_auto_update` | Enable or disable periodic auto-updating for a specific feed                                                  | **Admin Only**               |
 | `POST`   | `/api/rules/compile_default`               | Recompile all enabled rules into default and distribute to workers                                            | **Admin Only**               |
 | `POST`   | `/api/rules/sync_workers`                  | Verify and synchronize compiled YARA rules on all Dask workers                                                | **Admin Only**               |
-| `POST`   | `/api/rules/test`                          | Live YARA-X tester: run a rule against text, a dump's extracted files or indexed rows (`target_mode`)         | Authenticated                |
+| `POST`   | `/api/rules/test`                          | Live YARA-X tester: run a rule against text or a dump's extracted files (`target_mode`: `text` \| `dump_files`; use `POST /api/hunts/` for DB retro-hunts) | Authenticated                |
+| `GET`    | `/api/detection-rules/`                    | List unified `DetectionRule`s (filter by `mode`, `engine`, `enabled`, `q`)                                    | Authenticated                |
+| `POST`   | `/api/detection-rules/`                    | Create a `DetectionRule` (`text`, `yara`, `sigma`, `ioc`, `suppression`; global rules Admin-only)            | Non-ReadOnly                 |
+| `POST`   | `/api/detection-rules/validate`            | Dry-run validation of a rule definition against `rules_engine/`                                              | Authenticated                |
+| `PATCH`  | `/api/detection-rules/{rule_id}`           | Update or toggle a managed `DetectionRule`                                                                    | Rule Owner / Admin           |
+| `DELETE` | `/api/detection-rules/{rule_id}`           | Delete a managed `DetectionRule`                                                                              | Rule Owner / Admin           |
+| `POST`   | `/api/detection-rules/{rule_id}/hunt`      | Launch a 1-click Retro-Hunt directly from a Text/YARA/Sigma `DetectionRule`                                  | Non-ReadOnly                 |
 | `POST`   | `/api/rules/scan_file`                     | Scan an uploaded `sample` with `rule_source`, `custom_rule_id` or the default ruleset (`multipart/form-data`) | Authenticated                |
 | `POST`   | `/api/rules/generate`                      | Generate a YARA rule from a `malfind` hexdump or artifact strings, optionally saved to your ruleset           | Non-ReadOnly                 |
 | `GET`    | `/api/customrules/`                        | List user-created compiled custom rulesets                                                                    | Authenticated                |

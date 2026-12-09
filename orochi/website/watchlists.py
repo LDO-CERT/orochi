@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from typing import Any
@@ -10,7 +11,7 @@ from django.urls import reverse
 from guardian.shortcuts import get_objects_for_user
 
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
-from orochi.website.models import Dump, Result, Value, Watchlist, WatchlistHit
+from orochi.website.models import DetectionRule, Dump, Result, Value, WatchlistHit
 from orochi.website.notifier import bold, notify_user
 
 logger = logging.getLogger(__name__)
@@ -25,13 +26,13 @@ def owned_watchlists(user):
 
     visible = get_objects_for_user(user, "website.can_see", klass=Dump).values("pk")
     return (
-        Watchlist.objects.filter(owner=user)
+        DetectionRule.objects.filter(mode=DetectionRule.MODE_WATCH, owner=user)
         .prefetch_related("plugins")
         .annotate(hit_count=Count("hits", filter=Q(hits__dump__in=visible)))
     )
 
 
-def visible_hits(user, watchlist: Watchlist):
+def visible_hits(user, watchlist: DetectionRule):
     """Hits of ``watchlist`` on dumps ``user`` can still see (access may be revoked after the match)."""
     visible = get_objects_for_user(user, "website.can_see", klass=Dump).values("pk")
     return WatchlistHit.objects.filter(watchlist=watchlist, dump__in=visible).select_related("dump", "result__plugin")
@@ -45,7 +46,7 @@ RULES_CACHE_TTL_SECONDS = 600
 RULES_CACHE_MAX = 64
 
 
-def _compiled_rules(watchlist: Watchlist):
+def _compiled_rules(watchlist: DetectionRule):
     import time
 
     from orochi.ya.forensics import _compile_scanner
@@ -73,7 +74,7 @@ def _compiled_rules(watchlist: Watchlist):
     return compiled
 
 
-def build_scanner(watchlist: Watchlist):
+def build_scanner(watchlist: DetectionRule):
     """yara-x scanner for a YARA watchlist: inline source, else its custom rule, else the owner's default.
 
     The compiled rules are cached; the scanner itself is new each time (it holds per-scan state).
@@ -85,12 +86,12 @@ def build_scanner(watchlist: Watchlist):
     return scanner
 
 
-def validate_watchlist(watchlist: Watchlist) -> list[str]:
+def validate_watchlist(watchlist: DetectionRule) -> list[str]:
     """Errors that would make the watchlist fail at run time (empty query, YARA that does not compile)."""
     errors = []
-    if watchlist.kind == Watchlist.KIND_TEXT and not watchlist.query.strip():
+    if watchlist.kind == DetectionRule.ENGINE_TEXT and not watchlist.query.strip():
         errors.append("A text watchlist needs a query.")
-    if watchlist.kind == Watchlist.KIND_YARA:
+    if watchlist.kind == DetectionRule.ENGINE_YARA:
         try:
             build_scanner(watchlist)
         except Exception as exc:
@@ -100,10 +101,8 @@ def validate_watchlist(watchlist: Watchlist) -> list[str]:
 
 # Scalar values anywhere in the row (nested ``__children`` included), compared as plain unescaped text:
 # column names never match, and ``C:\Windows`` is found as typed rather than as its JSON-escaped form.
-_VALUE_SUBSTRING_SQL = (
-    "EXISTS (SELECT 1 FROM jsonb_path_query({column}, 'strict $.**') AS j(v)"
-    " WHERE jsonb_typeof(j.v) NOT IN ('object', 'array') AND (j.v #>> '{{}}') ILIKE %s)"
-)
+# Substring match on scalar JSONB values only, backed by the pg_trgm GIN index ``value_values_trgm_idx`` (ARC-1)
+_VALUE_SUBSTRING_SQL = "orochi_jsonb_values_text({column}) ILIKE %s"
 
 # Full-text match on the values only (``Value.search_vector`` also indexes the column names)
 _VALUE_FULLTEXT_SQL = (
@@ -146,12 +145,27 @@ def text_query_filter(raw_query: str):
     return condition
 
 
-def _match_rows(watchlist: Watchlist, result: Result, scanner=None) -> list[dict[str, Any]]:
-    """Rows of ``result`` matched by the watchlist, as ``{value_id, preview, matches}``."""
+def _format_preview(value_dict) -> str:
+    """Compact JSON preview for WatchlistHit (falls back to string truncation)."""
+    if isinstance(value_dict, dict):
+        return json.dumps(value_dict, default=str)[:400]
+    return str(value_dict)[:240]
+
+
+def _match_rows(watchlist: DetectionRule, result: Result, scanner=None) -> list[dict[str, Any]]:
+    """Rows of ``result`` matched by the watchlist, as ``{value_id, row_sha256, row, preview, matches}``."""
+    from orochi.website.rules_engine.matchers import row_hash
+
     rows = Value.objects.filter(result=result)
-    if watchlist.kind == Watchlist.KIND_TEXT:
+    if watchlist.kind == DetectionRule.ENGINE_TEXT:
         return [
-            {"value_id": v.pk, "preview": str(v.value)[:240], "matches": [{"query": watchlist.query}]}
+            {
+                "value_id": v.pk,
+                "row_sha256": row_hash(v.value),
+                "row": v.value if isinstance(v.value, dict) else {"value": v.value},
+                "preview": _format_preview(v.value),
+                "matches": [{"query": watchlist.query}],
+            }
             for v in rows.filter(text_query_filter(watchlist.query)).only("id", "value")[:MAX_HITS_PER_RESULT]
         ]
     from orochi.ya.forensics import scan_values_with_yara
@@ -162,10 +176,20 @@ def _match_rows(watchlist: Watchlist, result: Result, scanner=None) -> list[dict
         scanner,
         limit=MAX_HITS_PER_RESULT,
     )
+    val_map = {
+        v.pk: v.value
+        for v in Value.objects.filter(pk__in=[h["value_id"] for h in hits if h.get("value_id")]).only("id", "value")
+    }
+    for h in hits:
+        row_dict = val_map.get(h.get("value_id")) or {}
+        if not isinstance(row_dict, dict):
+            row_dict = {"value": row_dict}
+        h["row"] = row_dict
+        h["row_sha256"] = row_hash(row_dict)
     return hits
 
 
-def run_watchlist_on_result(watchlist: Watchlist, result: Result, *, notify: bool = True, scanner=None) -> int:
+def run_watchlist_on_result(watchlist: DetectionRule, result: Result, *, notify: bool = True, scanner=None) -> int:
     """Store the new hits of one watchlist on one result and notify the owner once; returns new hits."""
     matched = _match_rows(watchlist, result, scanner=scanner)
     if not matched:
@@ -175,7 +199,14 @@ def run_watchlist_on_result(watchlist: Watchlist, result: Result, *, notify: boo
             "value_id", flat=True
         )
     )
-    new = [m for m in matched if m["value_id"] not in known]
+    known_hashes = set(
+        WatchlistHit.objects.filter(
+            watchlist=watchlist,
+            result=result,
+            row_sha256__in=[m["row_sha256"] for m in matched if m.get("row_sha256")],
+        ).values_list("row_sha256", flat=True)
+    )
+    new = [m for m in matched if m["value_id"] not in known and m.get("row_sha256") not in known_hashes]
     WatchlistHit.objects.bulk_create(
         [
             WatchlistHit(
@@ -183,7 +214,9 @@ def run_watchlist_on_result(watchlist: Watchlist, result: Result, *, notify: boo
                 dump=result.dump,
                 result=result,
                 value_id=m["value_id"],
-                preview=m["preview"][:240],
+                row_sha256=m.get("row_sha256", ""),
+                row=m.get("row") or {},
+                preview=m["preview"][:400],
                 matches=m["matches"],
             )
             for m in new
@@ -195,7 +228,7 @@ def run_watchlist_on_result(watchlist: Watchlist, result: Result, *, notify: boo
     return len(new)
 
 
-def _notify(watchlist: Watchlist, result: Result, count: int) -> None:
+def _notify(watchlist: DetectionRule, result: Result, count: int) -> None:
     from orochi.website.notifications import send_external_notifications
 
     url = reverse("website:watchlists") + f"?watchlist={watchlist.pk}"
@@ -239,7 +272,7 @@ def candidate_watchlists(result: Result):
     dump = result.dump
     owners = {u.pk for u in get_users_with_perms(dump, only_with_perms_in=["can_see"], with_superusers=True)}
     return (
-        Watchlist.objects.filter(enabled=True, owner_id__in=owners)
+        DetectionRule.objects.filter(mode=DetectionRule.MODE_WATCH, enabled=True, owner_id__in=owners)
         .filter(Q(operating_system="") | Q(operating_system=dump.operating_system))
         .filter(Q(plugins__isnull=True) | Q(plugins=result.plugin_id))
         .distinct()
@@ -260,7 +293,7 @@ def evaluate_result(result: Result) -> int:
     return total
 
 
-def retro_run(watchlist: Watchlist) -> int:
+def retro_run(watchlist: DetectionRule) -> int:
     """Run a watchlist on every successful result of the dumps its owner can see; one notification at the end."""
     dumps = get_objects_for_user(watchlist.owner, "website.can_see", klass=Dump)
     if watchlist.operating_system:
@@ -269,7 +302,7 @@ def retro_run(watchlist: Watchlist) -> int:
     plugin_ids = list(watchlist.plugins.values_list("pk", flat=True))
     if plugin_ids:
         results = results.filter(plugin_id__in=plugin_ids)
-    scanner = build_scanner(watchlist) if watchlist.kind == Watchlist.KIND_YARA else None
+    scanner = build_scanner(watchlist) if watchlist.kind == DetectionRule.ENGINE_YARA else None
     total = 0
     for result in results.iterator():
         try:

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static i18n %}
+{% load static i18n custom_tags %}
 
 {% block title %}Hunt #{{ run.pk }} — Orochi{% endblock title %}
 
@@ -54,7 +54,7 @@
           <td class="px-4 py-3 font-medium text-zinc-900 dark:text-white whitespace-nowrap">{{ hit.dump.name }}</td>
           <td class="px-4 py-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{{ hit.plugin }}</td>
           <td class="px-4 py-3 text-[11px] text-zinc-600 dark:text-zinc-300">{% for m in hit.matches %}<span class="block">{% if m.rule %}{{ m.rule }}{% elif m.query %}{{ m.query }}{% endif %}</span>{% endfor %}</td>
-          <td class="px-4 py-3 font-mono text-[11px] text-zinc-600 dark:text-zinc-300 break-all">{{ hit.row|truncatechars:300 }}</td>
+          <td class="px-4 py-3">{% row_chips hit.row run.query %}</td>
         </tr>
         {% empty %}
         <tr><td colspan="5" class="px-4 py-8 text-center text-zinc-400">{% if run.is_active %}Scanning…{% else %}No matching rows.{% endif %}</td></tr>

@@ -168,7 +168,7 @@ services:
     security_opt:
       - apparmor:unconfined
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
 
   es01:
     image: elasticsearch:${ELASTIC_VERSION:-8.14.3}

@@ -11,7 +11,7 @@ from guardian.shortcuts import assign_perm
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.detection.engine import evaluate_dump_triage
 from orochi.website.detection.sigma_engine import SigmaRuleValidationError, parse_and_validate_sigma_rule
-from orochi.website.models import HuntingRule, Plugin, Result, Value
+from orochi.website.models import DetectionRule, Plugin, Result, Value
 
 pytestmark = pytest.mark.django_db
 ROOT = Path(__file__).resolve().parents[3]
@@ -134,14 +134,15 @@ detection:
   condition: selection and not filter
 level: critical
 """
-    HuntingRule.objects.create(
+    DetectionRule.objects.create(
         name="Encoded PowerShell",
         slug="encoded_powershell",
-        severity="Critical",
-        score=50,
-        mitre_technique="T1059.001",
+        mode=DetectionRule.MODE_TRIAGE,
+        engine=DetectionRule.ENGINE_SIGMA,
+        visibility=DetectionRule.VISIBILITY_GLOBAL,
         plugin_filter="cmdline.CmdLine",
-        yaml_content=valid_yaml,
+        definition=valid_yaml,
+        config={"severity": "Critical", "score": 50, "mitre_technique": "T1059.001"},
     )
 
     p, _ = Plugin.objects.get_or_create(name="windows.cmdline.CmdLine", defaults={"operating_system": "Windows"})
@@ -226,31 +227,37 @@ def test_sandbox_compose_overlay_hardens_workers_without_breaking_the_base_servi
 
 def test_hunting_rule_admin_validates_yaml_and_level_and_logsource_apply(admin, dump):
     """#1545: rules are added from the admin (invalid YAML refused); YAML ``level`` and ``logsource`` are honoured."""
-    from orochi.website.admin import HuntingRuleForm
+    from orochi.website.admin import DetectionRuleAdminForm
     from orochi.website.detection.sigma_engine import evaluate_hunting_rules
 
-    bad = HuntingRuleForm(
+    bad = DetectionRuleAdminForm(
         data={
             "name": "Bad",
             "slug": "bad",
-            "severity": "High",
-            "score": 30,
+            "mode": DetectionRule.MODE_TRIAGE,
+            "engine": DetectionRule.ENGINE_SIGMA,
+            "visibility": DetectionRule.VISIBILITY_GLOBAL,
+            "scope": DetectionRule.SCOPE_GLOBAL,
             "plugin_filter": "*",
-            "yaml_content": "title: x\ndetection: {}\n",
+            "definition": "title: x\ndetection: {}\n",
             "enabled": True,
+            "config": '{"severity": "High", "score": 30}',
         }
     )
-    assert not bad.is_valid() and "yaml_content" in bad.errors
+    assert not bad.is_valid() and "definition" in bad.errors
 
-    good = HuntingRuleForm(
+    good = DetectionRuleAdminForm(
         data={
             "name": "Encoded PowerShell",
             "slug": "encoded-ps",
-            "severity": "High",
-            "score": 30,
+            "mode": DetectionRule.MODE_TRIAGE,
+            "engine": DetectionRule.ENGINE_SIGMA,
+            "visibility": DetectionRule.VISIBILITY_GLOBAL,
+            "scope": DetectionRule.SCOPE_GLOBAL,
             "plugin_filter": "*",
             "enabled": True,
-            "yaml_content": (
+            "config": '{"severity": "High", "score": 30}',
+            "definition": (
                 "title: Encoded PowerShell\nlevel: low\nlogsource:\n  plugin: cmdline.CmdLine\n"
                 "detection:\n  sel:\n    Args|contains: '-enc'\n  condition: sel\n"
             ),

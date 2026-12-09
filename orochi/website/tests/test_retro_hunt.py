@@ -9,7 +9,7 @@ from guardian.shortcuts import assign_perm
 
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.hunting import HuntValidationError, start_hunt, validate_hunt
-from orochi.website.models import Case, Dump, Evidence, HuntingRule, HuntRun, Plugin, Result, Value, Watchlist
+from orochi.website.models import Case, DetectionRule, Dump, Evidence, HuntRun, Plugin, Result, Value
 
 pytestmark = pytest.mark.django_db
 
@@ -89,12 +89,12 @@ def test_console_and_actions(client, user, dumps):
     assert Evidence.objects.filter(case=case).count() == len(hit_ids)
 
     client.post(resp["Location"], {"action": "create_rule"})
-    rule = HuntingRule.objects.get(author=user)
+    rule = DetectionRule.objects.get(mode=DetectionRule.MODE_TRIAGE, engine=DetectionRule.ENGINE_SIGMA, owner=user)
     assert rule.enabled is False  # analysts' rules wait for an administrator
 
     text = start_hunt(user, kind="text", query="mimikatz")
     client.post(reverse("website:hunt_detail", kwargs={"pk": text.pk}), {"action": "save_watchlist"})
-    assert Watchlist.objects.get(owner=user).query == "mimikatz"
+    assert DetectionRule.objects.get(mode=DetectionRule.MODE_WATCH, owner=user).query == "mimikatz"
 
 
 def test_other_users_cannot_open_a_hunt(client, user, analyst_user, dumps):

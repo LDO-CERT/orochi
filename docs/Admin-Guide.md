@@ -11,6 +11,7 @@ _Administrative Management and Maintenance Manual_
   - [Quick Start](#quick-start)
     - [Default Access](#default-access)
     - [Settings Modules \& Environment](#settings-modules--environment)
+      - [Infrastructure, Mail and Sign-in Variables](#infrastructure-mail-and-sign-in-variables)
     - [Runtime Settings (Extra Settings)](#runtime-settings-extra-settings)
   - [Concepts](#concepts)
   - [Login](#login)
@@ -139,7 +140,7 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `DEFAULT_FROM_EMAIL`, `EMAIL_*`                                                                                                                                                                                | `webmaster@localhost`, Mailpit | Outgoing mail.                                                                                                             |
 | `DEBUG_LEVEL`, `OROCHI_LOG_LEVEL`                                                                                                                                                                              | `WARNING`                      | Log levels (root / Orochi loggers).                                                                                        |
 | `USE_S3_STORAGE`, `AWS_*`, `STORAGE_CACHE_MAX_GB`                                                                                                                                                              | `False`                        | Remote dump storage (experimental).                                                                                        |
-| `ENABLE_CTF_APP`                                                                                                                                                                                               | `True`                         | Enables or disables the dedicated `orochi.ctf` Django app (CTF UI, admin, and `/api/cases/*/ctf/*` routes).                |
+| `ENABLE_CTF_APP`                                                                                                                                                                                               | `True`                         | Shows or hides CTF mode: with `False` the CTF pages, navbar link, case panel and `/api/cases/*/ctf/*` routes are removed. The `orochi.ctf` app stays installed (tables and Django Admin pages are kept).                |
 | `API_RATE_LIMIT_PER_MINUTE`                                                                                                                                                                                    | `300`                          | Fixed-window Redis rate limit per minute for `/api/*` requests (`0` = disabled); sets `X-RateLimit-*` headers and HTTP `429`. |
 | `CSP_POLICY`                                                                                                                                                                                                    | `script-src 'self'; object-src 'none'; base-uri 'self'` | Content-Security-Policy value attached to every HTTP response. Falls back to the older `CSP_REPORT_ONLY_POLICY` name when set. |
 | `CSP_MODE`                                                                                                                                                                                                      | `report-only`                   | How `CSP_POLICY` is sent: `report-only` (`Content-Security-Policy-Report-Only`, violations only logged in the browser console), `enforce` (`Content-Security-Policy`, violations blocked) or `off`. Switch to `enforce` only after checking the pages you use show no violations. |
@@ -147,6 +148,65 @@ Variables most often changed (all listed, with defaults, in `.envs/.local/.djang
 | `VOLATILITY_REMOTE_ISF_URL`, `REGIPY_PLUGINS`, `STORAGE_CACHE_MAX_GB`, `AUTO_RESOLVE_SYMBOLS`, `KEEP_ORIGINAL_UPLOAD`, `DUMP_RETENTION_DAYS`, `IOC_ENRICHMENT_TTL_HOURS`, `PERIODIC_*_HOURS`, `WORKFLOW_RUN_TIMEOUT_HOURS`, `*_RETENTION_DAYS`, `THREAD_NO`, `AWESOME_PATH`, `DEFAULT_YARA_RULE_PATH`, `VOLATILITY_SYMBOL_DOWNLOAD_PATH` | see below                      | **Initial values** of the runtime settings below.                                                                          |
 
 > 🛡️ **Content-Security-Policy rollout:** by default every response carries `Content-Security-Policy-Report-Only: script-src 'self'; object-src 'none'; base-uri 'self'`, so the browser console reports inline scripts without blocking them. The main pages (base layout, workbench, Playbooks, Watchlists, host page, Symbols, YARA Rules) load their scripts from static files, but several HTMX partials and dialogs still use inline `<script>` blocks or `on...=` handlers in 2.8.2: with `CSP_MODE=enforce` and the default policy those would stop working. Keep `report-only` (or add `'unsafe-inline'` to `CSP_POLICY`) until the pages you use show no violations. `CSP_MODE=off` sends no header; an unknown value falls back to `report-only`. The old middleware path `orochi.website.middleware.ContentSecurityPolicyReportOnlyMiddleware` is kept as an alias of `ContentSecurityPolicyMiddleware`.
+
+#### Infrastructure, Mail and Sign-in Variables
+
+These variables are read once at start-up (restart the containers after a change). "Required" means Django does not start without them; `.envs/.local/.django.example` sets all of them.
+
+**Redis, YARA and regex limits**
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `REDIS_SERVER`, `REDIS_PORT` | required (`redis`, `6379` in the example) | Host and port of Redis for the Channels layer (WebSocket notifications, presence, live CTF leaderboard). |
+| `REDIS_URL` | required in production (`redis://redis:6379/0`) | Redis used as Django cache by `config.settings.production` (API rate limiting, scheduler job locks, cached values). Usually the same server as above, so keep the three values consistent. |
+| `OROCHI_REGEX_TIMEOUT_MS` | `50` | Time limit, in milliseconds, of each search with a user supplied regex (Sigma `\|re`, CTF criteria, workflow **Filter rows**). A pattern that reaches it 3 times is disabled in that worker process until restart, with a warning in the log. |
+| `LOCAL_YARA_PATH` | required (`/yara`) | Folder that holds the YARA rulesets: rules downloaded by **Update rules**, the per-user `<username>-Ruleset` folders and the default rule. In the compose files it is the `yara_path` volume, mounted in `django_wsgi`, `django_asgi`, `cron`, `scheduler` and `worker`. Unlike `DEFAULT_YARA_RULE_PATH` it is not an Extra setting. |
+
+**Outgoing mail** (used by the **Email** service, password reset and error reports to `ADMINS_EMAIL`)
+
+| Variable | Default in code | In `.django.example` | Meaning |
+| :--- | :--- | :--- | :--- |
+| `DJANGO_EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` | same | Django mail backend. `django.core.mail.backends.console.EmailBackend` prints the messages to the container log instead. |
+| `EMAIL_HOST`, `EMAIL_PORT` | `mailpit`, `25` | `mailpit`, `1025` | SMTP server. Mailpit (development) listens on `1025` and shows the messages at `http://localhost:8025`. |
+| `EMAIL_USE_TLS` | `True` | `False` | STARTTLS towards the SMTP server. Set it to `True` for a corporate relay. |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | empty | empty | SMTP credentials; leave empty for an unauthenticated relay. |
+| `EMAIL_TIMEOUT` | `30` | `30` | Seconds before an SMTP connection gives up. |
+| `DEFAULT_FROM_EMAIL` | `webmaster@localhost` | `noreply@localhost` | Sender of notifications and account emails. |
+| `SERVER_EMAIL` | `noreply@localhost` | `noreply@localhost` | Sender of the error reports sent to `ADMINS_EMAIL`. |
+
+> Without a variable the code default applies: an installation without `EMAIL_PORT` and `EMAIL_USE_TLS` in its env file tries STARTTLS on port 25 of `mailpit`. Set the four values explicitly.
+
+**Accounts and sign-in** ([django-allauth](https://docs.allauth.org/))
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `DJANGO_ACCOUNT_ALLOW_REGISTRATION` | `False` | Shows **Sign Up** and accepts self-registration. |
+| `ACCOUNT_SIGNUP_FIELDS` | `username*,email,password1*,password2*` | Fields of the sign-up form; `*` marks a required field (for example `username*,email*,password1*,password2*` makes the email mandatory). Users always log in with their username. |
+| `ACCOUNT_EMAIL_VERIFICATION` | `optional` | `none` (no verification email), `optional` (a verification email is sent, login works anyway) or `mandatory` (login is refused until the address is verified: needs working outgoing mail). |
+| `MFA_WEBAUTHN_ALLOW_INSECURE_ORIGIN` | `False` (`True` with `config.settings.development`) | Lets passkeys / security keys (WebAuthn) be registered and used over plain HTTP. Browsers require HTTPS otherwise; never enable it on a reachable server. TOTP works in both cases. |
+
+**LDAP authentication** ([django-auth-ldap](https://django-auth-ldap.readthedocs.io/)). LDAP is enabled only when `AUTH_LDAP_SERVER_URI` is not empty; local accounts keep working next to it.
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `AUTH_LDAP_SERVER_URI` | empty (LDAP off) | Directory URL, e.g. `ldaps://ldap.corp.local:636`. |
+| `AUTH_LDAP_BIND_DN`, `AUTH_LDAP_BIND_PASSWORD` | empty (anonymous bind) | Service account used to search for the user, e.g. `cn=orochi,ou=services,dc=corp,dc=local`. |
+| `AUTH_LDAP_USER_SEARCH_DN` | empty | Base DN searched (whole subtree) for the user, e.g. `ou=people,dc=corp,dc=local`. |
+| `AUTH_LDAP_USER_SEARCH_ALIAS` | `(uid=%(user)s)` | Search filter; `%(user)s` is the username typed at login. Use `(sAMAccountName=%(user)s)` for Active Directory. |
+| `AUTH_LDAP_USER_ATTR_MAP` | empty | Django field = LDAP attribute pairs copied at each login, e.g. `first_name=givenName,last_name=sn,email=mail`. |
+
+> [!IMPORTANT]
+> `.django.example` contains `AUTH_LDAP_USER_SEARCH_ALIAS=` with no value: an empty value replaces the default filter. When you enable LDAP, set the filter explicitly.
+
+A directory user who logs in for the first time gets a local account with the **Analyst** role (no role group); change it in **Admin › Users**. Set `DEBUG_LEVEL=DEBUG` to see the `django_auth_ldap` messages when a login fails.
+
+**Remote storage backend**
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `DEFAULT_FILE_STORAGE_BACKEND` | `storages.backends.s3.S3Storage` with `USE_S3_STORAGE=True`, `storages.backends.azure_storage.AzureStorage` with `USE_AZURE_STORAGE=True` | Storage class used for dumps when one of the two flags is on (see [Remote Object Storage](#remote-object-storage-experimental)). Change it only for a compatible subclass; it is ignored when both flags are off. |
+
+**Other start-up variables**: `DJANGO_DEBUG` (`False`; `config.settings.production` always forces `DEBUG=False` and `config.settings.development` forces `True`, so choose the settings module instead), `DJANGO_MEDIA_ROOT` (`/media`), `DJANGO_READ_DOT_ENV_FILE` (`True`: also read a `.env` file in the repository root; OS variables win).
 
 ### Runtime Settings (Extra Settings)
 
@@ -372,8 +432,9 @@ Sends outbound HTTP POST notifications to third-party endpoints, SIEMs, or SOAR 
   - **Url:** Destination endpoint URL (e.g. `https://soar.internal/webhook/orochi`)
   - **Key:** Optional Bearer Token. If provided, Orochi sends `Authorization: Bearer <key>`.
   - **Proxy:** Optional JSON proxy configuration
+  - **Verify ssl:** Enabled by default (`Service.verify_ssl`); uncheck only for internal endpoints using self-signed certificates.
   - **Event types:** Optional list of the event types to send (e.g. `["triage.*", "hunt.finished"]`); empty = all. See the [Services Guide](Services-and-MaxMind-Guide.md#4-webhook-notifications) for the `orochi.event/v1` body.
-- **User Preference:** Analysts must enable `notify_via_webhook` in their account profile (`/users/notifications/`).
+- **User Preference:** Analysts must enable `notify_via_webhook` in their account profile (`/users/notifications/`). The webhook is a channel of the organisation: an event is posted once, with the list of `recipients`, when at least one notified user enabled it.
 
 #### Slack
 Posts real-time formatted notifications to a designated Slack channel.
@@ -382,16 +443,19 @@ Posts real-time formatted notifications to a designated Slack channel.
   - **Url:** Slack Incoming Webhook URL (`https://hooks.slack.com/services/...`)
   - **Key:** Unused
   - **Proxy:** Optional JSON proxy configuration
+  - **Verify ssl:** Enabled by default (`Service.verify_ssl`); uncheck only for internal/self-signed Slack-compatible webhooks. Services without a configured URL are skipped.
 - **User Preference:** Analysts must enable `notify_via_slack` in their account profile (`/users/notifications/`).
+- **Formatting:** the notification text is converted to Slack mrkdwn: `<b>`/`<strong>` become `*bold*`, `<i>`/`<em>` `_italic_`, `<code>` `` `code` `` and `<br>` a new line; other tags are dropped and their text kept. A tag left open is closed at the end of the message and a stray closing tag is ignored, so the message never shows a lone `*` or `_`.
 
 #### Email
 Dispatches notification emails when memory dump analysis or tasks complete.
 - **Form Fields:**
   - **Name:** `Email`
-  - **Url:** Destination email address (e.g. `soc-team@corp.local`). If left blank, Orochi falls back to the analyst's registered account email.
+  - **Url:** Fallback destination address (e.g. `soc-team@corp.local`), used only for analysts whose account has no email address. Analysts with an email address receive the message there.
   - **Key:** Unused
   - **Proxy:** Unused
-- **Mail Server Configuration:** Uses Django's configured SMTP settings (`settings.DEFAULT_FROM_EMAIL`, Mailpit at `http://localhost:8025` in development, or corporate SMTP relay).
+- **Mail Server Configuration:** Uses the SMTP settings of the environment (`EMAIL_*`, `DEFAULT_FROM_EMAIL`, see [Infrastructure, Mail and Sign-in Variables](#infrastructure-mail-and-sign-in-variables)); Mailpit at `http://localhost:8025` in development, or a corporate SMTP relay.
+- **Format:** plain text, subject `[Orochi] <title>`; formatting and links of the in-app notification are removed.
 - **User Preference:** Analysts must enable `notify_via_email` in their account profile (`/users/notifications/`).
 
 #### Threat Intelligence, SIEM, TheHive & CAPE Sandbox Services
@@ -731,14 +795,14 @@ The same applies to the page scripts in `orochi/static/js/` that templates load 
 
 ### Release Gates
 
-No image is published from `master` or a `v*` tag unless the `tests` job and the release gates in `.github/workflows/release-gates.yml` pass (#1670, #1672). The gates build the candidate django image once (linux/amd64) and run three checks: **offline-start** starts it with PostgreSQL and Redis on a `docker network create --internal` network (no Internet, `TAILWIND_REBUILD=1`) and requires `/accounts/login/` to answer 200 within 180 seconds; **fresh-install** brings up a fresh `docker compose` stack, creates an Analyst, a ReadOnly user and a second Analyst with `manage.py`, and uses the Python client (`clients/python`) to upload a small dummy file, read it back and read the plugin status as the Analyst, checking that the ReadOnly user cannot upload and the other Analyst cannot see the dump (no memory analysis runs); **upgrade-smoke** migrates and seeds a user, folder, dump, permission and plugin result with the previous release image (`ghcr.io/ldo-cert/orochi_django:<highest earlier v* tag>`, or the `previous_tag` input), migrates with the candidate image (both run with the previous release's example env file, as an upgraded install keeps its own) and checks that the seeded objects are still readable and the login page is served. Tag images are also signed keyless with cosign, besides the SBOM, provenance attestation and Trivy scan; verify a signature with `cosign verify ghcr.io/ldo-cert/orochi_django@<digest> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/LDO-CERT/orochi/.github/workflows/push.yml@refs/tags/v'`. To make the gates mandatory for pull requests, add `tests / test` and `release-gates / offline-start`, `release-gates / fresh-install`, `release-gates / upgrade-smoke` to the required status checks of the `master` branch protection.
+No image is published from `master` or a `v*` tag unless the `tests` job and the release gates in `.github/workflows/release-gates.yml` pass (#1670, #1672). The gates build the candidate django image once (linux/amd64) and run three checks: **offline-start** starts it with PostgreSQL and Redis on a `docker network create --internal` network (no Internet, `TAILWIND_REBUILD=1`) and requires `/accounts/login/` to answer 200 within 180 seconds; **fresh-install** brings up a fresh `docker compose` stack, creates an Analyst, a ReadOnly user and a second Analyst with `manage.py`, and uses the Python client (`clients/python`) to upload a small dummy file, read it back and read the plugin status as the Analyst, checking that the ReadOnly user cannot upload and the other Analyst cannot see the dump (no memory analysis runs); **upgrade-smoke** migrates and seeds a user, folder, dump, permission and plugin result with the previous release image (`ghcr.io/ldo-cert/orochi_django:<highest earlier v* tag already published>`: tags whose image is still being built are skipped; or the `previous_tag` input), migrates with the candidate image (both run with the previous release's example env file, as an upgraded install keeps its own) and checks that the seeded objects are still readable and the login page is served. Tag images are also signed keyless with cosign, besides the SBOM, provenance attestation and Trivy scan (pinned `trivy-action` v0.36.0: a fixable CRITICAL vulnerability fails the release, only CRITICAL findings go to the SARIF report and they are printed in the job log); verify a signature with `cosign verify ghcr.io/ldo-cert/orochi_django@<digest> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/LDO-CERT/orochi/.github/workflows/push.yml@refs/tags/v'`. To make the gates mandatory for pull requests, add `tests / test` and `release-gates / offline-start`, `release-gates / fresh-install`, `release-gates / upgrade-smoke` to the required status checks of the `master` branch protection.
 
 ### CTF Mode Administration
 
-Superusers can manage graded training exercises in Django Admin under **WEBSITE**:
-- **CTF questions** (`/admin/website/ctfquestion/`): create or edit Jeopardy questions and inline hints (with point costs). Answers are stored as SHA-256 hashes of the lowercased, trimmed plaintext and cannot be read back.
-- **CTF objectives** (`/admin/website/ctfobjective/`): manage canonical ground-truth forensic discovery objectives (entity type, JSON criteria, MITRE ATT&CK bonus, points).
-- **CTF submissions** (`/admin/website/ctfsubmission/`) & **CTF discovery submissions** (`/admin/website/ctfdiscoverysubmission/`): read-only audit trails of student answers, TP/FP/Duplicate verdicts, MITRE matches, and First Blood awards to preserve grading integrity.
+Superusers can manage graded training exercises in Django Admin under **CTF** (the `orochi.ctf` app, always installed: `ENABLE_CTF_APP=False` removes the CTF pages and API routes but keeps these admin pages and the data):
+- **CTF questions** (`/admin/ctf/ctfquestion/`): create or edit Jeopardy questions and inline hints (with point costs). Answers are stored as SHA-256 hashes of the lowercased, trimmed plaintext and cannot be read back.
+- **CTF objectives** (`/admin/ctf/ctfobjective/`): manage canonical ground-truth forensic discovery objectives (entity type, JSON criteria, MITRE ATT&CK bonus, points). The admin form does not check `regex`/`pattern` criteria: follow the [limits on regex criteria](Cases-and-CTF-Guide.md#limits-on-regex-criteria), otherwise the objective never matches.
+- **CTF submissions** (`/admin/ctf/ctfsubmission/`) & **CTF discovery submissions** (`/admin/ctf/ctfdiscoverysubmission/`): read-only audit trails of student answers, TP/FP/Duplicate verdicts, MITRE matches, and First Blood awards to preserve grading integrity.
 - Instructors can also promote Case Evidences (**Golden Case**) and import/export complete CTF scenarios in **YAML / JSON** from the case CTF panel or REST API. See the [Cases & CTF Mode Guide](Cases-and-CTF-Guide.md) for the full workflow.
 
 ---
@@ -905,6 +969,7 @@ detection:
 ```
 
 - Field modifiers: `|contains`, `|startswith`, `|endswith`, `|re` (regular expression), `|all` (every listed value must match; otherwise any). Field names are case-insensitive.
+- `|re` patterns are validated on save (at most 512 characters, must compile, no nested unbounded quantifiers such as `(a+)+`) and evaluated with a per-search timeout (`OROCHI_REGEX_TIMEOUT_MS`, default `50` ms) and a per-worker circuit breaker after 3 timeouts.
 - `condition` combines the named blocks with `and`, `or`, `not` and parentheses; without it every block must match.
 - The admin form refuses YAML the engine cannot evaluate. The rule's *Plugin filter* field, when not `*`, overrides `logsource.plugin`; the *Severity*/*Score* fields apply when the YAML has no `level`.
 - Each matching row becomes a triage finding named after the rule, so prefer specific conditions.
@@ -1072,10 +1137,17 @@ Superusers and staff can monitor system health and trigger periodic maintenance 
 - **Periodic Maintenance Jobs**: status, last and **next run** of `recycle_bin`, `yara_sync`, `symbols_sync`, `plugins_sync`, `workflow_runs`, `retention`, `stalled_results`, `integrity_sweep` and `log_retention` (intervals configurable live in *Admin › Extra settings* via `PERIODIC_*_HOURS`, `0` = disabled) with 1-click **Run Now** triggers. A warning appears when the scheduler has not reported a heartbeat recently (the `cron` service is not running).
   - `stalled_results` (every hour): plugin runs still *running* after `STALLED_RESULT_HOURS` (default 6) are marked as failed, so a lost worker does not leave them spinning.
   - `integrity_sweep` (every 6 hours): re-hashes one completed dump, the one verified least recently, and alerts on a mismatch.
-  - `log_retention` (daily): deletes task logs older than `TASKLOG_RETENTION_DAYS` (default 90). Audit events (`audit:*` task logs and easyaudit) are deleted only when `AUDIT_RETENTION_DAYS` is set (default 0 = keep forever).
+  - `log_retention` (daily): deletes task logs older than `TASKLOG_RETENTION_DAYS` (default 90). Audit events (`audit:*` task logs and easyaudit) are deleted only when `AUDIT_RETENTION_DAYS` is set (default 0 = keep forever). It also deletes event deliveries: delivered ones after 30 days, failed ones after 90.
+  - `standing_hunts` (every 1 hour, `PERIODIC_STANDING_HUNTS_HOURS`): runs due recurring Retro-Hunts incrementally over newly completed dumps and notifies only when new hits are found.
+  - `feed_pull` (every 6 hours, `PERIODIC_FEED_PULL_HOURS`): pulls remote MISP/STIX/CSV Threat Intelligence feeds for enabled IOC watchlists (`DetectionRule(engine="ioc")`) with aging and TLP propagation.
+  - Every scheduler loop (not an hourly job) also retries the SIEM and webhook deliveries that are due; the loop line is `event_deliveries`.
+  - **Environment knobs**: `DASK_DASHBOARD_URL` (default `/dask/status`, set empty to hide the Admin Dask Status link outside Nginx), `CSP_ENFORCE_PATHS` (routes always served with enforcing `Content-Security-Policy`), and `API_PUBLIC_SCHEMA` (default `False` — require auth for `/api/docs` and `/api/openapi.json`).
+- **Event Deliveries (SIEM & webhook)**: deliveries pending now, delivered and failed in the last 24 hours, warning badges (failures or pending backlog ≥ `EVENT_OUTBOX_PENDING_ALERT_THRESHOLD`, default 50), service filters (`All` / `SIEM` / `Webhook`), read-only **Payload** inspection, and one-click **Retry** / **Retry All Failed** buttons. When a delivery permanently exhausts its retries, active superusers receive an in-app dead-letter alert. The full history is also available in *Admin › Website › Event deliveries*.
 - **PostgreSQL Table Footprint**: `pg_total_relation_size` for `website_value`, `website_resultrun`, `website_dump`, `website_tasklog`, and `easyaudit_crudevent` (cached in Redis for 60 seconds).
 
 ![Operations and Periodic Maintenance Dashboard](images/122_admin_operations.png)
+
+![Event Deliveries and PostgreSQL Footprint on Operations Dashboard](images/135_admin_event_deliveries.png)
 
 ### Audit Trail Explorer (`/audit`)
 

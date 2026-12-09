@@ -15,6 +15,7 @@ from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.models import (
     Case,
     CaseDumpShare,
+    DetectionRule,
     Dump,
     Evidence,
     Folder,
@@ -24,7 +25,6 @@ from orochi.website.models import (
     Plugin,
     Result,
     Value,
-    Watchlist,
     WatchlistHit,
 )
 from orochi.website.views.common import user_can_see_dump
@@ -236,7 +236,9 @@ def test_retention_deletes_old_rows_only(owner):
     result = Result.objects.create(dump=dump, plugin=plugin, result=RESULT_STATUS_SUCCESS)
     value = Value.objects.create(result=result, value={"a": 1})
     value2 = Value.objects.create(result=result, value={"a": 2})
-    wl = Watchlist.objects.create(owner=owner, name="w", query="a")
+    wl = DetectionRule.objects.create(
+        owner=owner, mode=DetectionRule.MODE_WATCH, engine=DetectionRule.ENGINE_TEXT, name="w", definition="a"
+    )
     old_hit = WatchlistHit.objects.create(watchlist=wl, dump=dump, result=result, value=value)
     WatchlistHit.objects.filter(pk=old_hit.pk).update(created_at=timezone.now() - timedelta(days=200))
     WatchlistHit.objects.create(watchlist=wl, dump=dump, result=result, value=value2)
@@ -270,14 +272,44 @@ def test_candidate_watchlists_filtered_in_the_database(owner, collab):
     plugin = Plugin.objects.create(name=f"windows.n5.{uuid4().hex[:4]}", operating_system="Windows")
     other_plugin = Plugin.objects.create(name=f"windows.n5o.{uuid4().hex[:4]}", operating_system="Windows")
     result = Result.objects.create(dump=dump, plugin=plugin, result=RESULT_STATUS_SUCCESS)
-    yes = Watchlist.objects.create(owner=owner, name="any", query="x")
-    yes_plugin = Watchlist.objects.create(owner=owner, name="this plugin", query="x")
+    yes = DetectionRule.objects.create(
+        owner=owner, mode=DetectionRule.MODE_WATCH, engine=DetectionRule.ENGINE_TEXT, name="any", definition="x"
+    )
+    yes_plugin = DetectionRule.objects.create(
+        owner=owner,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_TEXT,
+        name="this plugin",
+        definition="x",
+    )
     yes_plugin.plugins.add(plugin)
-    no_plugin = Watchlist.objects.create(owner=owner, name="other plugin", query="x")
+    no_plugin = DetectionRule.objects.create(
+        owner=owner,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_TEXT,
+        name="other plugin",
+        definition="x",
+    )
     no_plugin.plugins.add(other_plugin)
-    Watchlist.objects.create(owner=owner, name="linux", query="x", operating_system="Linux")
-    Watchlist.objects.create(owner=owner, name="off", query="x", enabled=False)
-    Watchlist.objects.create(owner=collab, name="cannot see", query="x")
+    DetectionRule.objects.create(
+        owner=owner,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_TEXT,
+        name="linux",
+        definition="x",
+        operating_system="Linux",
+    )
+    DetectionRule.objects.create(
+        owner=owner,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_TEXT,
+        name="off",
+        definition="x",
+        enabled=False,
+    )
+    DetectionRule.objects.create(
+        owner=collab, mode=DetectionRule.MODE_WATCH, engine=DetectionRule.ENGINE_TEXT, name="cannot see", definition="x"
+    )
 
     assert {w.name for w in candidate_watchlists(result)} == {yes.name, yes_plugin.name}
 
@@ -286,8 +318,12 @@ def test_yara_rules_compiled_once_per_watchlist_version(owner):
     from orochi.website import watchlists
 
     watchlists._RULES_CACHE.clear()
-    wl = Watchlist.objects.create(
-        owner=owner, name="y", kind=Watchlist.KIND_YARA, yara_source='rule A { strings: $a = "x" condition: $a }'
+    wl = DetectionRule.objects.create(
+        owner=owner,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_YARA,
+        name="y",
+        definition='rule A { strings: $a = "x" condition: $a }',
     )
     with patch(
         "orochi.ya.forensics._compile_scanner", wraps=__import__("orochi.ya.forensics", fromlist=["x"])._compile_scanner

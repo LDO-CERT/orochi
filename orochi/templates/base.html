@@ -132,7 +132,9 @@
               <li><a href="{% url 'admin:index' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-crown w-5 text-zinc-400 mr-1.5"></i> {% trans "Admin" %}</a></li>
               <li><a href="{% url 'website:operations' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-heart-pulse w-5 text-zinc-400 mr-1.5"></i> {% trans "Operations" %}</a></li>
               <li><a href="{% url 'website:audit_log' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-clipboard-list w-5 text-zinc-400 mr-1.5"></i> {% trans "Audit Trail" %}</a></li>
-              <li><a href="/dask/status" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-gauge-high w-5 text-zinc-400 mr-1.5"></i> {% trans "Dask Status" %}</a></li>
+              {% if settings.DASK_DASHBOARD_URL %}
+              <li><a href="{{ settings.DASK_DASHBOARD_URL }}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-gauge-high w-5 text-zinc-400 mr-1.5"></i> {% trans "Dask Status" %}</a></li>
+              {% endif %}
               <div class="my-1 border-t border-zinc-100 dark:border-zinc-700"></div>
               {% endif %}
               <li><a href="#" data-action="showAbout" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-circle-info w-5 text-zinc-400 mr-1.5"></i> {% trans "About" %}</a></li>
@@ -436,8 +438,8 @@
   {% block modal %}
   {% endblock modal %}
   {% block javascript %}
-  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261203_3" type="text/javascript"></script>
-  <script src="{% static 'js/orochi_csp.js' %}?v=20261203_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261209_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_csp.js' %}?v=20261209_1" type="text/javascript"></script>
   <script src="{% static 'js/sweetalert2.all.min.js' %}"></script>
   <script src="{% static 'js/flowbite.min.js' %}"></script>
   <script src="{% static 'js/htmx/htmx.min.js' %}" type="text/javascript" language="javascript"></script>
@@ -472,7 +474,7 @@
     "operationsUrl": "{% url 'website:operations' %}",
     "auditUrl": "{% url 'website:audit_log' %}"{% endif %}
   }</script>
-  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261203_3" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261209_1" type="text/javascript"></script>
   {% endif %}
   {% endblock javascript %}
   {% block flash_toasts %}

@@ -7,7 +7,7 @@ from django.urls import reverse
 from guardian.shortcuts import assign_perm
 
 from orochi.website.ioc import ioc_pivot
-from orochi.website.models import Case, Dump, DumpIOC, Evidence, Host, Watchlist
+from orochi.website.models import Case, DetectionRule, Dump, DumpIOC, Evidence, Host
 
 pytestmark = pytest.mark.django_db
 IP = "185.220.101.7"
@@ -48,9 +48,9 @@ def test_pivot_page_and_save_as_watchlist(client, user, sightings):
 
     resp = client.post(url, {"value": IP})
     assert resp.status_code == 302
-    assert Watchlist.objects.get(owner=user).query == IP
+    assert DetectionRule.objects.get(mode=DetectionRule.MODE_WATCH, owner=user).query == IP
     client.post(url, {"value": IP})
-    assert Watchlist.objects.filter(owner=user).count() == 1
+    assert DetectionRule.objects.filter(mode=DetectionRule.MODE_WATCH, owner=user).count() == 1
 
 
 def test_readonly_cannot_create_watchlist(client, readonly_user, sightings):

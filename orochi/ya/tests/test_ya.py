@@ -226,22 +226,60 @@ def test_compile_default_yara_rule_helper(admin, tmp_path, monkeypatch):
     assert CustomRule.objects.filter(user=admin, path=str(default_path)).exists()
 
 
-def test_sync_rules_to_workers_helper(monkeypatch):
+def test_sync_rules_to_workers_helper(settings):
     """Test orochi.ya.rules_sync.sync_rules_to_workers with mocked Dask client."""
-    from orochi.ya.rules_sync import sync_rules_to_workers
+    from extra_settings.models import Setting
 
+    from orochi.ya.rules_sync import _verify_worker_rules, sync_rules_to_workers
+
+    expected_path = Setting.get("DEFAULT_YARA_RULE_PATH") or "/yara/default.yara"
+    settings.DASK_SCHEDULER_URL = "tcp://scheduler:8786"
     mock_client = MagicMock()
     mock_client.scheduler_info.return_value = {"workers": {"tcp://worker1:8786": {}, "tcp://worker2:8786": {}}}
-    mock_client.gather.return_value = [
-        {"status": "ok", "path": "/yara/default.yara", "size_bytes": 1024},
-        {"status": "ok", "path": "/yara/default.yara", "size_bytes": 1024},
-    ]
+    mock_client.run.return_value = {
+        "tcp://worker1:8786": {"status": "ok", "path": expected_path, "size_bytes": 1024},
+        "tcp://worker2:8786": {"status": "ok", "path": expected_path, "size_bytes": 1024},
+    }
 
-    with patch("dask.distributed.Client", return_value=mock_client):
+    with patch("dask.distributed.Client", return_value=mock_client) as mock_cls:
         res = sync_rules_to_workers()
         assert res["worker_count"] == 2
         assert res["status"] == "synchronized"
         assert len(res["workers"]) == 2
+        mock_cls.assert_called_once_with("tcp://scheduler:8786", timeout="5s")
+        mock_client.run.assert_called_once_with(_verify_worker_rules, expected_path)
+        mock_client.close.assert_called_once()
+
+
+def test_sync_rules_to_workers_requires_scheduler_url(settings):
+    """If DASK_SCHEDULER_URL is unset, do not call Client(None) (would spawn a LocalCluster)."""
+    from orochi.ya.rules_sync import sync_rules_to_workers
+
+    settings.DASK_SCHEDULER_URL = ""
+    with patch("dask.distributed.Client") as mock_cls:
+        res = sync_rules_to_workers()
+        assert res["status"] == "error"
+        assert res["worker_count"] == 0
+        mock_cls.assert_not_called()
+
+
+def test_verify_worker_rules_checks_header_and_skips_full_deserialize_for_large_files(tmp_path):
+    """Large compiled files (> 1 MiB) are validated via header + size without stalling workers."""
+    from orochi.ya.rules_sync import _verify_worker_rules
+
+    assert _verify_worker_rules(str(tmp_path / "missing.yara"))["status"] == "missing"
+
+    large_ok = tmp_path / "large_ok.yara"
+    large_ok.write_bytes(b"YARA-X" + b"\x00" * (1024 * 1024 + 64))
+    with patch("yara_x.Rules.deserialize_from") as mock_deser:
+        res = _verify_worker_rules(str(large_ok))
+        assert res["status"] == "ok"
+        assert res["size_bytes"] == 1024 * 1024 + 70
+        mock_deser.assert_not_called()
+
+    large_bad = tmp_path / "large_bad.yara"
+    large_bad.write_bytes(b"NOTYAR" + b"\x00" * (1024 * 1024 + 64))
+    assert _verify_worker_rules(str(large_bad))["status"] == "error"
 
 
 def test_api_list_yara_feeds(client, admin):
@@ -437,8 +475,8 @@ def test_yara_forensic_toolkit_and_endpoints(client, admin, dump, plugin, settin
         ),
         content_type="application/json",
     )
-    assert resp_db.status_code == 200, resp_db.json()
-    assert resp_db.json()["matched_rows"] >= 1
+    assert resp_db.status_code == 400
+    assert "/api/hunts/" in resp_db.json()["errors"]
 
     # 5. Generate YARA rule from malfind hexdump and save to personal ruleset
     resp_gen = client.post(

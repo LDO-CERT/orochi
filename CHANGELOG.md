@@ -2,61 +2,36 @@
 <details open>
   <summary><b>OROCHI 2.8.3</b> (unreleased)</summary>
 
-  ### New Features
+  ### Highlights
+  * **Unified Detection Rules Hub & Engine (`/rules-hub/`, `/api/detection-rules/`)**: new canonical `DetectionRule` model and `rules_engine/` unifying Triage (Sigma), Reactive Watchlists, Standing Hunts, and Suppression Rules with centralized validation (`safe_regex`, YARA-X, Sigma YAML, RBAC visibility `private`/`team`/`global`), resilient `WatchlistHit` snapshots (`row_sha256` + `row` JSON surviving plugin re-runs), 1-click **Hunt** from any rule, and `orochi-automation-pack/v2` support. Legacy tables (`Watchlist`, `HuntingRule`, `TriageSuppressionRule`) are migrated and physically dropped (`0111`–`0112`) while preserving all existing REST/UI endpoints (`/watchlists`, `/triage/suppressions`, `/api/watchlists/`, `/api/triage/suppressions/`, `orochi-automation-pack/v1`).
+  * **Triage Workbench & Governance**: transactional triage with stable SHA-256 `fingerprint` findings, bulk actions & case promotion (`POST /api/dumps/{index}/triage/bulk`), and a dedicated **Suppression Rules** page (`/triage/suppressions`, API `/api/triage/suppressions/`) with host/case/global scopes and default expiry (`TRIAGE_SUPPRESSION_DEFAULT_DAYS`, default 90; global rules reserved to Admins).
+  * **Retro-Hunt, Standing Hunts & Cross-Dump IOC Pivot**: background text/YARA/Sigma hunting across all visible dumps (`/hunt/`, `/api/hunts/`, 10,000-hit SQL cap, sharded per dump on Dask workers with per-user concurrency cap `MAX_CONCURRENT_HUNTS_PER_USER`) with optional recurring schedule (`1h`/`6h`/`24h`, incremental scans via `standing_hunts` periodic job) and promotion to case evidence, watchlists, or hunting rules; cross-dump IOC correlation at `/ioc/<type>/pivot`.
+  * **Automatic IOC Extraction, Threat Intel IOC Feeds (`PR-1`) & Structured Events (`orochi.event/v1`)**: indicators are extracted in bulk automatically when a plugin finishes and matched via SQL join against enabled IOC Watchlists (`DetectionRule(engine="ioc")`) fed by **MISP JSON, STIX 2.1, or CSV** feeds (`feed_pull` periodic job, `Indicator.source`/`valid_until`/`tlp`) with aging and automatic **TLP propagation** onto matched dumps (audited); SIEM and webhook receivers get one deduplicated `orochi.event/v1` document per occurrence via the transactional `EventDelivery` outbox with exponential backoff, per-service `Service.event_types` filters, and an **Operations** control plane (`/operations`: service filters, payload inspector, single/bulk retry, and dead-letter alerts to superusers).
+  * **Fleet Hosts, Golden Baseline, Team Playbooks & Workflow Viewer**: Fleet Host Directory (`/hosts/`) with `[PRIORITY]` alerts on high-criticality hosts and **Host Baseline** ("Set as Baseline" / "Diff vs Baseline" on `/host/<id>/`, emitting `host.baseline_drift` events on drift); private/team/global playbooks with `orochi-automation-pack/v1` export/import; live **Workflow Run Viewer** (`/playbooks/run/<id>`, `GET /api/playbooks/runs/{id}`).
+  * **Operations Scheduler & Dask Fair Scheduling**: `cron` service enabled by default in Compose/Swarm with heartbeat monitoring and new jobs (`stalled_results`, `integrity_sweep`, `log_retention`, `standing_hunts`, `feed_pull`); Dask tasks support explicit priority classes (`100` interactive, `50` normal, `10` background) and optional `DASK_TASK_RESOURCES`.
+  * **TLP 2.0 / PAP & Service Accounts**: TLP/PAP markings propagated from dumps to cases and all exports, blocking external forwarding for `OROCHI_TLP_BLOCK_EXTERNAL` (default `red`, `amber+strict`) with full auditing; case-scoped non-interactive service accounts (`manage.py create_service_account` / `POST /api/admin/service-accounts`), token `last_used_ip`, and `admin` token scope restricted to superusers.
+  * **Annotations, Row Chips & Default Reports**: row annotations survive plugin re-runs via row hashes (orphans shown in **Run History**); Watchlist and Retro-Hunt hits render via unified `{% row_chips %}` with expandable JSON; default DOCX/HTML `ReportTemplate` rows are auto-seeded on `post_migrate`.
+  * **`orochi-client` 0.2.0**: adds triage, Retro-Hunt, workflow runs, automation packs, watchlists, hosts, TLP/PAP case updates, and service accounts.
 
-  #### Detection & Triage
-  * **Transactional triage with stable findings**: a triage evaluation runs in one transaction under a per-dump lock, and automatic requests for the same dump are coalesced. Findings are upserted by a `fingerprint` (SHA-256 of rule, entity and canonical row), so a finding seen again keeps its id, disposition and case link. Sigma hunting rules stream each result once.
-  * **Triage bulk actions & case loop**: select findings (**Select visible**) and mark them false positive, accepted, escalated or open, or add them to a case, with a single risk recalculation. Promoted findings show an **In case X** badge and are marked escalated. New `POST /api/dumps/{index}/triage/bulk` (by id or fingerprint).
-  * **Retro-Hunt** (`/hunt/`): one text, YARA or Sigma query over every row of every dump you can see (optionally one host or case), run in the background with live progress. Hits are stored up to 10,000, and the run says when that cap is reached. Hits can be promoted to case evidence, saved as a watchlist or turned into a hunting rule (analysts' rules start disabled). API `/api/hunts/`.
-  * **Cross-dump IOC pivot** (`/ioc/<type>/pivot?value=`): every visible dump and case where an indicator was seen, with a one-click watchlist.
+  ### Security
+  * **IOC feed SSRF guard**: `feed_url` on IOC rules must be a public `https://` URL (no loopback, private, link-local or metadata addresses), re-checked at every `feed_pull`; redirects are not followed and feed bodies are capped at 20 MiB.
+  * **Bounded regex engine (`OROCHI_REGEX_TIMEOUT_MS`, default 50 ms)**: Sigma `|re`, CTF criteria, and workflow `Filter rows` reject unsafe nested quantifiers on save and enforce per-search timeouts with a per-worker circuit breaker.
+  * **Private OpenAPI, atomic rate limiter & per-route CSP**: `/api/docs` and `/api/openapi.json` require authentication by default (`API_PUBLIC_SCHEMA=False`); `APIRateLimitMiddleware` uses atomic Redis counters (`API_RATE_LIMIT_TRUSTED_PROXY` for `X-Forwarded-For`); `ContentSecurityPolicyMiddleware` enforces CSP on clean routes (`CSP_ENFORCE_PATHS`).
+  * **XSS, IDOR, redirect & URL redaction hardening**: shared `OrochiSafe` sanitizer and same-site URL guard; fixed IDOR on `/ya/detail?pk=`; watchlist POST open-redirect fix; URL tokens redacted from SIEM/webhook/Slack errors; Slack honours `Service.verify_ssl` and skips empty URLs; `NullCharacterMiddleware` returns `400` on `%00`; non-numeric PK params return `400`/`404` instead of `500`.
 
-  #### Governance & Security
-  * **TLP 2.0 / PAP marking** on cases and dumps (default `OROCHI_DEFAULT_TLP`/`OROCHI_DEFAULT_PAP`, *green*). The effective marking of a case is the most restrictive of its dumps. Exports carry it (STIX markings, MISP tags, TheHive tlp/pap, SIEM fields, Markdown/PDF banner, case bundle). The levels in `OROCHI_TLP_BLOCK_EXTERNAL` (default `red`, `amber+strict`) cannot be sent to MISP, TheHive, Cortex, sandboxes, SIEM or a remote LLM; every attempt is audited.
-  * **Unified privileges & service accounts**: the token `admin` scope is reserved to superusers, and one privilege check covers the website, the API and the tasks. `manage.py create_service_account` / `POST /api/admin/service-accounts` create non-interactive accounts limited to chosen cases, with a scoped token. API tokens record the last IP they were used from.
-  * **Annotations survive re-runs**: before a re-run replaces the rows of a plugin, their annotations are kept with the row's hash and re-attached to the identical new row. Annotations whose row is gone stay visible as *orphaned* in **Run History**, and the re-run dialog says how many annotations are affected.
+  ### Fixes, Performance & CI
+  * **PostgreSQL `pg_trgm` value index & bulk IOC upserts**: migration `0107_value_trgm_index` indexes scalar JSONB values (`orochi_jsonb_values_text`) for fast substring search without matching JSON keys; IOC extraction and indicator sync now run in bulk O(1) queries.
+  * **URL normalization & UI polish**: trailing-slash/alias redirects (`/operations/`, `/audit/`, `/watchlists/`, `/playbooks/`, `/playbooks/workflow/`, `/triage/suppressions/`, `/symbols`, `/ctf/`, `/users/<username>/`), configurable `DASK_DASHBOARD_URL`, styled `403.html` on unauthorized dump views, fixed `/iocs` footer counters, Suppress `<dialog>` with required `reason`, masked private case badge (`In a case`), safe clickable internal links in toasts, full arrow-key navigation in `Ctrl+K`, contextual `[TLP:...]` page titles, and updated `volatility3` to `2.29.0`.
+  * **Fixes, Cleanups & CI**: removed deprecated `db_artifacts` YARA mode (returns `400` pointing to `POST /api/hunts/`); refactored `DumpAdmin.get_auth_users` to a single `get_users_with_perms` query; improved `/process-tree` initial auto-fit zoom (`>= 0.55`); added standalone `base.html` wrappers for direct non-HTMX navigation to `/recycle_bin` and `/case/<pk>/ctf`; fixed Operations Dask status, Activity Center job statuses, and unified case dump resolution; pinned `aquasecurity/trivy-action` to v0.36.0 (`CRITICAL` SARIF) and enabled Nginx Debian security updates at build time.
 
-  #### Operations
-  * **Scheduler on by default**: a `cron` service in `docker-compose.yml` and `docker-compose-swarm.yml` runs `run_scheduled_jobs --loop`. **Operations** shows each job's next run and warns when the scheduler heartbeat is missing.
-  * **New maintenance jobs**: `stalled_results` (plugin runs still running after `STALLED_RESULT_HOURS`, default 6, are marked failed), `integrity_sweep` (re-hashes the dump verified least recently) and `log_retention` (task logs older than `TASKLOG_RETENTION_DAYS`, default 90; audit events only if `AUDIT_RETENTION_DAYS` is set).
-  * **Fleet Host Directory** (`/hosts/`): every visible host with its dumps, maximum and latest risk, and last diff, with filters by name, criticality and tag, and delete. On hosts with criticality *high*, triage notifications are flagged `[PRIORITY]` and include Medium findings.
-
-  #### Automation
-  * **Team playbooks & automation packs**: playbooks can be *private*, *team* or *global* (global for admins only). **Export/Import** moves playbooks, watchlists and, for admins, hunting and suppression rules between instances as an `orochi-automation-pack/v1` JSON file, with a dry run (`/api/playbooks/pack/export`, `/api/playbooks/pack/import`).
-  * **Workflow run viewer** (`/playbooks/run/<id>`): the graph of a workflow run, with each block coloured by what it did (done, yes/no branch, waiting, error, not reached), the execution log and earlier runs. It refreshes every 3 seconds while running, and **View run** on the dump's Playbooks page opens it.
-
-  #### API & Python client
-  * `GET /api/playbooks/runs/{id}`: state of a workflow run for token clients (per-node state and log).
-  * The triage report returns each finding's `fingerprint`, `status`, `disposition_note` and `case_id`/`case_finding_id`.
-  * **`orochi-client` 0.2.0**: triage (`get_triage`, `triage_bulk`, `set_triage_disposition`), Retro-Hunt (`start_hunt`, `wait_for_hunt`, `get_hunt_hits`), `get_workflow_run`, automation packs, watchlists, hosts, `update_case` (TLP/PAP), `create_service_account`. New CLI commands: `triage`, `hunt`, `pack`, `playbook run-status`.
-
-  #### Events & IOCs
-* **IOCs extracted automatically**: when a plugin result finishes, its indicators (public IPs, hashes, YARA matches, URLs, domains) are added to the dump's IOC Hub at once, before workflows advance. Opening the IOC tab is no longer needed, so the workflow blocks `enrich_iocs` and `malicious_iocs` work on unattended dumps. Background enrichment first catches up results processed before the upgrade.
-* **Structured events `orochi.event/v1`** for webhooks and SIEM: every notification is one document with `schema`, `id`, `type` (`triage.findings`, `watchlist.hit`, `workflow.notify`, `hunt.finished`, `dump.status`, `task.finished`, ...), `severity`, `dump` (with host, criticality, TLP/PAP, risk), `case`, `findings` (with `fingerprint`), `url` and `data`. Webhook bodies keep the old `event`, `title`, `message` and `user` keys and add the `X-Orochi-Event-Schema` and `X-Orochi-Event-Type` headers.
-* **Behaviour change:** the SIEM receives each event once, asynchronously, instead of once per user who could see the dump. Retro-hunts that finish are now sent too.
-* **Event filter per service**: `Service.event_types` (Admin > Services) lists the types a Webhook or SIEM receives (`triage.*` matches a family; empty = all).
-* `OROCHI_BASE_URL` (e.g. `https://orochi.example`) makes the event `url` absolute.
-
-  #### Triage governance
-  * **Suppression rules page** (`/triage/suppressions`, API `/api/triage/suppressions/`, client `list_suppressions`/`update_suppression`): the rules you can see with their state and suppressed findings; revoke, reactivate and change the expiry of the rules you manage.
-  * **Behaviour change:** global suppression rules are reserved to the Admin role (analysts get host and case rules), and new rules expire after `TRIAGE_SUPPRESSION_DEFAULT_DAYS` (default 90, `0` = never). An identical active rule is reused instead of being duplicated.
-  * A new, revoked, reactivated or re-dated rule is re-applied in the background to every dump of its scope; the daily `retention` job reopens the findings of expired rules.
-  * The one-click **Suppress** button picks the dump's host, else its only case, else (admins) global, and is hidden when no scope is allowed.
-  * `MISP_EVENT_DISTRIBUTION` sets the distribution of MISP events (default `0`, organisation only), capped by the TLP.
-
-  #### Fixes & cleanups
-  * **Case-scoped suppression rules** can now be created: the triage bulk bar has a suppression choice (this host, the selected case, everywhere) and the disposition API takes `suppression_case_id`. The case must be linked to the dump. A host-scoped rule on a dump without host is refused instead of being saved without effect.
-  * One definition of "the dumps of a case" (evidence and case folder) for sharing, TLP/PAP, SIEM and ticketing export, retro-hunts and suppressions; the case report also includes the dumps of its graph nodes.
-  * **Retro-Hunt** and **Hosts** are in the desktop navigation bar (icons, with labels from 1680 px).
-  * Removed the unused `index_result_values_task` (search vectors are generated by PostgreSQL).
-  * **Operations** showed Dask as *Disconnected* even with workers connected; it now shows the active workers.
-  * The **Activity Center** showed periodic jobs, webhooks and audit entries that succeeded as *Failed*; they are now *Completed* (also in the status filters).
-  * Importing an automation pack where nothing would be created no longer asks for confirmation.
-
-  ### Upgrade notes
-  * Migrations `website 0100`–`0105` and `users 0008`: the triage fingerprint migration removes duplicate findings, keeping the ones with a disposition. The annotation migration records the result and hash of existing annotations.
-  * The new `cron` container needs the same image and environment as `django_wsgi`. If you already run `run_scheduled_jobs` from the host crontab, remove that entry.
-  * `ValueAnnotation.value_id` can now be `null` in the API (orphaned annotations).
-  * Webhook and SIEM receivers: the body is now the `orochi.event/v1` document. The old keys are still there, but a SIEM that counted one event per user now gets one per occurrence. Set `OROCHI_BASE_URL` to get absolute links.
+  ### Upgrade Notes
+  * **Migrations**: `website 0100`–`0113` (including `EventDelivery`, concurrent `pg_trgm` index, `Host.baseline_dump`, standing `HuntRun`, `DetectionRule`, FK repointing, removal of legacy `Watchlist`/`HuntingRule`/`TriageSuppressionRule` tables, and `Indicator` feed `source`/`valid_until`/`tlp`) and `users 0008`. Rebuild images for the new `regex` dependency.
+  * **Breaking / Behaviour changes**:
+    * `/api/docs` and `/api/openapi.json` require auth unless `API_PUBLIC_SCHEMA=True`.
+    * Webhook/SIEM receivers now receive one `orochi.event/v1` event per occurrence (not one per user); set `OROCHI_BASE_URL` for absolute links.
+    * Global suppression rules are Admin-only; `ValueAnnotation.value_id` may be `null` for orphaned annotations.
+    * Remove any host crontab for `run_scheduled_jobs` when using the new `cron` service.
+    * Pre-existing Sigma/workflow/CTF regexes violating the new ReDoS limits are skipped until updated.
 
 </details>
 

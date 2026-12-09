@@ -81,7 +81,7 @@ def notify_new_serious_findings(dump: Dump, detections: list) -> None:
         from guardian.shortcuts import get_users_with_perms
 
         from orochi.website.notifier import bold, notify_user
-        from orochi.website.signals import _safe_async_external_notifications
+        from orochi.website.signals import notify_external_safely
 
         counts = Counter(d.severity for d in detections)
         summary = ", ".join(f"{counts[s]} {s}" for s in NOTIFY_SEVERITIES_CRITICAL_HOST if counts.get(s))
@@ -108,32 +108,33 @@ def notify_new_serious_findings(dump: Dump, detections: list) -> None:
                 data={"counts": dict(counts), "priority": bool(critical_host)},
             )
         )
-        for user in get_users_with_perms(dump, only_with_perms_in=["can_see"]):
+        users = list(get_users_with_perms(dump, only_with_perms_in=["can_see"]))
+        for user in users:
             notify_user(user, message, html=True, kind="finding")
-            _safe_async_external_notifications(user, title, message, "finding", event=event)
+        notify_external_safely(users, title, message, "finding", event=event)
     except Exception as exc:
         logger.warning("Triage finding notification for dump %s not sent: %s", dump.pk, exc)
 
 
 def active_suppression_rules_for_dump(dump: Dump) -> list:
-    """Return active, non-expired TriageSuppressionRules scoped to ``dump`` (global, host, or linked cases)."""
+    """Return active, non-expired suppression DetectionRules scoped to ``dump`` (global, host, or linked cases)."""
     from django.db.models import Q
     from django.utils import timezone
 
     from orochi.website.case_sharing import dump_case_ids
-    from orochi.website.models import TriageSuppressionRule
+    from orochi.website.models import DetectionRule
 
     now = timezone.now()
     case_ids = dump_case_ids(dump)
 
-    scope_q = Q(scope=TriageSuppressionRule.SCOPE_GLOBAL)
+    scope_q = Q(scope=DetectionRule.SCOPE_GLOBAL)
     if dump.host_id:
-        scope_q |= Q(scope=TriageSuppressionRule.SCOPE_HOST, host_id=dump.host_id)
+        scope_q |= Q(scope=DetectionRule.SCOPE_HOST, host_id=dump.host_id)
     if case_ids:
-        scope_q |= Q(scope=TriageSuppressionRule.SCOPE_CASE, case_id__in=case_ids)
+        scope_q |= Q(scope=DetectionRule.SCOPE_CASE, case_id__in=case_ids)
 
     return list(
-        TriageSuppressionRule.objects.filter(is_active=True)
+        DetectionRule.objects.filter(mode=DetectionRule.MODE_SUPPRESS, enabled=True)
         .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
         .filter(scope_q)
     )

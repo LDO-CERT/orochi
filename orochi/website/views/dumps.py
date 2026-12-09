@@ -97,6 +97,9 @@ from orochi.website.views.hubs import (
 
 logger = logging.getLogger(__name__)
 
+# Dump indexes accepted in the ``pks`` segment of ``api/dumps/<pks>/plugin/<name>/execute``
+_INDEX_RE = re.compile(r"[A-Za-z0-9_.-]+")
+
 
 def _views_pkg():
     """The ``orochi.website.views`` package, so tests can patch helpers exposed there."""
@@ -118,7 +121,10 @@ def parameters(request):
 
     from orochi.website.models import ValueAnnotation
 
-    indexes = request.GET.getlist("selected_indexes[]")
+    indexes = [i for i in request.GET.getlist("selected_indexes[]") if i]
+    if not plugin_name or "/" in plugin_name or not indexes or not all(_INDEX_RE.fullmatch(i) for i in indexes):
+        # The form posts to /api/dumps/<pks>/plugin/<name>/execute: without both it cannot be built (was HTTP 500)
+        return HttpResponseBadRequest("Select at least one dump and a plugin.")
     context = {
         "form": ParametersForm(dynamic_fields=get_parameters(plugin_name)),
         "plugin_name": plugin_name,
@@ -127,9 +133,7 @@ def parameters(request):
         # U3: the re-run replaces the rows; annotations follow identical rows, the others become orphaned
         "annotation_count": ValueAnnotation.objects.filter(
             result__plugin__name=plugin_name, result__dump__index__in=indexes, value__isnull=False
-        ).count()
-        if plugin_name
-        else 0,
+        ).count(),
     }
 
     if getattr(request, "htmx", False):

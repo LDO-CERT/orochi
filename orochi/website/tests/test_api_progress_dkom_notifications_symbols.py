@@ -132,7 +132,7 @@ def test_html_notification_converters_linear_on_adversarial_input():
     assert html_to_slack_mrkdwn("<b " * 20000) == ""
 
 
-def test_critical_finding_triggers_notification_respecting_preferences(admin):
+def test_critical_finding_triggers_notification_respecting_preferences(admin, django_capture_on_commit_callbacks):
     """Regression test (#1566): Critical finding notifies enabled channels and skips disabled ones."""
     admin.enable_notifications = True
     admin.notify_via_webhook = True
@@ -145,11 +145,9 @@ def test_critical_finding_triggers_notification_respecting_preferences(admin):
     case = Case.objects.create(name="Incident 42", user=admin)
     with (
         patch("orochi.website.signals.notify_user"),
-        patch("orochi.website.signals.close_old_connections"),
-        patch("orochi.website.signals.threading.Thread") as mock_thread,
-        patch("orochi.website.notifications.requests.post") as mock_post,
+        patch("orochi.website.notifications.requests.post", return_value=MagicMock(status_code=200)) as mock_post,
+        django_capture_on_commit_callbacks(execute=True),
     ):
-        mock_thread.side_effect = lambda target=None, *args, **kwargs: MagicMock(start=target)
         Finding.objects.create(
             case=case,
             severity="Critical",
@@ -235,3 +233,16 @@ def test_symbol_assistant_retry_unsatisfied_plugins(admin, dump):
     assert r1.result == RESULT_STATUS_RUNNING
     assert r2.result == RESULT_STATUS_SUCCESS
     mock_submit.assert_called_once()
+
+
+def test_html_notification_converters_keep_slack_marks_balanced():
+    """Unclosed or stray formatting tags never leave a lone mrkdwn mark; links and entities become plain text."""
+    from orochi.website.notifications import html_to_plain_text
+
+    assert html_to_slack_mrkdwn("<b>bold") == "*bold*"
+    assert html_to_slack_mrkdwn("</b>text") == "text"
+    assert html_to_slack_mrkdwn("<b><i>x</b> y") == "*_x_* y"
+    assert html_to_slack_mrkdwn("a<br/>b") == "a\nb"
+    message = "Watchlist <b>ps</b>: 2 in <b>a&amp;b</b><br><a href='/watchlists?watchlist=1'>Open watchlist</a>"
+    assert html_to_plain_text(message) == "Watchlist ps: 2 in a&b\nOpen watchlist"
+    assert html_to_plain_text("PID < 4 & 5 > 3") == "PID < 4 & 5 > 3"

@@ -831,11 +831,26 @@ def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None)
 
 @task(queue_name="default")
 def deliver_event_task(event: dict):
-    """Forward one orochi.event/v1 document to the SIEM, once per occurrence (R4)."""
-    from orochi.website.events import deliver_to_siem
+    """Queue one orochi.event/v1 document in the outbox (kept for tasks queued before A2)."""
+    from orochi.website.event_outbox import queue_event_deliveries
 
-    res = deliver_to_siem(event)
-    return {"event": event.get("id"), "type": event.get("type"), "siem": None if res is None else res.get("success")}
+    return {"event": event.get("id"), "type": event.get("type"), "queued": queue_event_deliveries(event)}
+
+
+@task(queue_name="default", priority=50)
+def deliver_event_delivery_task(delivery_pk: int):
+    """Send one outbox row (event x service) now; failures are retried by the scheduler (A2)."""
+    from orochi.website.event_outbox import deliver
+
+    return {"delivery": delivery_pk, "status": deliver(delivery_pk)}
+
+
+@task(queue_name="default")
+def send_personal_notifications_task(user_pks: list, title: str, message: str, event_type: str = "dump"):
+    """Slack and email notifications of one occurrence, for every user who asked for them (A2)."""
+    from orochi.website.notifications import send_personal_notifications
+
+    return {"sent": send_personal_notifications(user_pks, title, message, event_type)}
 
 
 @task(queue_name="default")
@@ -1173,10 +1188,12 @@ def on_result_finished_task(result_pk: int | str):
 @task(queue_name="default")
 def retro_run_watchlist_task(watchlist_pk: int | str):
     """Run a watchlist on the existing results of the dumps its owner can see (audit B3)."""
-    from orochi.website.models import Watchlist
+    from orochi.website.models import DetectionRule
     from orochi.website.watchlists import retro_run
 
-    watchlist = Watchlist.objects.filter(pk=watchlist_pk).select_related("owner").first()
+    watchlist = (
+        DetectionRule.objects.filter(pk=watchlist_pk, mode=DetectionRule.MODE_WATCH).select_related("owner").first()
+    )
     return {"watchlist_pk": watchlist_pk, "new_hits": retro_run(watchlist) if watchlist else 0}
 
 
@@ -1188,10 +1205,18 @@ def reapply_suppression_rule_task(rule_pk: int):
     return reapply_rule(rule_pk)
 
 
-@task(queue_name="default")
+@task(queue_name="default", priority=10)
 def run_hunt_task(run_pk: int):
-    """Run a retro-hunt (P2) in the background."""
+    """Run a retro-hunt (P2/ARC-2) in the background (low priority)."""
     from orochi.website.hunting import run_hunt
 
     run = run_hunt(run_pk)
     return {"run_pk": run.pk, "status": run.status, "hits": run.hits_count}
+
+
+@task(queue_name="default", priority=10)
+def run_hunt_shard_task(run_pk: int, dump_pk: int):
+    """Scan one dump shard of a distributed retro-hunt (ARC-2)."""
+    from orochi.website.hunting import run_hunt_dump_shard
+
+    return run_hunt_dump_shard(run_pk, dump_pk)

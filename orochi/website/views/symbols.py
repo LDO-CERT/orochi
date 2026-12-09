@@ -1,7 +1,7 @@
 import logging
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseForbidden, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -18,6 +18,7 @@ from orochi.website.models import (
     Dump,
 )
 from orochi.website.views.common import (
+    forbidden_response,
     is_admin,
     is_not_readonly,
     role_required,
@@ -34,7 +35,7 @@ def banner_symbols(request):
     """Return suggested banner and a button to download item with Smart Symbol Assistant diagnosis."""
     dump = get_object_or_404(Dump, index=request.GET.get("index"))
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     from orochi.website.symbols_assistant import diagnose_symbols
 
     diagnosis = diagnose_symbols(dump)

@@ -37,44 +37,44 @@ def default_expires_at():
 
 def can_use_scope(user, scope: str) -> bool:
     """Global rules belong to the Admin role; any user who can triage may create host and case rules."""
-    from orochi.website.models import TriageSuppressionRule
+    from orochi.website.models import DetectionRule
     from orochi.website.roles import ROLE_ADMIN, ROLE_READONLY, get_user_role
 
     role = get_user_role(user)
     if role == ROLE_READONLY:
         return False
-    if scope == TriageSuppressionRule.SCOPE_GLOBAL:
+    if scope == DetectionRule.SCOPE_GLOBAL:
         return role == ROLE_ADMIN
     return True
 
 
 def can_manage_rule(user, rule) -> bool:
     """Admins manage every rule; other users the host and case rules they created."""
-    from orochi.website.models import TriageSuppressionRule
+    from orochi.website.models import DetectionRule
     from orochi.website.roles import ROLE_ADMIN, ROLE_READONLY, get_user_role
 
     role = get_user_role(user)
     if role == ROLE_ADMIN:
         return True
-    if role == ROLE_READONLY or rule.scope == TriageSuppressionRule.SCOPE_GLOBAL:
+    if role == ROLE_READONLY or rule.scope == DetectionRule.SCOPE_GLOBAL:
         return False
-    return rule.created_by_id == user.pk
+    return rule.owner_id == user.pk
 
 
 def visible_rules(user):
     """Rules a user may list: all for admins; otherwise global ones and those on visible hosts or cases."""
     from orochi.website.hosts import visible_hosts
-    from orochi.website.models import Case, TriageSuppressionRule
+    from orochi.website.models import Case, DetectionRule
     from orochi.website.roles import ROLE_ADMIN, get_user_role
 
-    qs = TriageSuppressionRule.objects.select_related("host", "case", "created_by")
+    qs = DetectionRule.objects.filter(mode=DetectionRule.MODE_SUPPRESS).select_related("host", "case", "owner")
     if get_user_role(user) == ROLE_ADMIN:
         return qs
     return qs.filter(
-        Q(scope=TriageSuppressionRule.SCOPE_GLOBAL)
-        | Q(created_by=user)
-        | Q(scope=TriageSuppressionRule.SCOPE_HOST, host__in=visible_hosts(user))
-        | Q(scope=TriageSuppressionRule.SCOPE_CASE, case__in=Case.objects.visible_to(user))
+        Q(scope=DetectionRule.SCOPE_GLOBAL)
+        | Q(owner=user)
+        | Q(scope=DetectionRule.SCOPE_HOST, host__in=visible_hosts(user))
+        | Q(scope=DetectionRule.SCOPE_CASE, case__in=Case.objects.visible_to(user))
     )
 
 
@@ -89,11 +89,11 @@ def rule_state(rule) -> str:
 def scoped_dumps(rule):
     """Dumps a rule covers."""
     from orochi.website.case_sharing import case_dump_ids
-    from orochi.website.models import Dump, TriageSuppressionRule
+    from orochi.website.models import DetectionRule, Dump
 
-    if rule.scope == TriageSuppressionRule.SCOPE_HOST:
+    if rule.scope == DetectionRule.SCOPE_HOST:
         return Dump.objects.filter(host_id=rule.host_id) if rule.host_id else Dump.objects.none()
-    if rule.scope == TriageSuppressionRule.SCOPE_CASE:
+    if rule.scope == DetectionRule.SCOPE_CASE:
         return Dump.objects.filter(pk__in=case_dump_ids(rule.case)) if rule.case_id else Dump.objects.none()
     return Dump.objects.all()
 
@@ -102,9 +102,14 @@ def reapply_rule(rule_pk: int) -> dict:
     """Suppress the matching open findings of the rule's dumps, or release those it suppressed when it no
     longer applies (revoked or expired); recalculates the risk of every dump that changed."""
     from orochi.website.detection.engine import active_suppression_rules_for_dump, recalculate_dump_risk_score
-    from orochi.website.models import Dump, TriageFinding, TriageSuppressionRule
+    from orochi.website.models import DetectionRule, Dump, TriageFinding
 
-    rule = TriageSuppressionRule.objects.select_related("host", "case").filter(pk=rule_pk).first()
+    rule = (
+        DetectionRule.objects.filter(mode=DetectionRule.MODE_SUPPRESS)
+        .select_related("host", "case")
+        .filter(pk=rule_pk)
+        .first()
+    )
     if rule is None:
         return {"suppressed": 0, "released": 0, "dumps": 0}
     changed_dumps: set[int] = set()
@@ -176,10 +181,13 @@ def enqueue_reapply(rule_pk: int) -> None:
 
 def release_expired_rules() -> int:
     """Release the findings still held by rules that expired (run by the daily ``retention`` job)."""
-    from orochi.website.models import TriageSuppressionRule
+    from orochi.website.models import DetectionRule
 
-    expired = TriageSuppressionRule.objects.filter(
-        is_active=True, expires_at__lte=timezone.now(), suppressed_findings__isnull=False
+    expired = DetectionRule.objects.filter(
+        mode=DetectionRule.MODE_SUPPRESS,
+        enabled=True,
+        expires_at__lte=timezone.now(),
+        suppressed_findings__isnull=False,
     ).distinct()
     count = 0
     for rule in expired:
@@ -193,9 +201,9 @@ def update_rule(rule, user, *, action: str, expires_at=None) -> None:
     if not can_manage_rule(user, rule):
         raise PermissionError("You cannot manage this suppression rule.")
     if action == "revoke":
-        rule.is_active = False
+        rule.enabled = False
     elif action == "reactivate":
-        rule.is_active = True
+        rule.enabled = True
         if rule.expires_at and rule.expires_at <= timezone.now():
             rule.expires_at = default_expires_at()
     elif action == "set_expiry":
@@ -204,5 +212,5 @@ def update_rule(rule, user, *, action: str, expires_at=None) -> None:
         rule.expires_at = expires_at
     else:
         raise ValueError(f"Unknown action '{action}'.")
-    rule.save(update_fields=["is_active", "expires_at"])
+    rule.save(update_fields=["enabled", "expires_at"])
     enqueue_reapply(rule.pk)

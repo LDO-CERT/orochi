@@ -5,7 +5,7 @@ import json
 import pytest
 
 from orochi.website.automation_pack import PACK_FORMAT, AutomationPackError, export_pack, import_pack
-from orochi.website.models import HuntingRule, Playbook, Plugin, TriageSuppressionRule, Watchlist
+from orochi.website.models import DetectionRule, Playbook, Plugin
 from orochi.website.playbooks import create_custom_playbook, get_available_playbooks, get_playbook
 
 pytestmark = pytest.mark.django_db
@@ -38,7 +38,13 @@ def test_visibility_controls_who_sees_a_playbook(user, analyst_user, admin, psli
 
 def test_export_then_import_round_trip(user, analyst_user, pslist):
     create_custom_playbook("baseline", "Windows", [pslist.name], user=user, tags=["ir"])
-    Watchlist.objects.create(owner=user, name="ps", query="powershell")
+    DetectionRule.objects.create(
+        owner=user,
+        mode=DetectionRule.MODE_WATCH,
+        engine=DetectionRule.ENGINE_TEXT,
+        name="ps",
+        definition="powershell",
+    )
     pack = export_pack(user)
     assert pack["format"] == PACK_FORMAT
     assert [p["name"] for p in pack["playbooks"]] == ["baseline"]
@@ -74,8 +80,15 @@ def test_rules_need_an_administrator(user, admin):
         import_pack(pack, user)
     report = import_pack(pack, admin)
     assert report["created"]["hunting_rules"] == 1 and report["created"]["suppressions"] == 1
-    assert HuntingRule.objects.filter(slug="enc").exists()
-    assert TriageSuppressionRule.objects.get(rule_id="PROC_X").scope == "global"
+    assert DetectionRule.objects.filter(
+        mode=DetectionRule.MODE_TRIAGE, engine=DetectionRule.ENGINE_SIGMA, slug="enc"
+    ).exists()
+    assert (
+        DetectionRule.objects.get(
+            mode=DetectionRule.MODE_SUPPRESS, engine=DetectionRule.ENGINE_SUPPRESSION, definition="PROC_X"
+        ).scope
+        == "global"
+    )
     assert any("bad" in e for e in report["errors"])
     exported = export_pack(admin)
     assert [r["slug"] for r in exported["hunting_rules"]] == ["enc"]

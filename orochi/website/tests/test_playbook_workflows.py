@@ -100,7 +100,8 @@ def test_builtin_workflow_is_valid(plugins):
         (lambda g: g["nodes"].append({"id": "s2", "type": "start"}), "exactly one Start"),
         (lambda g: g["edges"].append({"from": "scan", "port": "yes", "to": "triage"}), "no 'yes' output"),
         (lambda g: g["nodes"][1]["config"].update(plugins=["windows.nothere.Nope"]), "not installed"),
-        (lambda g: g["nodes"][3]["config"].update(operator="regex", value="("), "invalid regular expression"),
+        (lambda g: g["nodes"][3]["config"].update(operator="regex", value="("), "Invalid regex"),
+        (lambda g: g["nodes"][3]["config"].update(operator="regex", value="(a+)+$"), "nests quantifiers"),
         (lambda g: g["edges"].append({"from": "scan", "port": "out", "to": "start"}), "into the Start"),
     ],
 )

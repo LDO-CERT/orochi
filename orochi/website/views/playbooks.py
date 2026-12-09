@@ -11,6 +11,7 @@ from orochi.website.models import (
     Plugin,
 )
 from orochi.website.views.common import (
+    forbidden_response,
     is_not_readonly,
     user_can_see_dump,
 )
@@ -180,7 +181,7 @@ def dump_playbooks(request, index):
     """View and trigger incident response auto-triage playbooks for a memory dump (Issue #1544)."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.playbooks import (
         get_available_playbooks,
@@ -350,7 +351,7 @@ def workflow_run(request, pk: int):
 
     run = get_object_or_404(PlaybookRun.objects.select_related("dump", "user"), pk=pk)
     if not user_can_see_dump(request.user, run.dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     snapshot = run_snapshot(run)
     if request.GET.get("format") == "json":
         return JsonResponse(snapshot)

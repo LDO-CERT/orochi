@@ -24,6 +24,7 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from orochi.utils.safe_regex import regex_safety_error, safe_search
 from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
 from orochi.website.models import Dump, PlaybookRun, Plugin, Result, Value
 
@@ -178,11 +179,8 @@ def _validate_node(node_id: str, node: dict, operating_system: str) -> list[str]
             errors.append(f"{label}: enter the column to filter on.")
         if cfg.get("operator", "equals") not in FILTER_OPERATORS:
             errors.append(f"{label}: unknown operator.")
-        if cfg.get("operator") == "regex":
-            try:
-                re.compile(str(cfg.get("value", "")))
-            except re.error as exc:
-                errors.append(f"{label}: invalid regular expression ({exc}).")
+        if cfg.get("operator") == "regex" and (regex_error := regex_safety_error(str(cfg.get("value", "")))):
+            errors.append(f"{label}: {regex_error}")
     if node_type == "if":
         if cfg.get("metric") not in IF_METRICS:
             errors.append(f"{label}: choose what to compare.")
@@ -483,7 +481,7 @@ def _row_matches(actual, operator: str, expected) -> bool:
     if operator == "contains":
         return wanted.lower() in text.lower()
     if operator == "regex":
-        return re.search(wanted, text) is not None
+        return safe_search(wanted, text)
     try:
         a, b = float(actual), float(expected)
     except (TypeError, ValueError):

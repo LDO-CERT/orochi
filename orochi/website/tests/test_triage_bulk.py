@@ -98,7 +98,7 @@ def test_single_promote_view_links_back(client, admin, dump, findings):
 
 def test_case_scoped_suppression_needs_a_linked_case(client, admin, dump, findings):
     from orochi.website.detection.engine import active_suppression_rules_for_dump
-    from orochi.website.models import Evidence, TriageSuppressionRule
+    from orochi.website.models import DetectionRule, Evidence
 
     linked = Case.objects.create(name="IR-linked", user=admin)
     Evidence.objects.create(case=linked, dump=dump, name="dump")
@@ -112,18 +112,18 @@ def test_case_scoped_suppression_needs_a_linked_case(client, admin, dump, findin
     assert resp.status_code == 400 and b"not linked" in resp.content
     assert client.post(url, {**base, "case_id": linked.pk}).status_code == 200
 
-    rule = TriageSuppressionRule.objects.get()
+    rule = DetectionRule.objects.get(mode=DetectionRule.MODE_SUPPRESS)
     assert rule.scope == "case" and rule.case == linked and rule.host is None
     assert rule in active_suppression_rules_for_dump(dump)
     assert TriageFinding.objects.get(pk=findings[0].pk).suppressed_by_rule == rule
 
     # Without a suppression scope the bulk action creates no rule.
     client.post(url, {"finding": [findings[1].pk], "bulk_action": "false_positive"})
-    assert TriageSuppressionRule.objects.count() == 1
+    assert DetectionRule.objects.filter(mode=DetectionRule.MODE_SUPPRESS).count() == 1
 
 
 def test_api_single_disposition_with_case_scope(client, admin, dump, findings):
-    from orochi.website.models import Evidence, TriageSuppressionRule
+    from orochi.website.models import DetectionRule, Evidence
 
     case = Case.objects.create(name="IR-api", user=admin)
     Evidence.objects.create(case=case, dump=dump, name="dump")
@@ -133,4 +133,4 @@ def test_api_single_disposition_with_case_scope(client, admin, dump, findings):
     assert client.patch(f"{url}?{query}").status_code == 400
     resp = client.patch(f"{url}?{query}&suppression_case_id={case.pk}")
     assert resp.status_code == 200
-    assert TriageSuppressionRule.objects.get(pk=resp.json()["suppression_rule_id"]).case == case
+    assert DetectionRule.objects.get(pk=resp.json()["suppression_rule_id"]).case == case

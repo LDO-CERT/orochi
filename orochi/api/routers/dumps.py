@@ -71,7 +71,7 @@ from orochi.website.roles import (
 )
 from orochi.website.storage import allowed_upload_source_roots, resolve_path_within, sanitize_filename
 from orochi.website.views import index_f_and_f, is_not_readonly
-from orochi.website.views.common import user_can_see_dump
+from orochi.website.views.common import pk_param, user_can_see_dump
 
 router = Router()
 
@@ -416,8 +416,8 @@ def create_dump(request, payload: DumpIn, upload: UploadedFile | None = File(Non
         if getattr(payload, "folder", None):
             folder_val = str(payload.folder).strip()
             folder = Folder.objects.filter(name=folder_val, user=request.user).first()
-            if not folder and folder_val.isdigit():
-                folder = Folder.objects.filter(id=int(folder_val), user=request.user).first()
+            if not folder and (folder_pk := pk_param(folder_val)):
+                folder = Folder.objects.filter(id=folder_pk, user=request.user).first()
             if not folder:
                 folder, _ = Folder.objects.get_or_create(name=folder_val, user=request.user)
         else:
@@ -428,8 +428,8 @@ def create_dump(request, payload: DumpIn, upload: UploadedFile | None = File(Non
 
             host_val = str(payload.host).strip()
             host_obj = Host.objects.filter(name=host_val).first()
-            if not host_obj and host_val.isdigit():
-                host_obj = Host.objects.filter(id=int(host_val)).first()
+            if not host_obj and (host_pk := pk_param(host_val)):
+                host_obj = Host.objects.filter(id=host_pk).first()
             if not host_obj:
                 host_obj, _ = Host.objects.get_or_create(name=host_val)
         else:
@@ -566,8 +566,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
             if folder_val := payload.get("folder"):
                 folder_val = str(folder_val).strip()
                 folder = Folder.objects.filter(name=folder_val, user=request.user).first()
-                if not folder and folder_val.isdigit():
-                    folder = Folder.objects.filter(id=int(folder_val), user=request.user).first()
+                if not folder and (folder_pk := pk_param(folder_val)):
+                    folder = Folder.objects.filter(id=folder_pk, user=request.user).first()
                 if not folder:
                     folder, _ = Folder.objects.get_or_create(name=folder_val, user=request.user)
                 dump.folder = folder
@@ -580,8 +580,8 @@ def edit_dump(request, pk: str, payload: PatchDict[DumpEditIn]):
 
                 host_val = str(host_val).strip()
                 host_obj = Host.objects.filter(name=host_val).first()
-                if not host_obj and host_val.isdigit():
-                    host_obj = Host.objects.filter(id=int(host_val)).first()
+                if not host_obj and (host_pk := pk_param(host_val)):
+                    host_obj = Host.objects.filter(id=host_pk).first()
                 if not host_obj:
                     host_obj, _ = Host.objects.get_or_create(name=host_val)
                 dump.host = host_obj

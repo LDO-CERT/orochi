@@ -1,10 +1,11 @@
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_http_methods
 
-from orochi.website.views.common import is_not_readonly, role_required
+from orochi.website.views.common import is_not_readonly, pk_param, role_required
 from orochi.ya.forms import EditRuleForm, RuleForm
 from orochi.ya.models import Rule
 
@@ -13,9 +14,9 @@ from orochi.ya.models import Rule
 @login_required
 @role_required(is_not_readonly)
 def detail(request):
-    """Form to edit rule"""
-    pk = request.GET.get("pk")
-    rule = get_object_or_404(Rule, pk=pk)
+    """Form to edit a rule the user can see: public rules or rules of the user's own rulesets (``?pk=``)."""
+    visible = Rule.objects.filter(Q(ruleset__user__isnull=True) | Q(ruleset__user=request.user))
+    rule = get_object_or_404(visible, pk=pk_param(request.GET.get("pk")))
     try:
         with open(rule.path, "rb") as f:
             rule_data = f.read()

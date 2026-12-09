@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static custom_tags %}
 
-{% block title %}Threat Intel & IOC Extraction Hub - {{ dump.name }} - Orochi{% endblock title %}
+{% block title %}[TLP:{{ dump.tlp|upper }}] IOC Hub · {{ dump.name }} — Orochi{% endblock title %}
 
 {% block content %}
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24">

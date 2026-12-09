@@ -102,6 +102,42 @@ def compute_host_diff(before: Dump, after: Dump) -> HostDiff:
     return host_diff
 
 
+def compute_baseline_diff(host: Host, dump: Dump) -> HostDiff | None:
+    """Compare ``dump`` against ``host.baseline_dump`` and emit ``host.baseline_drift`` when drift is found (PR-3)."""
+    baseline = host.baseline_dump
+    if baseline is None or baseline.pk == dump.pk or baseline.host_id != host.pk:
+        return None
+    host_diff = compute_host_diff(baseline, dump)
+    if host_diff.has_changes:
+        try:
+            from django.urls import reverse
+
+            from orochi.website.event_outbox import queue_event_deliveries
+            from orochi.website.events import build_event, emit_event
+
+            url = reverse("website:temporal_diff", kwargs={"index_a": baseline.index, "index_b": dump.index})
+            event = emit_event(
+                build_event(
+                    "host.baseline_drift",
+                    title=f"Baseline drift on {host.name}",
+                    message=f"Dump {dump.name} drifted from baseline {baseline.name}",
+                    severity="High" if host.criticality == "high" else "Medium",
+                    dump=dump,
+                    url=url,
+                    data={
+                        "host": host.name,
+                        "baseline_dump": baseline.index,
+                        "dump": dump.index,
+                        "summary": host_diff.summary,
+                    },
+                )
+            )
+            queue_event_deliveries(event, siem=True, legacy_event="host.baseline_drift")
+        except Exception:
+            logger.debug("host.baseline_drift event skipped", exc_info=True)
+    return host_diff
+
+
 def notify_host_diff(host_diff: HostDiff) -> int:
     """Tell the users who can see both dumps what is new on the host; returns how many were notified."""
     if not host_diff.has_changes:

@@ -32,7 +32,7 @@ from orochi.website.defaults import (
 )
 from orochi.website.models import Dump, Result, TaskLog
 from orochi.website.roles import ROLE_ADMIN, is_platform_admin, is_role_admin
-from orochi.website.views.common import user_can_see_dump
+from orochi.website.views.common import pk_param, user_can_see_dump
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -627,7 +627,8 @@ def retry_task(request, task_id: str, priority: int = 0):
     if task_id.startswith("dump_"):
         ref = task_id.replace("dump_", "", 1)
         # dump_<pk> from the task drawer, dump_<index> from the dump card
-        dump = (Dump.objects.filter(pk=int(ref)) if ref.isdigit() else Dump.objects.filter(index=ref)).first()
+        ref_pk = pk_param(ref)
+        dump = (Dump.objects.filter(pk=ref_pk) if ref_pk else Dump.objects.filter(index=ref)).first()
         if dump is None:
             return Status(404, {"errors": "Dump not found"})
 

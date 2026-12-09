@@ -1090,10 +1090,13 @@
 
         const padX = 80;
         const padY = 80;
-        const scale = Math.max(0.2, Math.min(1.1, Math.min((wrapW - padX) / boxW, (wrapH - padY) / boxH)));
+        const rawScale = Math.min((wrapW - padX) / boxW, (wrapH - padY) / boxH);
+        const scale = Math.max(0.55, Math.min(1.1, rawScale));
         zoom = scale;
-        panX = (wrapW - boxW * scale) / 2 - minX * scale;
-        panY = Math.max(24, (wrapH - boxH * scale) / 2 - minY * scale);
+        const scaledW = boxW * scale;
+        const scaledH = boxH * scale;
+        panX = scaledW <= wrapW - padX ? (wrapW - scaledW) / 2 - minX * scale : 32 - minX * scale;
+        panY = scaledH <= wrapH - padY ? Math.max(24, (wrapH - scaledH) / 2 - minY * scale) : 24 - minY * scale;
         updateTransform();
     }
 

@@ -65,7 +65,7 @@ def test_high_criticality_host_notifies_medium_findings_with_priority(admin, fle
     finding = mock.Mock(severity="Medium", score=10, rule_name="Odd parent", entity="x.exe")
     with (
         mock.patch("orochi.website.notifier.notify_user") as notify,
-        mock.patch("orochi.website.signals._safe_async_external_notifications") as external,
+        mock.patch("orochi.website.signals.notify_external_safely") as external,
     ):
         notify_new_serious_findings(dump, [finding])
     assert notify.called and "[PRIORITY]" in notify.call_args.args[1]

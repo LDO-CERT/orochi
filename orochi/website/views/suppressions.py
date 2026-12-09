@@ -9,8 +9,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from orochi.website.models import TriageSuppressionRule
-from orochi.website.views.common import is_not_readonly
+from orochi.website.models import DetectionRule
+from orochi.website.views.common import is_not_readonly, pk_param
 
 
 def _parse_expiry(value: str):
@@ -36,7 +36,7 @@ def triage_suppressions(request):
 
     rules = visible_rules(request.user)
     if request.method == "POST":
-        rule = get_object_or_404(rules, pk=request.POST.get("rule") or 0)
+        rule = get_object_or_404(rules, pk=pk_param(request.POST.get("rule")))
         action = request.POST.get("action") or ""
         try:
             expiry = _parse_expiry(request.POST.get("expires_at")) if action == "set_expiry" else None
@@ -52,12 +52,12 @@ def triage_suppressions(request):
     scope = request.GET.get("scope") or ""
     now = timezone.now()
     if state == "active":
-        rules = rules.filter(is_active=True).exclude(expires_at__lte=now)
+        rules = rules.filter(enabled=True).exclude(expires_at__lte=now)
     elif state == "expired":
-        rules = rules.filter(is_active=True, expires_at__lte=now)
+        rules = rules.filter(enabled=True, expires_at__lte=now)
     elif state == "revoked":
-        rules = rules.filter(is_active=False)
-    if scope in dict(TriageSuppressionRule.SCOPE_CHOICES):
+        rules = rules.filter(enabled=False)
+    if scope in dict(DetectionRule.SCOPE_CHOICES):
         rules = rules.filter(scope=scope)
     rows = [
         {"rule": r, "state": rule_state(r), "can_manage": can_manage_rule(request.user, r)}
@@ -69,7 +69,7 @@ def triage_suppressions(request):
         {
             "rows": rows,
             "filters": {"state": state, "scope": scope},
-            "scope_choices": TriageSuppressionRule.SCOPE_CHOICES,
+            "scope_choices": DetectionRule.SCOPE_CHOICES,
             "default_days": default_expiry_days(),
             "readonly": not is_not_readonly(request.user),
         },

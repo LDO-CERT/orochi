@@ -68,10 +68,22 @@ PERIODIC_JOBS: dict[str, dict[str, Any]] = {
     },
     "log_retention": {
         "label": "Log Retention",
-        "description": "Deletes task logs past TASKLOG_RETENTION_DAYS and audit events past AUDIT_RETENTION_DAYS "
-        "(audit retention is off unless set).",
+        "description": "Deletes task logs past TASKLOG_RETENTION_DAYS, audit events past AUDIT_RETENTION_DAYS "
+        "(audit retention is off unless set) and event deliveries (delivered after 30 days, failed after 90).",
         "setting_name": "PERIODIC_LOG_RETENTION_HOURS",
         "default_hours": 24,
+    },
+    "standing_hunts": {
+        "label": "Standing Retro-Hunts",
+        "description": "Runs due recurring Retro-Hunts incrementally over newly completed dumps and notifies on new hits.",
+        "setting_name": "PERIODIC_STANDING_HUNTS_HOURS",
+        "default_hours": 1,
+    },
+    "feed_pull": {
+        "label": "Threat Intel IOC Feeds",
+        "description": "Pulls external MISP/STIX/CSV IOC feeds configured on enabled IOC watchlists with aging and TLP.",
+        "setting_name": "PERIODIC_FEED_PULL_HOURS",
+        "default_hours": 6,
     },
 }
 
@@ -216,6 +228,9 @@ def apply_log_retention() -> dict[str, int]:
         deleted["crud_events"] = CRUDEvent.objects.filter(datetime__lt=cutoff).delete()[0]
         deleted["login_events"] = LoginEvent.objects.filter(datetime__lt=cutoff).delete()[0]
         deleted["request_events"] = RequestEvent.objects.filter(datetime__lt=cutoff).delete()[0]
+    from orochi.website.event_outbox import purge_old_deliveries
+
+    deleted["event_deliveries"] = purge_old_deliveries()
     return deleted
 
 
@@ -263,6 +278,14 @@ def _dispatch_job(job_key: str) -> Any:
         return integrity_sweep()
     if job_key == "log_retention":
         return apply_log_retention()
+    if job_key == "standing_hunts":
+        from orochi.website.hunting import run_due_standing_hunts
+
+        return run_due_standing_hunts()
+    if job_key == "feed_pull":
+        from orochi.website.ioc_feeds import pull_all_ioc_feeds
+
+        return pull_all_ioc_feeds()
     if job_key == "yara_sync":
         from django.core.management import call_command
 
@@ -319,7 +342,23 @@ SCHEDULER_HEARTBEAT_KEY = "orochi:periodic:heartbeat"
 def run_due_periodic_jobs() -> list[dict[str, Any]]:
     """Check all configured periodic jobs and execute those that are due."""
     cache.set(SCHEDULER_HEARTBEAT_KEY, time.time(), timeout=7 * 24 * 3600)
-    return [run_periodic_job(job_key, force=False) for job_key in PERIODIC_JOBS]
+    results = [_retry_event_deliveries()]
+    return results + [run_periodic_job(job_key, force=False) for job_key in PERIODIC_JOBS]
+
+
+def _retry_event_deliveries() -> dict[str, Any]:
+    """Retry due SIEM/webhook deliveries on every scheduler loop (A2), not on an hourly interval."""
+    from orochi.website.event_outbox import retry_due_deliveries
+
+    if not cache.add("orochi:periodic_lock:event_deliveries", "1", timeout=300):
+        return {"job": "event_deliveries", "status": "locked"}
+    try:
+        return {"job": "event_deliveries", "status": "ok", "result": str(retry_due_deliveries())}
+    except Exception as exc:
+        logger.exception("Event delivery retry failed")
+        return {"job": "event_deliveries", "status": "error", "error": str(exc)}
+    finally:
+        cache.delete("orochi:periodic_lock:event_deliveries")
 
 
 def _get_db_table_sizes() -> list[dict[str, Any]]:
@@ -367,7 +406,7 @@ def _get_disk_usage(path: Path) -> dict[str, Any]:
         return {"path": str(path), "total_bytes": 0, "used_bytes": 0, "free_bytes": 0, "used_percent": 0.0}
 
 
-def collect_operations_metrics() -> dict[str, Any]:
+def collect_operations_metrics(ed_service: str = "") -> dict[str, Any]:
     """Gather disk, DB table sizes, snapshot counts, recycle bin, Dask cluster state, and periodic job status."""
     from orochi.api.routers.tasks import get_dask_cluster_state
 
@@ -410,8 +449,10 @@ def collect_operations_metrics() -> dict[str, Any]:
             }
         )
     scheduler_heartbeat = cache.get(SCHEDULER_HEARTBEAT_KEY)
+    from orochi.website.event_outbox import delivery_stats
 
     return {
+        "event_deliveries": delivery_stats(service_filter=ed_service),
         "disk": disk,
         "db_sizes": db_sizes,
         "snapshot_count": snapshot_count,

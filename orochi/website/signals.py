@@ -1,10 +1,9 @@
 import logging
 import os
-import threading
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import OperationalError, ProgrammingError, close_old_connections, transaction
+from django.db import OperationalError, ProgrammingError, transaction
 from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 from django.utils.html import escape
@@ -18,7 +17,6 @@ from orochi.website.defaults import (
     RESULT_STATUS_NOT_STARTED,
     RESULT_STATUS_SUCCESS,
     RESULT_STATUS_UNSATISFIED,
-    SERVICE_SIEM,
     TOAST_DUMP_COLORS,
     TOAST_RESULT_COLORS,
 )
@@ -30,46 +28,25 @@ from orochi.website.models import (
     Finding,
     Plugin,
     Result,
-    Service,
     TaskLog,
     UserPlugin,
 )
-from orochi.website.notifications import send_external_notifications
+from orochi.website.notifications import notify_external
 from orochi.website.notifier import bold, notify_user
 from orochi.ya.models import Ruleset
 
 logger = logging.getLogger(__name__)
 
 
-def _safe_async_external_notifications(user, title, message, event_type="dump", event=None):
-    """Run external notifications asynchronously with strict DB connection cleanup.
+def notify_external_safely(users, title, message, event_type="dump", event=None):
+    """Send one occurrence to the external channels (one event per occurrence, A2); never raises.
 
-    With ``event`` (already sent to the SIEM by the caller) only the user's personal channels are involved.
+    The SIEM and the webhook get it once through the outbox, after the commit; Slack and email are queued per user.
     """
-    has_siem = event is None and Service.objects.filter(name=SERVICE_SIEM).exists()
-    event_enabled = (
-        (event_type == "dump" and user.notify_on_dump_completion)
-        or (event_type == "task" and user.notify_on_task_completion)
-        or event_type == "finding"
-    )
-    has_user_channel = user.notify_via_email or user.notify_via_webhook or user.notify_via_slack
-    if not (has_siem or (user.enable_notifications and event_enabled and has_user_channel)):
-        return
-
-    def _runner():
-        """Send email / webhook / Slack / SIEM notifications in a thread with fresh DB connections."""
-        try:
-            close_old_connections()
-            send_external_notifications(user, title, message, event_type, event=event)
-        except Exception as e:
-            logger.error("Error sending external notifications: %s", e)
-        finally:
-            try:
-                close_old_connections()
-            except RuntimeError:
-                pass
-
-    threading.Thread(target=_runner, daemon=True).start()
+    try:
+        notify_external(list(users), title, message, event_type, event=event)
+    except Exception as exc:
+        logger.error("Error sending external notifications: %s", exc)
 
 
 @receiver(post_save, sender=Dump)
@@ -229,11 +206,10 @@ def dump_saved(sender, instance, created, **kwargs):
 
     message = f"{message}<br>Status: <b style='color:{TOAST_DUMP_COLORS[instance.status]}'>{instance.get_status_display()}</b>"
 
+    users = list(users)
     for user in users:
         notify_user(user, message, html=True, kind="dump")
-
-        # Trigger external notifications asynchronously
-        _safe_async_external_notifications(user, "Dump Updated", message, "dump")
+    notify_external_safely(users, "Dump Updated", message, "dump")
 
 
 @receiver(pre_save, sender=Result)
@@ -259,11 +235,10 @@ def result_saved(sender, instance, created, **kwargs):
 
     message = f"{message}<br>Status: <b style='color:{TOAST_RESULT_COLORS[instance.result]}'>{instance.get_result_display()}</b>"
 
+    users = list(users)
     for user in users:
         notify_user(user, message, html=True, kind="plugin")
-
-        # Trigger external notifications asynchronously
-        _safe_async_external_notifications(user, "Plugin Updated", message, "dump")
+    notify_external_safely(users, "Plugin Updated", message, "dump")
 
 
 RESULT_TERMINAL_STATUSES = (RESULT_STATUS_SUCCESS, RESULT_STATUS_EMPTY, RESULT_STATUS_ERROR, RESULT_STATUS_UNSATISFIED)
@@ -313,12 +288,10 @@ def tasklog_saved(sender, instance, created, **kwargs):
         if instance.error:
             message += f"<br>Error: {escape(instance.error)}"
 
-        users = get_user_model().objects.filter(is_superuser=True)
+        users = list(get_user_model().objects.filter(is_superuser=True))
         for user in users:
             notify_user(user, message, html=True, kind="task")
-
-            # Trigger external notifications asynchronously
-            _safe_async_external_notifications(user, "Task Ended", message, "task")
+        notify_external_safely(users, "Task Ended", message, "task")
 
 
 @receiver(post_save, sender=Finding)
@@ -351,4 +324,4 @@ def finding_saved(sender, instance, created, **kwargs):
 
     for user in recipients.values():
         notify_user(user, message, html=True, kind="finding")
-        _safe_async_external_notifications(user, f"{severity} Finding Created", message, "finding")
+    notify_external_safely(recipients.values(), f"{severity} Finding Created", message, "finding")

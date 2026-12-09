@@ -38,12 +38,12 @@ def set_disposition(
     host) or ``case`` (``suppression_case``, which must be linked to the dump, so the rule covers its other dumps).
     """
     from orochi.website.detection.engine import recalculate_dump_risk_score
-    from orochi.website.models import TriageFinding, TriageSuppressionRule
+    from orochi.website.models import DetectionRule, TriageFinding
 
     if status not in _valid_statuses():
         raise DispositionError(f"Invalid status '{status}'.")
-    scopes = {c[0] for c in TriageSuppressionRule.SCOPE_CHOICES}
-    scope = suppression_scope if suppression_scope in scopes else TriageSuppressionRule.SCOPE_GLOBAL
+    scopes = {c[0] for c in DetectionRule.SCOPE_CHOICES}
+    scope = suppression_scope if suppression_scope in scopes else DetectionRule.SCOPE_GLOBAL
     from orochi.website.detection.suppressions import can_use_scope, default_expires_at, enqueue_reapply
 
     if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
@@ -51,9 +51,9 @@ def set_disposition(
             raise DispositionError(
                 "Only administrators create global suppression rules: choose the host or case scope."
             )
-        if scope == TriageSuppressionRule.SCOPE_HOST and not dump.host_id:
+        if scope == DetectionRule.SCOPE_HOST and not dump.host_id:
             raise DispositionError("This dump has no host: choose the global or case scope.")
-        if scope == TriageSuppressionRule.SCOPE_CASE:
+        if scope == DetectionRule.SCOPE_CASE:
             from orochi.website.case_sharing import dump_case_ids
 
             if suppression_case is None:
@@ -73,27 +73,39 @@ def set_disposition(
             finding.disposition_by = user
             finding.disposition_at = now
             if create_suppression and status == TriageFinding.STATUS_FALSE_POSITIVE:
-                target = {
-                    "rule_id": finding.rule_id,
-                    "entity_pattern": (finding.entity or "")[:255],
-                    "scope": scope,
-                    "host": dump.host if scope == TriageSuppressionRule.SCOPE_HOST else None,
-                    "case": suppression_case if scope == TriageSuppressionRule.SCOPE_CASE else None,
-                }
+                entity_pattern = (finding.entity or "")[:255]
+                host = dump.host if scope == DetectionRule.SCOPE_HOST else None
+                case = suppression_case if scope == DetectionRule.SCOPE_CASE else None
                 # An identical active rule is reused instead of piling up duplicates.
-                rule = (
-                    TriageSuppressionRule.objects.filter(is_active=True, **target)
-                    .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
-                    .first()
-                )
+                existing_qs = DetectionRule.objects.filter(
+                    mode=DetectionRule.MODE_SUPPRESS,
+                    engine=DetectionRule.ENGINE_SUPPRESSION,
+                    enabled=True,
+                    definition=finding.rule_id,
+                    scope=scope,
+                    host=host,
+                    case=case,
+                ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+                rule = next((r for r in existing_qs if r.entity_pattern == entity_pattern), None)
                 if rule is None:
-                    rule = TriageSuppressionRule.objects.create(
+                    rule = DetectionRule.objects.create(
                         name=f"Suppress {finding.rule_id}" + (f" ({finding.entity[:40]})" if finding.entity else ""),
+                        mode=DetectionRule.MODE_SUPPRESS,
+                        engine=DetectionRule.ENGINE_SUPPRESSION,
+                        visibility=(
+                            DetectionRule.VISIBILITY_GLOBAL
+                            if scope == DetectionRule.SCOPE_GLOBAL
+                            else DetectionRule.VISIBILITY_PRIVATE
+                        ),
+                        definition=finding.rule_id,
+                        scope=scope,
+                        host=host,
+                        case=case,
                         reason=note or f"Marked false positive on dump {dump.name}",
-                        created_by=user,
-                        is_active=True,
+                        owner=user,
+                        enabled=True,
                         expires_at=default_expires_at(),
-                        **target,
+                        config={"entity_pattern": entity_pattern},
                     )
                 finding.suppressed_by_rule = rule
                 if rule.pk not in rule_ids:

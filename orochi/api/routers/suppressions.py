@@ -66,11 +66,11 @@ def list_suppressions(request, state: str = "active", scope: str = ""):
     rules = visible_rules(request.user).annotate(findings=Count("suppressed_findings"))
     now = timezone.now()
     if state == "active":
-        rules = rules.filter(is_active=True).exclude(expires_at__lte=now)
+        rules = rules.filter(enabled=True).exclude(expires_at__lte=now)
     elif state == "expired":
-        rules = rules.filter(is_active=True, expires_at__lte=now)
+        rules = rules.filter(enabled=True, expires_at__lte=now)
     elif state == "revoked":
-        rules = rules.filter(is_active=False)
+        rules = rules.filter(enabled=False)
     if scope:
         rules = rules.filter(scope=scope)
     return [_out(r, request.user) for r in rules.order_by("-created_at")[:1000]]
@@ -85,11 +85,11 @@ def list_suppressions(request, state: str = "active", scope: str = ""):
 def update_suppression(request, rule_id: int, payload: SuppressionRuleUpdateIn):
     """Revoke, reactivate or set the expiry of a rule; the dumps it covers are re-evaluated in the background."""
     from orochi.website.detection.suppressions import update_rule, visible_rules
-    from orochi.website.models import TriageSuppressionRule
+    from orochi.website.models import DetectionRule
     from orochi.website.roles import token_allows_admin
 
     rule = get_object_or_404(visible_rules(request.user), pk=rule_id)
-    if rule.scope == TriageSuppressionRule.SCOPE_GLOBAL and not token_allows_admin(request):
+    if rule.scope == DetectionRule.SCOPE_GLOBAL and not token_allows_admin(request):
         return Status(403, {"errors": "Global rules need an admin-scoped token."})
     try:
         update_rule(rule, request.user, action=payload.action, expires_at=payload.expires_at)

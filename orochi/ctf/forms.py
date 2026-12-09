@@ -2,6 +2,8 @@ import json
 
 from django import forms
 
+from orochi.ctf.matcher import criteria_regex_error
+
 
 def parse_hint_lines(raw: str, default_cost: int = 10) -> list[tuple[str, int]]:
     """Parse CTF hints, one per line with an optional cost before a "|": "25 | Look at netscan"."""
@@ -106,6 +108,9 @@ class CTFObjectiveForm(forms.Form):
             raise forms.ValidationError(f"Criteria must be valid JSON: {exc}") from exc
         if not isinstance(parsed, dict) or not parsed:
             raise forms.ValidationError("Criteria must be a non-empty JSON object.")
+        regex_error = criteria_regex_error(parsed)
+        if regex_error:
+            raise forms.ValidationError(regex_error)
         return parsed
 
     def clean_mitre_bonus(self):

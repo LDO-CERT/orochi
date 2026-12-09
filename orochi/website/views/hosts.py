@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from orochi.website.models import Host
+from orochi.website.views.common import pk_param
 
 
 @login_required
@@ -40,6 +41,24 @@ def host_detail(request, pk: int):
             else:
                 backfill_host_diffs_task.enqueue(host.pk)
             messages.success(request, "Missing diffs are being computed.")
+        elif action == "set_baseline":
+            from orochi.website.hosts import compute_baseline_diff, visible_host_dumps
+
+            dump_pk = pk_param(request.POST.get("dump"))
+            target_dump = visible_host_dumps(request.user, host).filter(pk=dump_pk).first() if dump_pk else None
+            if target_dump is None:
+                messages.error(request, "Select a valid dump of this host as baseline.")
+            else:
+                host.baseline_dump = target_dump
+                host.save(update_fields=["baseline_dump"])
+                latest = timeline["dumps"][-1] if timeline["dumps"] else None
+                if latest and latest.pk != target_dump.pk:
+                    compute_baseline_diff(host, latest)
+                messages.success(request, f"'{target_dump.name}' marked as host baseline.")
+        elif action == "clear_baseline":
+            host.baseline_dump = None
+            host.save(update_fields=["baseline_dump"])
+            messages.info(request, "Host baseline cleared.")
         return redirect("website:host_detail", pk=host.pk)
 
     dumps = timeline["dumps"]
@@ -81,7 +100,7 @@ def hosts_list(request):
     from orochi.website.hosts import all_host_tags, host_directory, user_can_delete_host, visible_hosts
 
     if request.method == "POST":
-        host = visible_hosts(request.user).filter(pk=request.POST.get("host") or 0).first()
+        host = visible_hosts(request.user).filter(pk=pk_param(request.POST.get("host"))).first()
         if host is None or request.POST.get("action") != "delete":
             raise Http404("404")
         if not user_can_delete_host(request.user, host):

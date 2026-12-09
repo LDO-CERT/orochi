@@ -33,6 +33,7 @@ from orochi.api.security import dual_auth
 from orochi.website.models import CustomRule
 from orochi.website.roles import ROLE_ADMIN
 from orochi.website.storage import sanitize_filename, unique_path_in_dir
+from orochi.website.views.common import pk_param
 from orochi.ya.models import Rule, Ruleset
 from orochi.ya.rules_sync import (
     compile_default_yara_rule,
@@ -456,19 +457,16 @@ def sync_yara_workers_endpoint(request: HttpRequest):
 )
 def test_yara_rule_endpoint(request: HttpRequest, payload: YaraLiveTestIn):
     """
-    Live YARA-X Tester & Retro-Hunt Sandbox:
+    Live YARA-X Tester & Sandbox:
     Test a YARA rule source, selected Rule IDs, or compiled CustomRule against:
     - 'text': raw string/hex buffer (`sample_text`)
     - 'dump_files': extracted plugin artifacts under `/media/<dump_index>/`
-    - 'db_artifacts': indexed forensic text rows in PostgreSQL across accessible dumps. Deprecated: it samples
-      up to 25 dumps, 5,000 rows each and 200 hits; use the Retro-Hunt console / ``POST /api/hunts/`` (P2) for
-      complete coverage. The response says so in ``deprecated`` and ``partial``.
+    For DB retro-hunts across indexed plugin rows, use ``POST /api/hunts/`` (Retro-Hunt).
     """
     from guardian.shortcuts import get_objects_for_user
 
     from orochi.website.models import Dump
     from orochi.ya.forensics import (
-        hunt_db_artifacts_with_yara,
         scan_bytes_with_yara,
         scan_dump_extracted_files,
     )
@@ -526,18 +524,10 @@ def test_yara_rule_endpoint(request: HttpRequest, payload: YaraLiveTestIn):
             )
 
         if mode == "db_artifacts":
-            res = hunt_db_artifacts_with_yara(
-                dumps_list,
-                rule_source=payload.rule_source,
-                custom_rule_id=payload.custom_rule_id,
-                rule_ids=payload.rule_ids,
-                user=request.user,
+            return Status(
+                400,
+                {"errors": "target_mode='db_artifacts' has been removed; use POST /api/hunts/ (Retro-Hunt) instead."},
             )
-            res["mode"] = "db_artifacts"
-            res["dumps_scanned"] = len(dumps_list)
-            res["deprecated"] = "Use POST /api/hunts/ (Retro-Hunt console) for a complete, asynchronous hunt."
-            res["partial"] = True
-            return Status(200, res)
 
         return Status(400, {"errors": f"Unsupported target_mode: {payload.target_mode}"})
     except yara_x.CompileError as exc:
@@ -565,7 +555,7 @@ def scan_uploaded_file_yara(
     try:
         rule_source = request.POST.get("rule_source") or None
         custom_rule_id_raw = request.POST.get("custom_rule_id")
-        custom_rule_id = int(custom_rule_id_raw) if custom_rule_id_raw and custom_rule_id_raw.isdigit() else None
+        custom_rule_id = pk_param(custom_rule_id_raw) or None
         raw_bytes = sample.read()
         matches = scan_bytes_with_yara(
             raw_bytes,

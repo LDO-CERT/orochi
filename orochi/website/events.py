@@ -18,10 +18,12 @@ Every event has the same shape whatever produced it::
       "data": {...}                        # type specific details
     }
 
-The SIEM receives each event once, asynchronously (``deliver_event_task``), and only the event types listed in
-the service's ``event_types`` (empty = all; ``triage.*`` matches a family). Personal channels (webhook, Slack,
-email) keep following each user's notification preferences; their webhook payload is the same event plus the
-legacy ``title``/``message``/``user`` keys.
+The SIEM and the webhook receive each event once, asynchronously, through the outbox
+(:mod:`orochi.website.event_outbox`, one ``EventDelivery`` row per event and service, retried by the scheduler),
+and only the event types listed in the service's ``event_types`` (empty = all; ``triage.*`` matches a family).
+The SIEM gets every event; the webhook only those for which at least one recipient enabled webhook
+notifications, with the legacy ``title``/``message``/``user`` keys and the ``recipients`` list. Slack and email
+follow each user's notification preferences, once per user.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ EVENT_TYPES = {
     "hunt.finished": "A retro-hunt finished (done, error or cap reached)",
     "plugin.finished": "A plugin run on a dump finished",
     "dump.status": "A dump changed status (upload processed, deleted, ...)",
+    "host.baseline_drift": "A dump drifted from its host golden-image baseline",
     "task.finished": "A background task finished",
     "notification": "Any other notification",
 }
@@ -58,6 +61,7 @@ CATEGORY = {
     "task.finished": "task",
     "plugin.finished": "dump",
     "dump.status": "dump",
+    "host.baseline_drift": "finding",
 }
 
 
@@ -158,32 +162,16 @@ def service_accepts(service, event_type: str) -> bool:
     return any(event_type == t or (t.endswith(".*") and event_type.startswith(t[:-1])) for t in wanted)
 
 
-def deliver_to_siem(event: dict[str, Any]) -> dict[str, Any] | None:
-    """Forward one event to the SIEM service when configured and subscribed to its type."""
-    from orochi.website.defaults import SERVICE_SIEM
-    from orochi.website.integrations import forward_to_siem
-    from orochi.website.models import Service
-
-    siem = Service.objects.filter(name=SERVICE_SIEM).first()
-    if siem is None or not service_accepts(siem, event.get("type", "")):
-        return None
-    return forward_to_siem(event, service=siem)
-
-
 def emit_event(event: dict[str, Any]) -> dict[str, Any]:
-    """Send ``event`` to the organisation stream (SIEM) once, after the current transaction commits."""
-    from django.db import transaction
+    """Queue ``event`` for the organisation stream (SIEM) once; it is sent after the current transaction commits.
 
-    def _go():
-        from orochi.website.tasks import _using_dummy_task_backend, deliver_event_task
+    Delivery goes through the outbox (:mod:`orochi.website.event_outbox`): queuing the same event again, for
+    example from :func:`orochi.website.notifications.notify_external`, does not send it twice.
+    """
+    from orochi.website.event_outbox import queue_event_deliveries
 
-        try:
-            if _using_dummy_task_backend():
-                deliver_event_task.func(event)
-            else:
-                deliver_event_task.enqueue(event)
-        except Exception as exc:
-            logger.warning("Event %s (%s) not delivered: %s", event.get("id"), event.get("type"), exc)
-
-    transaction.on_commit(_go)
+    try:
+        queue_event_deliveries(event)
+    except Exception as exc:
+        logger.warning("Event %s (%s) not queued: %s", event.get("id"), event.get("type"), exc)
     return event

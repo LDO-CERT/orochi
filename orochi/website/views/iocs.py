@@ -28,6 +28,7 @@ from orochi.website.models import (
 )
 from orochi.website.tlp import TLPExportBlocked
 from orochi.website.views.common import (
+    forbidden_response,
     is_not_readonly,
     user_can_see_dump,
 )
@@ -46,7 +47,7 @@ def dump_iocs(request, index):
     """View and extract IOCs for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     if request.method == "POST":
         if not is_not_readonly(request.user):
@@ -108,7 +109,7 @@ def ioc_enrich(request, index, ioc_id):
     """Enrich a single IOC using configured threat intel services."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
 
@@ -132,7 +133,7 @@ def ioc_enrich_all(request, index):
     """Batch enrich all IOCs for a memory dump."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot run threat enrichment.")
 
@@ -147,7 +148,7 @@ def ioc_export_misp(request, index):
     """Export IOCs for a dump to MISP."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
     if not is_not_readonly(request.user):
         return HttpResponseForbidden("Read-only users cannot export to MISP.")
 
@@ -185,7 +186,7 @@ def ioc_export_file(request, index):
     """Download IOCs in CSV, JSON, or STIX 2.1 format."""
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
-        return HttpResponseForbidden("Unauthorized to view this dump.")
+        return forbidden_response(request, "Unauthorized to view this dump.")
 
     fmt = request.GET.get("format", "json").lower()
     iocs = list(dump.iocs.all())
@@ -350,7 +351,7 @@ def test_service_connection(request):
 def ioc_pivot_view(request, ioc_type):
     """Cross-dump pivot of one IOC (P3): dumps, hosts and cases you can see, with the row context."""
     from orochi.website.ioc import ioc_pivot
-    from orochi.website.models import DumpIOC, Watchlist
+    from orochi.website.models import DetectionRule, DumpIOC
 
     if ioc_type not in dict(DumpIOC.IOC_TYPE_CHOICES):
         return HttpResponseBadRequest("Unknown IOC type.")
@@ -364,10 +365,16 @@ def ioc_pivot_view(request, ioc_type):
         if ioc_type == "yara":
             messages.error(request, "YARA matches are rule names: create a YARA watchlist from the Watchlists page.")
         else:
-            watchlist, created = Watchlist.objects.get_or_create(
+            watchlist, created = DetectionRule.objects.get_or_create(
+                mode=DetectionRule.MODE_WATCH,
                 owner=request.user,
                 name=f"IOC {value}"[:150],
-                defaults={"kind": Watchlist.KIND_TEXT, "query": value[:500]},
+                defaults={
+                    "engine": DetectionRule.ENGINE_TEXT,
+                    "definition": value[:500],
+                    "visibility": DetectionRule.VISIBILITY_PRIVATE,
+                    "config": {"notify": True},
+                },
             )
             if created:
                 messages.success(

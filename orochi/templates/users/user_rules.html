@@ -144,13 +144,13 @@
 
     <!-- Quick Mode Selector Pills -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mb-5" id="yara-mode-cards">
-      <button type="button" data-mode="db_artifacts" class="yara-mode-card text-left p-3 rounded-xl border border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 transition cursor-pointer">
-        <div class="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-          <i class="fas fa-database"></i> DB Retro-Hunt
+      <a href="{% url 'website:hunt' %}" class="text-left p-3 rounded-xl border border-cyan-200 dark:border-cyan-800/60 bg-cyan-50/60 dark:bg-cyan-950/30 hover:border-cyan-400 transition">
+        <div class="flex items-center gap-2 text-xs font-bold text-cyan-700 dark:text-cyan-300">
+          <i class="fas fa-crosshairs"></i> Retro-Hunt Console &rarr;
         </div>
-        <p class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">Scan indexed cmdlines, bash, envars &amp; malfind rows</p>
-      </button>
-      <button type="button" data-mode="dump_files" class="yara-mode-card text-left p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/60 dark:bg-zinc-900/40 hover:border-zinc-300 dark:hover:border-zinc-600 transition cursor-pointer">
+        <p class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">Full async YARA / Sigma / Text hunt across all visible dumps</p>
+      </a>
+      <button type="button" data-mode="dump_files" class="yara-mode-card text-left p-3 rounded-xl border border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 transition cursor-pointer">
         <div class="flex items-center gap-2 text-xs font-bold text-zinc-800 dark:text-zinc-200">
           <i class="fas fa-file-shield text-blue-500"></i> Extracted Files
         </div>
@@ -183,7 +183,6 @@
         <div>
           <label for="yara-sandbox-mode" class="block text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Hunt Target</label>
           <select id="yara-sandbox-mode" class="w-full text-xs rounded-xl border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 px-3 py-2.5">
-            <option value="db_artifacts">Indexed Forensic Artifacts (DB Retro-Hunt across accessible dumps)</option>
             <option value="dump_files">Extracted Dump Files (/media/&lt;dump&gt;/* + save .yara.json sidecars)</option>
             <option value="text">Ad-hoc Text / Payload Buffer</option>
             <option value="upload_file">Upload Sample File (Instant YARA-X Scan)</option>

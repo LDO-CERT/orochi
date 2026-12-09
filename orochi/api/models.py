@@ -1027,7 +1027,7 @@ class YaraLiveTestIn(Schema):
     rule_source: str | None = None
     custom_rule_id: int | None = None
     rule_ids: list[int] | None = None
-    target_mode: str = "text"  # "text" | "dump_files" | "db_artifacts"
+    target_mode: str = "text"  # "text" | "dump_files"
     sample_text: str | None = None
     dump_indexes: list[str] | None = None
     save_sidecars: bool = False

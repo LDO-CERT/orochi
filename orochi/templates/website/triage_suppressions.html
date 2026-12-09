@@ -16,14 +16,14 @@
 
   <form method="get" class="flex flex-wrap items-end gap-2 text-xs" id="suppressions-filters">
     <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">State</span>
-      <select name="state" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
+      <select name="state" class="text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 px-2.5 py-2 pr-7">
         <option value="active" {% if filters.state == "active" %}selected{% endif %}>Active</option>
         <option value="expired" {% if filters.state == "expired" %}selected{% endif %}>Expired</option>
         <option value="revoked" {% if filters.state == "revoked" %}selected{% endif %}>Revoked</option>
         <option value="all" {% if filters.state == "all" %}selected{% endif %}>All</option>
       </select></label>
     <label class="block"><span class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Scope</span>
-      <select name="scope" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
+      <select name="scope" class="text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 px-2.5 py-2 pr-7">
         <option value="">Any</option>
         {% for value, label in scope_choices %}<option value="{{ value }}" {% if filters.scope == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></label>

@@ -93,15 +93,12 @@ class _Matcher:
 
             scanned = rows.count()
             matches = [{"query": self.query}]
-            hits = [
-                (v.pk, v.value, matches)
-                for v in rows.filter(text_query_filter(self.query)).only("id", "value").iterator(chunk_size=2000)
-            ]
-            return scanned, hits[:limit]
+            # LIMIT in SQL: rows past the cap are never fetched
+            matched = rows.filter(text_query_filter(self.query)).order_by("pk").only("id", "value")[: max(0, limit)]
+            return scanned, [(v.pk, v.value, matches) for v in matched.iterator(chunk_size=2000)]
         if self.kind == HuntRun.KIND_YARA:
             from orochi.ya.forensics import scan_values_with_yara
 
-            values = {}
             qs = rows.select_related("result__plugin").only("id", "value", "result__plugin__name")
             scanned, found = scan_values_with_yara(qs, self.scanner, limit=limit)
             ids = [h["value_id"] for h in found]
@@ -121,8 +118,88 @@ class _Matcher:
         return scanned, hits
 
 
+def run_hunt_dump_shard(
+    run_pk: int, dump_pk: int, *, matcher=None, plugin_filter: str | None = None, notify: bool = True
+) -> dict:
+    """Scan a single dump shard for ``run_pk`` with atomic progress/cap updates (ARC-2)."""
+    from django.db import transaction
+    from django.db.models import F
+
+    run = HuntRun.objects.select_related("owner", "case").get(pk=run_pk)
+    if run.status in (HuntRun.STATUS_CANCELLED, HuntRun.STATUS_ERROR, HuntRun.STATUS_DONE) or run.truncated:
+        return {"run_pk": run_pk, "dump_pk": dump_pk, "skipped": True, "hits": 0}
+
+    matcher = matcher or _Matcher(run)
+    if plugin_filter is None:
+        plugin_filter = _plugin_filter(run, matcher.sigma)
+
+    dump = Dump.objects.filter(pk=dump_pk).first()
+    if dump is None:
+        return {"run_pk": run_pk, "dump_pk": dump_pk, "skipped": True, "hits": 0}
+
+    new_hits: list[HuntHit] = []
+    rows_scanned = 0
+    shard_truncated = False
+
+    results = Result.objects.filter(dump=dump, result=RESULT_STATUS_SUCCESS).select_related("plugin")
+    for result in results:
+        if plugin_filter and not result.plugin.name.lower().endswith(plugin_filter):
+            continue
+        current_hits = HuntRun.objects.filter(pk=run_pk).values_list("hits_count", flat=True).first() or 0
+        room = HuntRun.MAX_HITS - current_hits - len(new_hits)
+        if room <= 0:
+            shard_truncated = True
+            break
+        scanned, hits = matcher.scan(result, room + 1)
+        rows_scanned += scanned
+        if len(hits) > room:
+            shard_truncated = True
+            hits = hits[:room]
+        new_hits.extend(
+            HuntHit(run=run, dump=dump, plugin=result.plugin.name, value_id=pk, row=row, matches=m)
+            for pk, row, m in hits
+        )
+
+    finalized = False
+    with transaction.atomic():
+        locked = HuntRun.objects.select_for_update(of=("self",)).select_related("owner", "case").get(pk=run_pk)
+        if locked.status == HuntRun.STATUS_CANCELLED:
+            return {"run_pk": run_pk, "dump_pk": dump_pk, "cancelled": True, "hits": 0}
+        remaining = max(0, HuntRun.MAX_HITS - locked.hits_count)
+        if len(new_hits) > remaining:
+            new_hits = new_hits[:remaining]
+            shard_truncated = True
+        if new_hits:
+            HuntHit.objects.bulk_create(new_hits, batch_size=1000)
+        HuntRun.objects.filter(pk=run_pk).update(
+            hits_count=F("hits_count") + len(new_hits),
+            dumps_done=F("dumps_done") + 1,
+            rows_scanned=F("rows_scanned") + rows_scanned,
+            truncated=locked.truncated or shard_truncated,
+            last_scanned_dump_id=max(locked.last_scanned_dump_id, dump.pk),
+        )
+        locked.refresh_from_db()
+        if locked.status == HuntRun.STATUS_RUNNING and (locked.dumps_done >= locked.dumps_total or locked.truncated):
+            locked.status = HuntRun.STATUS_DONE
+            locked.finished_at = timezone.now()
+            locked.save(update_fields=["status", "finished_at"])
+            finalized = True
+
+    if finalized and notify:
+        _notify_done(locked)
+    return {
+        "run_pk": run_pk,
+        "dump_pk": dump_pk,
+        "hits": len(new_hits),
+        "rows_scanned": rows_scanned,
+        "finalized": finalized,
+    }
+
+
 def run_hunt(run_pk: int) -> HuntRun:
-    """Execute a hunt, saving progress after every dump; a cancelled run stops at the next dump."""
+    """Coordinate a hunt across visible dumps: shards onto Dask workers in production, runs inline in tests (ARC-2)."""
+    from orochi.website.tasks import _using_dummy_task_backend, run_hunt_shard_task
+
     run = HuntRun.objects.select_related("owner", "case").get(pk=run_pk)
     if run.status not in (HuntRun.STATUS_QUEUED, HuntRun.STATUS_RUNNING):
         return run
@@ -133,42 +210,38 @@ def run_hunt(run_pk: int) -> HuntRun:
         run.status, run.started_at, run.dumps_total = HuntRun.STATUS_RUNNING, timezone.now(), len(dumps)
         run.save(update_fields=["status", "started_at", "dumps_total"])
 
+        if not dumps:
+            run.status = HuntRun.STATUS_DONE
+            run.finished_at = timezone.now()
+            run.save(update_fields=["status", "finished_at"])
+            _notify_done(run)
+            return run
+
+        if not _using_dummy_task_backend() and len(dumps) > 1:
+            for dump in dumps:
+                run_hunt_shard_task.enqueue(run.pk, dump.pk)
+            run.refresh_from_db()
+            return run
+
         for dump in dumps:
             if HuntRun.objects.filter(pk=run.pk, status=HuntRun.STATUS_CANCELLED).exists():
                 run.refresh_from_db()
                 return run
-            new_hits: list[HuntHit] = []
-            results = Result.objects.filter(dump=dump, result=RESULT_STATUS_SUCCESS).select_related("plugin")
-            for result in results:
-                if plugin_filter and not result.plugin.name.lower().endswith(plugin_filter):
-                    continue
-                room = HuntRun.MAX_HITS - run.hits_count - len(new_hits)
-                if room <= 0:
-                    run.truncated = True
-                    break
-                scanned, hits = matcher.scan(result, room + 1)
-                run.rows_scanned += scanned
-                if len(hits) > room:
-                    run.truncated = True
-                    hits = hits[:room]
-                new_hits.extend(
-                    HuntHit(run=run, dump=dump, plugin=result.plugin.name, value_id=pk, row=row, matches=m)
-                    for pk, row, m in hits
-                )
-            HuntHit.objects.bulk_create(new_hits, batch_size=1000)
-            run.hits_count += len(new_hits)
-            run.dumps_done += 1
-            run.save(update_fields=["hits_count", "dumps_done", "rows_scanned", "truncated"])
-            if run.truncated:
+            res = run_hunt_dump_shard(run.pk, dump.pk, matcher=matcher, plugin_filter=plugin_filter)
+            run.refresh_from_db()
+            if res.get("finalized") or run.truncated:
                 break
-
-        run.status = HuntRun.STATUS_DONE
+        if run.status == HuntRun.STATUS_RUNNING:
+            run.status = HuntRun.STATUS_DONE
+            run.finished_at = timezone.now()
+            run.save(update_fields=["status", "finished_at"])
+            _notify_done(run)
     except Exception as exc:
         logger.exception("Hunt %s failed", run_pk)
         run.status, run.error = HuntRun.STATUS_ERROR, str(exc)[:2000]
-    run.finished_at = timezone.now()
-    run.save(update_fields=["status", "error", "finished_at"])
-    _notify_done(run)
+        run.finished_at = timezone.now()
+        run.save(update_fields=["status", "error", "finished_at"])
+        _notify_done(run)
     return run
 
 
@@ -216,11 +289,35 @@ def _notify_done(run: HuntRun) -> None:
         logger.debug("Hunt %s notification not sent: %s", run.pk, exc)
 
 
-def start_hunt(owner, *, kind: str, query: str, name: str = "", host=None, case=None, plugin_filter: str = ""):
+def start_hunt(
+    owner,
+    *,
+    kind: str,
+    query: str,
+    name: str = "",
+    host=None,
+    case=None,
+    plugin_filter: str = "",
+    schedule_hours: int = 0,
+):
     """Validate, create and enqueue a hunt; with the test task backend it runs immediately."""
+    from datetime import timedelta
+
+    from django.conf import settings
+
     from orochi.website.tasks import _using_dummy_task_backend, run_hunt_task
 
     validate_hunt(kind, query, owner)
+    max_active = int(getattr(settings, "MAX_CONCURRENT_HUNTS_PER_USER", 3) or 0)
+    if max_active > 0:
+        active = HuntRun.objects.filter(owner=owner, status__in=(HuntRun.STATUS_QUEUED, HuntRun.STATUS_RUNNING)).count()
+        if active >= max_active:
+            raise HuntValidationError(
+                f"You already have {active} active hunt(s) (limit {max_active}). Wait or cancel one first."
+            )
+    valid_schedules = {choice[0] for choice in HuntRun.SCHEDULE_CHOICES}
+    sched = int(schedule_hours) if int(schedule_hours or 0) in valid_schedules else 0
+    next_run = timezone.now() + timedelta(hours=sched) if sched > 0 else None
     run = HuntRun.objects.create(
         owner=owner,
         kind=kind,
@@ -229,6 +326,8 @@ def start_hunt(owner, *, kind: str, query: str, name: str = "", host=None, case=
         host=host,
         case=case,
         plugin_filter=(plugin_filter or "").strip()[:255],
+        schedule_hours=sched,
+        next_run_at=next_run,
     )
     if _using_dummy_task_backend():
         run_hunt_task.func(run.pk)
@@ -236,6 +335,49 @@ def start_hunt(owner, *, kind: str, query: str, name: str = "", host=None, case=
         run_hunt_task.enqueue(run.pk)
     run.refresh_from_db()
     return run
+
+
+def run_due_standing_hunts() -> dict[str, int]:
+    """Scan newly completed dumps for due standing hunts and notify only when new hits are found (PR-3)."""
+    from datetime import timedelta
+
+    now = timezone.now()
+    due = list(
+        HuntRun.objects.filter(
+            schedule_hours__gt=0,
+            status=HuntRun.STATUS_DONE,
+            next_run_at__lte=now,
+        )
+        .select_related("owner", "case", "host")
+        .order_by("next_run_at")
+    )
+    summary = {"checked": len(due), "dumps_scanned": 0, "new_hits": 0}
+    for run in due:
+        new_dumps = list(hunt_dumps(run).filter(pk__gt=run.last_scanned_dump_id).order_by("pk"))
+        next_at = now + timedelta(hours=run.schedule_hours)
+        if not new_dumps:
+            run.next_run_at = next_at
+            run.save(update_fields=["next_run_at"])
+            continue
+        matcher = _Matcher(run)
+        plugin_filter = _plugin_filter(run, matcher.sigma)
+        run.status = HuntRun.STATUS_RUNNING
+        run.dumps_total += len(new_dumps)
+        run.save(update_fields=["status", "dumps_total"])
+        added_hits = 0
+        for dump in new_dumps:
+            res = run_hunt_dump_shard(run.pk, dump.pk, matcher=matcher, plugin_filter=plugin_filter, notify=False)
+            added_hits += int(res.get("hits") or 0)
+            summary["dumps_scanned"] += 1
+        run.refresh_from_db()
+        run.status = HuntRun.STATUS_DONE
+        run.next_run_at = next_at
+        run.finished_at = timezone.now()
+        run.save(update_fields=["status", "next_run_at", "finished_at"])
+        summary["new_hits"] += added_hits
+        if added_hits > 0:
+            _notify_done(run)
+    return summary
 
 
 def hit_to_evidence(hit: HuntHit, case) -> None:

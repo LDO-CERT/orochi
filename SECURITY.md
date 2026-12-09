@@ -29,7 +29,10 @@ Orochi's REST API supports both active web session authentication and personal A
 Real-time notification consumers (`NotifyConsumer`) and collaborative presence channels (`CasePresenceConsumer`) validate active Django session credentials upon connection. Unauthenticated connections are rejected with WebSocket code `4401`. Requests targeting foreign user channels are rejected with code `4403`, and arbitrary client-originated broadcast messages are discarded to prevent cross-analyst spoofing.
 
 ### 5. Multi-Backend Authentication & RBAC
-Authentication supports local credentials, MFA/TOTP, and enterprise directory integrations (LDAP, Active Directory) with granular Role-Based Access Control (RBAC) governing plugin execution, dump management, and case investigations.
+Authentication supports local credentials, MFA/TOTP, and enterprise directory integrations (LDAP, Active Directory) with granular Role-Based Access Control (RBAC) governing plugin execution, dump management, and case investigations. The LDAP and sign-in variables are described in the [Admin Guide](docs/Admin-Guide.md#infrastructure-mail-and-sign-in-variables).
+
+### 6. Untrusted Input in the Browser and in Patterns
+Memory dumps and notifications carry attacker-controlled text. Notification toasts and the History Log keep only bold, italic, code and line breaks (`OrochiSafe.sanitizeToastHtml`); links built in the browser are followed only when they are same-site paths. A Content-Security-Policy header is sent on every response (`CSP_POLICY` / `CSP_MODE`, report-only by default). `NullCharacterMiddleware` rejects query-string and form parameters containing NUL bytes (`\x00`) with HTTP `400`. User-supplied regular expressions (Sigma `|re` in hunting rules and Retro-Hunt, CTF discovery criteria, and workflow **Filter rows** `regex` blocks) are validated on save against catastrophic backtracking and executed with a per-search timeout (`OROCHI_REGEX_TIMEOUT_MS`, default `50` ms) and a per-process circuit breaker after 3 timeouts (see [Limits on regex criteria](docs/Cases-and-CTF-Guide.md#limits-on-regex-criteria)).
 
 ---
 

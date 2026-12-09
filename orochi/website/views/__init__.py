@@ -92,6 +92,7 @@ from orochi.website.views.iocs import (
 from orochi.website.views.operations import operations_dashboard
 from orochi.website.views.playbooks import dump_playbooks, list_playbooks, workflow_editor, workflow_run
 from orochi.website.views.recycle_bin import recycle_bin
+from orochi.website.views.rules_hub import rules_hub
 from orochi.website.views.suppressions import triage_suppressions
 from orochi.website.views.symbols import (
     banner_symbols,
@@ -185,6 +186,7 @@ __all__ = [
     "host_by_name",
     "hosts_list",
     "triage_suppressions",
+    "rules_hub",
     "watchlists",
     "workflow_editor",
     "workflow_run",

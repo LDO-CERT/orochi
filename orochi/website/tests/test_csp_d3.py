@@ -308,6 +308,36 @@ def test_safe_internal_url_and_sanitize_toast_html_with_node():
     assert res["toastUnclosed"] == "<b>bold</b>"
 
 
+def test_safe_internal_url_and_toast_html_edge_cases_with_node():
+    """Control characters cannot smuggle a protocol-relative URL; real notification markup still renders."""
+    script = f"""
+      const s = require({json.dumps(str(SAFE_HTML_JS))});
+      console.log(JSON.stringify({{
+        tabSmuggled: s.safeInternalUrl("/\\t/evil.example", "fb"),
+        padded: s.safeInternalUrl("  /watchlists?watchlist=3 ", "fb"),
+        notString: s.safeInternalUrl(null, "fb"),
+        notification: s.sanitizeToastHtml("Watchlist <b>ps</b>: 2 new<br/><a href='/w?x=1'>Open watchlist</a>"),
+        misnested: s.sanitizeToastHtml("<b><i>x</b> y"),
+        upper: s.sanitizeToastHtml("<B>Up</B>"),
+        text: s.sanitizeToastHtml('PID > 4 & name="a"'),
+        spacedText: s.sanitizeToastHtml("a < b > c</b>"),
+        spacedClose: s.sanitizeToastHtml("<b>x</b >"),
+      }}));
+    """
+    res = _run_node(script)
+    assert res["tabSmuggled"] == res["notString"] == "fb"
+    assert res["padded"] == "/watchlists?watchlist=3"
+    assert (
+        res["notification"]
+        == 'Watchlist <b>ps</b>: 2 new<br><a href="/w?x=1" class="underline font-semibold">Open watchlist</a>'
+    )
+    assert res["misnested"] == "<b><i>x</i></b> y"
+    assert res["upper"] == "<b>Up</b>"
+    assert res["text"] == "PID &gt; 4 &amp; name=&quot;a&quot;"
+    assert res["spacedText"] == "a &lt; b &gt; c"
+    assert res["spacedClose"] == "<b>x</b>"
+
+
 def test_export_unsupported_format_does_not_reflect_payload(client, admin, dump):
     Plugin.objects.get_or_create(name="windows.pslist.PsList", defaults={"operating_system": "Windows"})
     client.force_login(admin)

@@ -73,10 +73,11 @@ dependencies = [
     "markdown>=3.11.2",
     "stix2>=3.0.2",
     "weasyprint>=70.0",
+    "regex>=2026.12.2",
 ]
 
 [tool.uv.sources]
-volatility3 = { git = "https://github.com/volatilityfoundation/volatility3.git", rev = "46d73b64286e6e828903647cc3d284e80724421a" }
+volatility3 = { git = "https://github.com/volatilityfoundation/volatility3.git", rev = "d65e75a24caed84751a27a2e18c6917b2ea7e09d" }
 
 [dependency-groups]
 dev = [

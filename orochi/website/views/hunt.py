@@ -7,8 +7,8 @@ from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
-from orochi.website.models import Case, HuntRun, Watchlist
-from orochi.website.views.common import is_not_readonly
+from orochi.website.models import Case, DetectionRule, HuntRun
+from orochi.website.views.common import is_not_readonly, pk_param
 
 
 def _visible_runs(user):
@@ -31,13 +31,15 @@ def hunt_console(request):
     from orochi.website.hunting import HuntValidationError, start_hunt
 
     readonly = not is_not_readonly(request.user)
-    form = {"kind": "text", "query": "", "name": "", "host": "", "case": "", "plugin_filter": ""}
+    form = {"kind": "text", "query": "", "name": "", "host": "", "case": "", "plugin_filter": "", "schedule_hours": "0"}
     if request.method == "POST":
         if readonly:
             return HttpResponseForbidden("Read-only users cannot start hunts.")
         form = {k: (request.POST.get(k) or "").strip() for k in form}
-        host = visible_hosts(request.user).filter(pk=form["host"]).first() if form["host"].isdigit() else None
-        case = _user_cases(request.user).filter(pk=form["case"]).first() if form["case"].isdigit() else None
+        host_pk = pk_param(form["host"])
+        case_pk = pk_param(form["case"])
+        host = visible_hosts(request.user).filter(pk=host_pk).first() if host_pk else None
+        case = _user_cases(request.user).filter(pk=case_pk).first() if case_pk else None
         try:
             run = start_hunt(
                 request.user,
@@ -47,6 +49,7 @@ def hunt_console(request):
                 host=host,
                 case=case,
                 plugin_filter=form["plugin_filter"],
+                schedule_hours=pk_param(form["schedule_hours"]) or 0,
             )
             return redirect("website:hunt_detail", pk=run.pk)
         except HuntValidationError as exc:
@@ -59,6 +62,7 @@ def hunt_console(request):
             "runs": _visible_runs(request.user).select_related("host", "case")[:50],
             "form": form,
             "kind_choices": HuntRun.KIND_CHOICES,
+            "schedule_choices": HuntRun.SCHEDULE_CHOICES,
             "hosts": visible_hosts(request.user).order_by("name"),
             "cases": _user_cases(request.user),
             "readonly": readonly,
@@ -101,7 +105,7 @@ def _handle_action(request, run: HuntRun) -> None:
             HuntRun.objects.filter(pk=run.pk).update(status=HuntRun.STATUS_CANCELLED)
             messages.info(request, "Hunt cancelled: it stops after the dump it is scanning.")
     elif action == "promote":
-        case = _user_cases(request.user).filter(pk=request.POST.get("case") or 0).first()
+        case = _user_cases(request.user).filter(pk=pk_param(request.POST.get("case"))).first()
         if case is None:
             messages.error(request, "Choose a case you can work on.")
             return
@@ -118,12 +122,14 @@ def _handle_action(request, run: HuntRun) -> None:
         if run.kind == HuntRun.KIND_SIGMA:
             messages.error(request, "Sigma hunts become hunting rules, not watchlists.")
             return
-        watchlist = Watchlist.objects.create(
+        watchlist = DetectionRule.objects.create(
             owner=request.user,
+            mode=DetectionRule.MODE_WATCH,
+            visibility=DetectionRule.VISIBILITY_PRIVATE,
             name=(run.name or f"Hunt #{run.pk}")[:150],
-            kind=Watchlist.KIND_TEXT if run.kind == HuntRun.KIND_TEXT else Watchlist.KIND_YARA,
-            query=run.query[:500] if run.kind == HuntRun.KIND_TEXT else "",
-            yara_source=run.query if run.kind == HuntRun.KIND_YARA else "",
+            engine=DetectionRule.ENGINE_TEXT if run.kind == HuntRun.KIND_TEXT else DetectionRule.ENGINE_YARA,
+            definition=run.query[:500] if run.kind == HuntRun.KIND_TEXT else run.query,
+            config={"notify": True},
         )
         messages.success(request, f"Watchlist '{watchlist.name}' created: new plugin results are checked against it.")
     elif action == "create_rule":
@@ -138,24 +144,22 @@ def _handle_action(request, run: HuntRun) -> None:
 
 
 def _create_hunting_rule(user, run: HuntRun):
-    """Turn a Sigma hunt into a triage HuntingRule. Rules from analysts start disabled (they affect all dumps)."""
-    from django.utils.text import slugify
-
+    """Turn a Sigma hunt into a triage DetectionRule. Rules from analysts start disabled (they affect all dumps)."""
     from orochi.website.detection.sigma_engine import parse_and_validate_sigma_rule
-    from orochi.website.models import HuntingRule
+    from orochi.website.rules_engine import unique_rule_slug
 
     parsed = parse_and_validate_sigma_rule(run.query)
-    base = slugify(run.name or parsed.get("title") or f"hunt-{run.pk}")[:100] or f"hunt-{run.pk}"
-    slug, n = base, 1
-    while HuntingRule.objects.filter(slug=slug).exists():
-        n += 1
-        slug = f"{base}-{n}"
-    return HuntingRule.objects.create(
+    slug = unique_rule_slug(run.name or parsed.get("title") or f"hunt-{run.pk}")
+    return DetectionRule.objects.create(
         slug=slug,
         name=str(parsed.get("title") or run.name or slug)[:255],
         description=str(parsed.get("description") or f"Created from hunt #{run.pk}"),
+        mode=DetectionRule.MODE_TRIAGE,
+        engine=DetectionRule.ENGINE_SIGMA,
+        visibility=DetectionRule.VISIBILITY_GLOBAL,
         plugin_filter=run.plugin_filter or "*",
-        yaml_content=run.query,
-        author=user,
+        definition=run.query,
+        owner=user,
         enabled=bool(user.is_superuser),
+        config={"severity": "High", "score": 30, "mitre_technique": ""},
     )

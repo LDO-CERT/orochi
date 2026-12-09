@@ -208,13 +208,14 @@ When a **CAPE / Cuckoo Sandbox** service is configured in **Admin -> Services**:
    - **Hints** (optional, one per line): Use `cost | hint text` (e.g., `25 | Check windows.netscan ForeignAddr`). If no cost prefix is given, the hint defaults to `10` points.
 4. **Manage Questions**: The instructor view shows every hint in clear text, an **Edit** form per question (`/case/<pk>/ctf/questions/<question_id>/edit`: text, points, order, hints and an optional new answer; leaving the answer blank keeps the current one) and a **Delete** button (`/case/<pk>/ctf/questions/<question_id>/delete`).
 5. **Track Progress**: Monitor the live **Leaderboard** showing rank, username, total points, solved count, and last solve timestamp.
+6. **Run the exercise again**: **Reset Submissions** (CTF panel header, `POST /case/<pk>/ctf/reset`) deletes every answer, discovery submission and hint unlock of the case, so the scores start from zero. Questions and objectives are kept. It cannot be undone.
 
 ![CTF Challenge — Instructor View (Light Mode)](images/086_ctf_instructor.png)
 ![CTF Challenge — Instructor View (Dark Mode)](images/087_ctf_instructor_dark.png)
 
 ### Forensic Discovery Mode (Ground Truth vs. Discovery)
 
-In addition to Jeopardy questions, Orochi supports **Forensic Discovery Mode** (`CTFObjective` & `CTFDiscoverySubmission`), which evaluates analyst triage quality against ground-truth memory artifacts using a **3-tier canonical matching engine** (`orochi/website/ctf_matcher.py`):
+In addition to Jeopardy questions, Orochi supports **Forensic Discovery Mode** (`CTFObjective` & `CTFDiscoverySubmission`), which evaluates analyst triage quality against ground-truth memory artifacts using a **3-tier canonical matching engine** (`orochi/ctf/matcher.py`):
 
 1. **Tier 1 — Cross-Plugin Canonical Entity Matching**: Normalizes Volatility 3 output rows across Windows, Linux, and macOS plugins into canonical forensic entities:
    - `process` (`pslist`, `pstree`, `psscan`, `cmdline`, `dlllist`, `handles`, `bash`): `(pid, name, ppid, cmdline)` — discovering PID `4820` in `windows.pstree` matches a ground-truth objective authored from `windows.pslist`.
@@ -225,6 +226,27 @@ In addition to Jeopardy questions, Orochi supports **Forensic Discovery Mode** (
    - `file` (`filescan`, `dumpfiles`, `mftscan`, `elfs`): `(name, path, hash, pid)`.
 2. **Tier 2 — Raw JSON Row Predicate Matching**: Case-insensitive fallback matching directly against raw plugin row fields.
 3. **Tier 3 — Regex / Pattern Matching**: Optional `"regex"` / `"pattern"` criteria evaluated against the serialized row and extracted file name.
+
+Every key of the criteria must match (logical AND), so a regex can be combined with field predicates, e.g. `{"foreign_port": 4444, "regex": "198\\.51\\.(\\d{1,3}\\.)\\d{1,3}"}`. Instructors add objectives by hand in **Add discovery objective** (CTF panel), with the API, with a scenario import or with **Golden Case**.
+
+#### Limits on regex criteria
+
+A regex is matched case-insensitively with the Python `regex` module, with Python `re` syntax and a per-search timeout (`OROCHI_REGEX_TIMEOUT_MS`, default 50 ms; a pattern that times out 3 times is disabled in that worker). To keep a badly written pattern from hanging the matcher, Orochi checks it when the objective is saved:
+
+| Rule | Example refused | Example accepted |
+| :--- | :--- | :--- |
+| At most **256 characters**. | a 300-character pattern | — |
+| It must compile. | `(` | `flag\{[a-z0-9_]+\}` |
+| No unbounded quantifier (`+`, `*`, `{n,}`) inside another quantifier. | `^(a+)+$`, `(\w+\s)+x`, `(a*)*`, `(\d{1,3}\.)+` | `(evil\|bad)+\.exe`, `.*mimikatz.*` |
+| Nested bounded quantifiers: the product of their maximum counts must not exceed **1000**. | `(a{1,100}){1,100}` (10,000) | `(\d{1,3}\.){3}\d{1,3}` (3 × 3), `([0-9a-f]{2}:){5}[0-9a-f]{2}` |
+
+A pattern that breaks a rule is refused with a message that says why ("The regex nests quantifiers (e.g. (a+)+) ..."):
+
+- in the **Add discovery objective** form, as an error on the **Criteria** field;
+- by `POST /api/cases/{id}/ctf/objectives`, with HTTP `400` and `{"errors": "..."}`;
+- by **Import Scenario** (YAML/JSON), with `Scenario import failed: Objective #N: ...`. The import is all or nothing: no objective or question of the file is created, and with **Replace existing** ticked the current ones are kept.
+
+When a row is evaluated, only the first 65,536 characters (64 K) of its serialized text are searched. An objective saved before 2.8.3 with a pattern that breaks these rules is not deleted, but it never matches: edit its criteria in Django Admin (**CTF › CTF objectives**, which applies the same check) or delete and recreate it.
 
 #### Authoring Ground Truth via Golden Case
 Instructors can triage a dump normally (adding **Evidence** rows and **Findings** tagged with MITRE ATT&CK techniques) and click **Golden Case** (`POST /case/<pk>/ctf/objectives/promote`) to automatically convert those evidences into canonical `CTFObjective` ground-truth items — including their linked MITRE ATT&CK technique IDs.
@@ -260,7 +282,7 @@ Adding students as collaborators lets everyone work in the same case, which also
 
 ### Scoring, IR Metrics, Hints & Anti-Brute-Force Rules
 
-All rules are enforced identically across both the Web UI and REST API (`orochi/website/ctf.py`):
+All rules are enforced identically across both the Web UI and REST API (`orochi/ctf/services.py`):
 
 - **Practice vs. Competition (Blind) Mode**: Instructors can toggle between **Practice** (instant match/FP feedback and live leaderboard) and **Competition** (blind grading: submissions are recorded silently and verdicts/standings remain hidden from solvers until switched back to Practice).
 - **Information Retrieval (IR) Metrics & False Positive Penalty**:
@@ -304,15 +326,19 @@ Connected analysts receive live leaderboard updates over WebSockets at `wss://<h
 | `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit` | Case members      | Submit an answer (`{"answer": "..."}`). Returns `429` if throttled.                                 |
 | `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`         | Case members      | Unlock a hint and reveal `hint_text`.                                                               |
 | `GET`    | `/api/cases/{id}/ctf/objectives`                     | Case members      | List discovery objectives (`criteria` is `null` for non-managers).                                  |
-| `POST`   | `/api/cases/{id}/ctf/objectives`                     | Owner / Superuser | Create a ground-truth discovery objective.                                                          |
+| `POST`   | `/api/cases/{id}/ctf/objectives`                     | Owner / Superuser | Create a ground-truth discovery objective. `400` for an unknown `entity_type` or an unsafe regex ([limits](#limits-on-regex-criteria)). |
 | `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`      | Owner / Superuser | Delete a discovery objective.                                                                       |
 | `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`      | Owner / Superuser | Golden Case: promote existing Case Evidences & linked MITRE Findings into discovery objectives.     |
 | `POST`   | `/api/cases/{id}/ctf/discoveries/submit`             | Case members      | Submit a Volatility plugin row or `evidence_id` (plus optional `submitted_mitre`) for evaluation.   |
 | `GET`    | `/api/cases/{id}/ctf/metrics`                        | Case members      | Retrieve the caller's IR quality metrics (`tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`).     |
-| `PATCH`  | `/api/cases/{id}/ctf/settings`                       | Owner / Superuser | Update `ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, and `ctf_dynamic_scoring`.            |
+| `PATCH`  | `/api/cases/{id}/ctf/settings`                       | Owner / Superuser | Update `ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring` and `ctf_published`. |
 | `GET`    | `/api/cases/{id}/ctf/scenario/export`                | Owner / Superuser | Export CTF scenario (`?format=yaml\|json`).                                                         |
-| `POST`   | `/api/cases/{id}/ctf/scenario/import`                | Owner / Superuser | Import a YAML or JSON CTF scenario.                                                                 |
+| `POST`   | `/api/cases/{id}/ctf/scenario/import`                | Owner / Superuser | Import a YAML or JSON CTF scenario (all or nothing; `400` with the reason when an item is invalid). |
 | `GET`    | `/api/cases/{id}/ctf/leaderboard`                    | Case members      | Retrieve ranked combined leaderboard (including Precision, Recall, F1, and First Blood counts).     |
+| `POST`   | `/api/cases/{id}/ctf/objective-hints/{hint_id}/unlock` | Case members and participants | Unlock a discovery objective hint; its cost is deducted when the objective is discovered. |
+| `GET`    | `/api/cases/{id}/ctf/attack-progress`                | Case members and participants | ATT&CK progress (`{"blind": true}` in Competition mode for non-managers).               |
+| `GET`    | `/api/cases/ctf/challenges`                          | Authenticated users | Published challenges, with `private_case_id` when already started.                                |
+| `POST`   | `/api/cases/ctf/challenges/{id}/start`               | Authenticated users | Create (or return) the private participant case and share the challenge dumps.                    |
 
 See [API Guide — Graded Exercise / CTF Mode](API-Guide.md#graded-exercise--ctf-mode) for full JSON request and response examples.
 

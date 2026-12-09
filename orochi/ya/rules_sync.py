@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import yara_x
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from extra_settings.models import Setting
 
@@ -85,8 +86,12 @@ def compile_default_yara_rule():
     }
 
 
+_FULL_DESERIALIZE_MAX_BYTES = 1024 * 1024  # 1 MiB
+_YARA_X_MAGIC = b"YARA-X"
+
+
 def _verify_worker_rules(rule_path):
-    """Execution on Dask worker: verify rule file existence and deserializability."""
+    """Execution on Dask worker: verify rule file existence, header magic and small-file deserializability."""
     import os
 
     import yara_x
@@ -94,12 +99,20 @@ def _verify_worker_rules(rule_path):
     if not os.path.exists(rule_path):
         return {"status": "missing", "path": rule_path}
     try:
+        size_bytes = os.path.getsize(rule_path)
+        if size_bytes == 0:
+            return {"status": "error", "path": rule_path, "error": "Empty YARA-X rules file"}
         with open(rule_path, "rb") as fp:
-            _ = yara_x.Rules.deserialize_from(fp)
+            if fp.read(len(_YARA_X_MAGIC)) != _YARA_X_MAGIC:
+                return {"status": "error", "path": rule_path, "error": "Invalid YARA-X rules file header"}
+            # Full deserialization of tens-of-MB rulesets freezes every worker event loop (~85s on 86 MB).
+            if size_bytes <= _FULL_DESERIALIZE_MAX_BYTES:
+                fp.seek(0)
+                _ = yara_x.Rules.deserialize_from(fp)
         return {
             "status": "ok",
             "path": rule_path,
-            "size_bytes": os.path.getsize(rule_path),
+            "size_bytes": size_bytes,
         }
     except Exception as exc:
         return {"status": "error", "path": rule_path, "error": str(exc)}
@@ -111,12 +124,19 @@ def sync_rules_to_workers():
     Issue #272 / #1552.
     """
     default_path = Setting.get("DEFAULT_YARA_RULE_PATH") or "/yara/default.yara"
-    dask_scheduler = Setting.get("DASK_SCHEDULER")
+    scheduler_url = getattr(settings, "DASK_SCHEDULER_URL", None) or Setting.get("DASK_SCHEDULER")
+    if not scheduler_url:
+        return {
+            "worker_count": 0,
+            "status": "error",
+            "error": "DASK_SCHEDULER_URL is not configured.",
+        }
 
+    client = None
     try:
         from dask.distributed import Client
 
-        client = Client(dask_scheduler, timeout="5s")
+        client = Client(scheduler_url, timeout="5s")
         workers = client.scheduler_info().get("workers", {})
         if not workers:
             return {
@@ -125,26 +145,20 @@ def sync_rules_to_workers():
                 "message": "No Dask workers connected.",
             }
 
-        worker_addresses = list(workers.keys())
-        futures = [
-            client.submit(_verify_worker_rules, default_path, workers=[addr], pure=False) for addr in worker_addresses
-        ]
-        results = client.gather(futures)
-
-        worker_report = {}
-        for addr, res in zip(worker_addresses, results, strict=False):
-            worker_report[addr] = res
-
-        client.close()
+        # Run out-of-band so invoking from inside a single-thread Dask worker cannot deadlock on submit/gather.
+        worker_report = client.run(_verify_worker_rules, default_path)
         return {
             "worker_count": len(worker_report),
             "status": "synchronized",
             "workers": worker_report,
         }
     except Exception as exc:
-        logger.warning(f"Could not contact Dask scheduler {dask_scheduler}: {exc}")
+        logger.warning(f"Could not contact Dask scheduler {scheduler_url}: {exc}")
         return {
             "worker_count": 0,
             "status": "error",
             "error": str(exc),
         }
+    finally:
+        if client is not None:
+            client.close()

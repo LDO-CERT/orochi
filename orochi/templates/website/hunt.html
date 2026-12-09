@@ -55,6 +55,12 @@
         <input type="text" name="plugin_filter" id="hunt-plugin" value="{{ form.plugin_filter }}" placeholder="e.g. cmdline.CmdLine: only results of plugins ending with this"
                class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
       </div>
+      <div class="sm:w-44">
+        <label for="hunt-schedule" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">Schedule</label>
+        <select name="schedule_hours" id="hunt-schedule" class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5">
+          {% for value, label in schedule_choices %}<option value="{{ value }}" {% if form.schedule_hours == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
       <button type="submit" id="hunt-start" class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold rounded-lg text-white bg-cyan-600 hover:bg-cyan-700 shadow-sm transition-all cursor-pointer">
         <i class="fa-solid fa-play text-xs"></i> Start hunt
       </button>
@@ -72,6 +78,7 @@
         <tr class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40">
           <td class="px-4 py-3">
             <a href="{% url 'website:hunt_detail' pk=run.pk %}" class="font-semibold text-zinc-900 dark:text-white hover:underline">{{ run.name|default:run.query|truncatechars:60 }}</a>
+            {% if run.schedule_hours %}<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-100 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300">Every {{ run.schedule_hours }}h</span>{% endif %}
             <div class="text-[10px] text-zinc-400">{{ run.get_kind_display }}{% if request.user.is_superuser and run.owner_id != request.user.pk %} · @{{ run.owner.username }}{% endif %}</div>
           </td>
           <td class="px-4 py-3 text-zinc-600 dark:text-zinc-300">{% if run.host %}{{ run.host.name }}{% elif run.case %}{{ run.case.name }}{% else %}All visible dumps{% endif %}{% if run.plugin_filter %} · {{ run.plugin_filter }}{% endif %}</td>

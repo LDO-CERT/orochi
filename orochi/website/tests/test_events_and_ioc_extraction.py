@@ -1,5 +1,6 @@
 """P1 phase 0 (IOCs extracted when a result finishes) and R4 (orochi.event/v1 events for SIEM and webhooks)."""
 
+import json
 from unittest import mock
 
 import pytest
@@ -72,20 +73,21 @@ def test_triage_findings_reach_the_siem_once(dump, admin, analyst_user, user, dj
     det = DetectionResult("R1", "Injected code", "memory", "Critical", 45, "T1055", "d", "MZ", "pid 4", {"PID": 4})
     with (
         mock.patch("orochi.website.integrations.forward_to_siem", return_value={"success": True}) as fwd,
-        mock.patch("orochi.website.signals._safe_async_external_notifications") as personal,
+        mock.patch("orochi.website.signals.notify_external_safely") as personal,
         django_capture_on_commit_callbacks(execute=True),
     ):
         notify_new_serious_findings(dump, [det])
     assert fwd.call_count == 1  # once, although several users can see the dump
-    assert personal.call_count >= 3
-    assert all(c.kwargs["event"]["type"] == "triage.findings" for c in personal.call_args_list)
+    assert personal.call_count == 1  # one call for every recipient
+    assert len(personal.call_args.args[0]) >= 3
+    assert personal.call_args.kwargs["event"]["type"] == "triage.findings"
     event = fwd.call_args.args[0]
     assert event["type"] == "triage.findings" and event["severity"] == "Critical"
     assert event["findings"][0]["rule_id"] == "R1" and len(event["findings"][0]["fingerprint"]) == 64
     assert event["url"].endswith(f"/dump/{dump.index}/triage")
 
 
-def test_webhook_payload_is_the_event_with_legacy_keys(analyst_user, dump):
+def test_webhook_payload_is_the_event_with_legacy_keys(analyst_user, dump, django_capture_on_commit_callbacks):
     from orochi.website.notifications import send_external_notifications
 
     analyst_user.enable_notifications = True
@@ -95,15 +97,20 @@ def test_webhook_payload_is_the_event_with_legacy_keys(analyst_user, dump):
         name=SERVICE_WEBHOOK, url="https://hooks.example/orochi", key="", event_types=["watchlist.*"]
     )
     event = build_event("watchlist.hit", title="Watchlist match", message="m", dump=dump)
-    with mock.patch("orochi.website.notifications.deliver_webhook_payload") as deliver:
-        send_external_notifications(analyst_user, "Watchlist match", "m", event_type="finding", event=event)
-        payload = deliver.call_args.args[1]
+    ok = mock.Mock(status_code=200)
+    with mock.patch("orochi.website.notifications.requests.post", return_value=ok) as post:
+        with django_capture_on_commit_callbacks(execute=True):
+            send_external_notifications(analyst_user, "Watchlist match", "m", event_type="finding", event=event)
+        payload = json.loads(post.call_args.kwargs["data"])
         assert payload["schema"] == EVENT_SCHEMA and payload["type"] == "watchlist.hit"
         assert payload["event"] == "finding" and payload["user"] == analyst_user.username
+        assert payload["recipients"] == [analyst_user.username]
+        assert post.call_args.kwargs["headers"]["X-Orochi-Event-Id"] == event["id"]
         other = build_event("hunt.finished", title="Hunt")
-        deliver.reset_mock()
-        send_external_notifications(analyst_user, "Hunt", "m", event_type="task", event=other)
-        assert deliver.call_count == 0  # filtered by the service's event_types
+        post.reset_mock()
+        with django_capture_on_commit_callbacks(execute=True):
+            send_external_notifications(analyst_user, "Hunt", "m", event_type="task", event=other)
+        assert post.call_count == 0  # filtered by the service's event_types
 
 
 def test_legacy_notification_still_reaches_the_siem(analyst_user, django_capture_on_commit_callbacks):

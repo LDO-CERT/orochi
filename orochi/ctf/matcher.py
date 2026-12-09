@@ -17,57 +17,25 @@ import json
 import re
 from typing import Any
 
+from orochi.utils import safe_regex
+
 _MAX_REGEX_LEN = 256
-_MAX_HAYSTACK_LEN = 65536
 
 
-def _has_nested_quantifier(subpattern, in_repeat: bool = False) -> bool:
-    """Return True when a parsed regex AST nests quantifiers (catastrophic backtracking risk)."""
-    repeat_ops = tuple(
-        op
-        for op in (
-            getattr(re._constants, "MAX_REPEAT", None),
-            getattr(re._constants, "MIN_REPEAT", None),
-            getattr(re._constants, "POSSESSIVE_REPEAT", None),
-        )
-        if op is not None
-    )
-    subpattern_op = getattr(re._constants, "SUBPATTERN", None)
-    branch_op = getattr(re._constants, "BRANCH", None)
-    assert_ops = tuple(
-        op for op in (getattr(re._constants, "ASSERT", None), getattr(re._constants, "ASSERT_NOT", None)) if op
-    )
-    for op, av in subpattern:
-        if op in repeat_ops:
-            if in_repeat:
-                return True
-            if _has_nested_quantifier(av[2], in_repeat=True):
-                return True
-        elif op == subpattern_op and _has_nested_quantifier(av[-1], in_repeat=in_repeat):
-            return True
-        elif op == branch_op and any(_has_nested_quantifier(alt, in_repeat=in_repeat) for alt in av[1]):
-            return True
-        elif op in assert_ops and _has_nested_quantifier(av[1], in_repeat=in_repeat):
-            return True
-    return False
+def regex_safety_error(pattern: str) -> str | None:
+    """Return why an instructor-configured regex is refused, or ``None`` when it is safe to run."""
+    return safe_regex.regex_safety_error(pattern, max_len=_MAX_REGEX_LEN)
+
+
+def criteria_regex_error(criteria: dict[str, Any]) -> str | None:
+    """Validate the optional ``regex`` / ``pattern`` of objective criteria (``None`` when absent or safe)."""
+    pattern = criteria.get("regex") or criteria.get("pattern") if isinstance(criteria, dict) else None
+    return regex_safety_error(str(pattern)) if pattern else None
 
 
 def _safe_regex_search(pattern: str, haystack: str) -> bool:
-    """Compile and execute an instructor-configured regex safely (bounds length and nested quantifiers)."""
-    if not pattern or len(pattern) > _MAX_REGEX_LEN:
-        return False
-    parser = getattr(re, "_parser", None)
-    if parser is not None and hasattr(parser, "parse"):
-        try:
-            if _has_nested_quantifier(parser.parse(pattern)):
-                return False
-        except re.error:
-            return False
-    try:
-        compiled = re.compile(pattern, re.IGNORECASE)
-    except re.error:
-        return False
-    return bool(compiled.search(haystack[:_MAX_HAYSTACK_LEN]))
+    """Run an instructor-configured regex with the bounded engine of :mod:`orochi.utils.safe_regex`."""
+    return safe_regex.safe_search(pattern, haystack, re.IGNORECASE, max_len=_MAX_REGEX_LEN)
 
 
 def _ci_get(row: dict[str, Any], *keys: str) -> Any:

@@ -184,12 +184,14 @@ def execute_vector_search(user, query_str, scope="all", limit=50):
 
     # 3. SEARCH PLUGIN RESULTS (Value)
     if scope in ("all", "results"):
+        from orochi.website.watchlists import value_substring_filter
+
         values_qs = (
             Value.objects.filter(
                 result__dump__in=allowed_dumps,
                 result__result=RESULT_STATUS_SUCCESS,
             )
-            .filter(Q(search_vector=search_query) | Q(value__icontains=q))
+            .filter(Q(search_vector=search_query) | Q(value_substring_filter(q)))
             .annotate(rank=SearchRank(F("search_vector"), search_query))
             .select_related("result__dump", "result__plugin")
             .order_by("-rank", "-result__updated_at")

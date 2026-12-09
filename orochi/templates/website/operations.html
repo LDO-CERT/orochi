@@ -160,6 +160,95 @@
     </div>
   </div>
 
+  <!-- Event deliveries (A2 outbox + OPS-1 control plane) -->
+  {% with ed=metrics.event_deliveries %}
+  <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden" id="event-deliveries">
+    <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+          <i class="fa-solid fa-paper-plane text-teal-500"></i> Event Deliveries (SIEM &amp; webhook)
+        </h2>
+        {% if ed.failed %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+          <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ ed.failed }} failed ({{ ed.hours }}h)
+        </span>
+        {% endif %}
+        {% if ed.pending_alert %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+          <i class="fa-solid fa-clock mr-1"></i>High pending backlog ({{ ed.pending }})
+        </span>
+        {% endif %}
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-white dark:bg-zinc-900">
+          <a href="{% url 'website:operations' %}#event-deliveries" class="px-2.5 py-1 {% if not ed.service_filter %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">All</a>
+          <a href="{% url 'website:operations' %}?ed_service=siem#event-deliveries" class="px-2.5 py-1 border-l border-zinc-200 dark:border-zinc-700 {% if ed.service_filter == 'siem' %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">SIEM</a>
+          <a href="{% url 'website:operations' %}?ed_service=webhook#event-deliveries" class="px-2.5 py-1 border-l border-zinc-200 dark:border-zinc-700 {% if ed.service_filter == 'webhook' %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">Webhook</a>
+        </div>
+        {% if ed.total_failed %}
+        <form method="post" class="inline">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="retry_all_failed">
+          {% if ed.service_filter %}<input type="hidden" name="ed_service" value="{{ ed.service_filter }}">{% endif %}
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-pointer">
+            <i class="fa-solid fa-rotate-right"></i> Retry All Failed ({{ ed.total_failed }})
+          </button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="px-5 py-4 flex flex-wrap gap-6 text-xs">
+      <div><span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ ed.pending }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">pending</span></div>
+      <div><span class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{{ ed.delivered }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">delivered ({{ ed.hours }}h)</span></div>
+      <div><span class="text-2xl font-bold {% if ed.failed %}text-rose-600 dark:text-rose-400{% else %}text-zinc-900 dark:text-white{% endif %}">{{ ed.failed }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">failed ({{ ed.hours }}h)</span></div>
+    </div>
+    {% if ed.recent_failures %}
+    <div class="overflow-x-auto border-t border-zinc-200 dark:border-zinc-700">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
+          <tr>
+            <th class="px-5 py-2.5">Last failures</th>
+            <th class="px-5 py-2.5">Service</th>
+            <th class="px-5 py-2.5">Attempts</th>
+            <th class="px-5 py-2.5">Error</th>
+            <th class="px-5 py-2.5">When</th>
+            <th class="px-5 py-2.5 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+          {% for f in ed.recent_failures %}
+          <tr>
+            <td class="px-5 py-2 font-mono">{{ f.event_type }}</td>
+            <td class="px-5 py-2">{{ f.service }}</td>
+            <td class="px-5 py-2">{{ f.attempts }}</td>
+            <td class="px-5 py-2 text-rose-600 dark:text-rose-400">{{ f.error|default:"-" }}</td>
+            <td class="px-5 py-2 text-zinc-500 dark:text-zinc-400">{{ f.at|timesince }} ago</td>
+            <td class="px-5 py-2 text-right whitespace-nowrap space-x-2">
+              <details class="inline-block text-left align-middle">
+                <summary class="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 list-none">
+                  <i class="fa-solid fa-code"></i> Payload
+                </summary>
+                <div class="mt-2 p-3 rounded-xl bg-zinc-900 text-zinc-100 text-[11px] font-mono max-w-lg max-h-64 overflow-auto whitespace-pre-wrap shadow-lg border border-zinc-700">Event ID: {{ f.event_id }} | HTTP: {{ f.status_code|default:"n/a" }}
+{{ f.payload_json }}</div>
+              </details>
+              <form method="post" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="retry_delivery">
+                <input type="hidden" name="delivery_id" value="{{ f.id }}">
+                <button type="submit" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 cursor-pointer">
+                  <i class="fa-solid fa-rotate-right"></i> Retry
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+  {% endwith %}
+
   <!-- PostgreSQL Table Sizes -->
   <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
     <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex items-center justify-between">

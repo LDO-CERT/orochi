@@ -17,7 +17,7 @@ from orochi.website.detection.suppressions import (
     update_rule,
     visible_rules,
 )
-from orochi.website.models import Dump, Host, TriageFinding, TriageSuppressionRule
+from orochi.website.models import DetectionRule, Dump, Host, TriageFinding
 
 pytestmark = pytest.mark.django_db
 
@@ -57,7 +57,7 @@ def test_global_scope_is_reserved_to_admins(analyst_user, reviewer_user, admin, 
         with pytest.raises(DispositionError, match="administrators"):
             set_disposition(dump, [f], status="false_positive", user=user, create_suppression=True)
     report = set_disposition(dump, [f], status="false_positive", user=admin, create_suppression=True)
-    rule = TriageSuppressionRule.objects.get(pk=report["suppression_rule_ids"][0])
+    rule = DetectionRule.objects.get(pk=report["suppression_rule_ids"][0])
     assert rule.scope == "global" and rule.expires_at is not None
     assert timedelta(days=89) < rule.expires_at - timezone.now() <= timedelta(days=90)
 
@@ -74,7 +74,7 @@ def test_new_rule_is_applied_to_the_other_dumps_of_its_scope(
         )
     f2.refresh_from_db()
     other.refresh_from_db()
-    rule = TriageSuppressionRule.objects.get()
+    rule = DetectionRule.objects.get(mode=DetectionRule.MODE_SUPPRESS)
     assert f2.status == "false_positive" and f2.suppressed_by_rule == rule
     assert other.status == "open"
 
@@ -83,7 +83,7 @@ def test_new_rule_is_applied_to_the_other_dumps_of_its_scope(
     set_disposition(
         first, [f3], status="false_positive", user=analyst_user, create_suppression=True, suppression_scope="host"
     )
-    assert TriageSuppressionRule.objects.count() == 1
+    assert DetectionRule.objects.filter(mode=DetectionRule.MODE_SUPPRESS).count() == 1
 
 
 def test_revoke_and_expiry_release_the_findings(analyst_user, user, host_dumps, django_capture_on_commit_callbacks):
@@ -93,7 +93,7 @@ def test_revoke_and_expiry_release_the_findings(analyst_user, user, host_dumps, 
         set_disposition(
             first, [f1], status="false_positive", user=analyst_user, create_suppression=True, suppression_scope="host"
         )
-    rule = TriageSuppressionRule.objects.get()
+    rule = DetectionRule.objects.get(mode=DetectionRule.MODE_SUPPRESS)
 
     assert not can_manage_rule(user, rule)
     with pytest.raises(PermissionError):
@@ -108,7 +108,7 @@ def test_revoke_and_expiry_release_the_findings(analyst_user, user, host_dumps, 
 
     with pytest.raises(ValueError):
         update_rule(rule, analyst_user, action="set_expiry", expires_at=timezone.now() - timedelta(days=1))
-    TriageSuppressionRule.objects.filter(pk=rule.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+    DetectionRule.objects.filter(pk=rule.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
     assert release_expired_rules() == 1
     f2.refresh_from_db()
     assert f2.status == "open" and f2.suppressed_by_rule is None
@@ -117,14 +117,28 @@ def test_revoke_and_expiry_release_the_findings(analyst_user, user, host_dumps, 
 def test_released_finding_moves_to_another_matching_rule(admin, host_dumps):
     first, _ = host_dumps
     f = _finding(first)
-    host_rule = TriageSuppressionRule.objects.create(
-        name="h", rule_id="PROC_X", scope="host", host=first.host, created_by=admin
+    host_rule = DetectionRule.objects.create(
+        name="h",
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="PROC_X",
+        scope="host",
+        host=first.host,
+        owner=admin,
     )
-    global_rule = TriageSuppressionRule.objects.create(name="g", rule_id="*", scope="global", created_by=admin)
+    global_rule = DetectionRule.objects.create(
+        name="g",
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="*",
+        scope="global",
+        visibility=DetectionRule.VISIBILITY_GLOBAL,
+        owner=admin,
+    )
     reapply_rule(host_rule.pk)
     f.refresh_from_db()
     assert f.suppressed_by_rule == host_rule
-    TriageSuppressionRule.objects.filter(pk=host_rule.pk).update(is_active=False)
+    DetectionRule.objects.filter(pk=host_rule.pk).update(enabled=False)
     reapply_rule(host_rule.pk)
     f.refresh_from_db()
     assert f.status == "false_positive" and f.suppressed_by_rule == global_rule
@@ -133,9 +147,30 @@ def test_released_finding_moves_to_another_matching_rule(admin, host_dumps):
 def test_visibility_of_rules(admin, analyst_user, user, host_dumps):
     h2 = Host.objects.create(name="H2")
     Dump.objects.create(name="h2-dump", index=str(uuid4()), author=admin, host=h2)  # not shared with the analyst
-    host_rule = TriageSuppressionRule.objects.create(name="h", rule_id="X", scope="host", host=host_dumps[0].host)
-    hidden = TriageSuppressionRule.objects.create(name="other", rule_id="X", scope="host", host=h2)
-    glob = TriageSuppressionRule.objects.create(name="g", rule_id="X", scope="global")
+    host_rule = DetectionRule.objects.create(
+        name="h",
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="X",
+        scope="host",
+        host=host_dumps[0].host,
+    )
+    hidden = DetectionRule.objects.create(
+        name="other",
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="X",
+        scope="host",
+        host=h2,
+    )
+    glob = DetectionRule.objects.create(
+        name="g",
+        mode=DetectionRule.MODE_SUPPRESS,
+        engine=DetectionRule.ENGINE_SUPPRESSION,
+        definition="X",
+        scope="global",
+        visibility=DetectionRule.VISIBILITY_GLOBAL,
+    )
     assert set(visible_rules(analyst_user)) == {host_rule, glob}
     assert set(visible_rules(user)) == {glob}
     assert set(visible_rules(admin)) == {host_rule, hidden, glob}
@@ -147,7 +182,7 @@ def test_page_lists_and_revokes(client, analyst_user, host_dumps):
     set_disposition(
         first, [f], status="false_positive", user=analyst_user, create_suppression=True, suppression_scope="host"
     )
-    rule = TriageSuppressionRule.objects.get()
+    rule = DetectionRule.objects.get(mode=DetectionRule.MODE_SUPPRESS)
     client.force_login(analyst_user)
     url = reverse("website:triage_suppressions")
     page = client.get(url)
@@ -179,7 +214,7 @@ def test_api_list_and_update(client, analyst_user, host_dumps):
     set_disposition(
         first, [f], status="false_positive", user=analyst_user, create_suppression=True, suppression_scope="host"
     )
-    rule = TriageSuppressionRule.objects.get()
+    rule = DetectionRule.objects.get(mode=DetectionRule.MODE_SUPPRESS)
     client.force_login(analyst_user)
     listed = client.get("/api/triage/suppressions/").json()
     assert [r["id"] for r in listed] == [rule.pk] and listed[0]["can_manage"] and listed[0]["findings"] == 1
