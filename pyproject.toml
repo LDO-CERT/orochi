@@ -37,7 +37,7 @@ dependencies = [
     "django-ninja==1.8.0",
     "django-redis==7.0.0",
     "django-widget-tweaks==1.6.0",
-    "docxtpl>=0.20.2",
+    "docform>=1.1.0",
     "geoip2==5.4.0",
     "gitpython==3.2.1",
     "gunicorn==27.0.1",
