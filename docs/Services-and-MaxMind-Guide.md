@@ -52,7 +52,11 @@ _Comprehensive Integration Manual for External Threat Intelligence, Local LLMs, 
     - [9. GreyNoise (Internet Scanner \& Noise Reduction)](#9-greynoise-internet-scanner--noise-reduction)
       - [Admin Form Configuration:](#admin-form-configuration-7)
       - [Forensic Capabilities:](#forensic-capabilities-2)
-    - [10. SIEM, TheHive and CAPE Sandbox](#10-siem-thehive-and-cape-sandbox)
+    - [10. NetAPI (Honeypot Attacker IPs and Malware / Phishing Domains)](#10-netapi-honeypot-attacker-ips-and-malware--phishing-domains)
+      - [Admin Form Configuration:](#admin-form-configuration-8)
+      - [Privacy: what leaves Orochi](#privacy-what-leaves-orochi)
+      - [Results and limits:](#results-and-limits)
+    - [11. SIEM, TheHive and CAPE Sandbox](#11-siem-thehive-and-cape-sandbox)
       - [SIEM (Splunk HEC / Elastic / Microsoft Sentinel)](#siem-splunk-hec--elastic--microsoft-sentinel)
       - [TheHive 5](#thehive-5)
       - [CAPE / Cuckoo Sandbox](#cape--cuckoo-sandbox)
@@ -135,7 +139,7 @@ Every service record in Orochi consists of five standard fields:
 
 | Field          | Type            | Description                                                                                                                                                                                                                                                                         |
 | :------------- | :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**       | Dropdown Choice | One of the 13 supported service types: `VirusTotal`, `MISP`, `Ollama`, `Webhook`, `Slack`, `Email`, `AbuseIPDB`, `AlienVault OTX`, `GreyNoise`, `SIEM (Splunk HEC / Elastic / Sentinel)`, `TheHive`, `CAPE / Cuckoo Sandbox`, `Cortex`. Each service type is unique in the database. |
+| **Name**       | Dropdown Choice | One of the 14 supported service types: `VirusTotal`, `MISP`, `Ollama`, `Webhook`, `Slack`, `Email`, `AbuseIPDB`, `AlienVault OTX`, `GreyNoise`, `SIEM (Splunk HEC / Elastic / Sentinel)`, `TheHive`, `CAPE / Cuckoo Sandbox`, `Cortex`, `NetAPI`. Each service type is unique in the database. |
 | **Url**        | CharField (250) | Endpoint URL, host connection string, or target email address depending on the service.                                                                                                                                                                                             |
 | **Key**        | CharField (250) | API AuthKey, Bearer token, or Model Name (in the case of Ollama). **Encrypted at rest with AES-256-GCM.**                                                                                                                                                           |
 | **Proxy**      | JSONField       | Optional JSON dictionary configuring HTTP/HTTPS proxy gateways.                                                                                                                                                                                                                     |
@@ -589,7 +593,36 @@ The **GreyNoise** service differentiates malicious targeted threat actors from b
 
 ---
 
-### 10. SIEM, TheHive and CAPE Sandbox<a id="siem-thehive-and-cape-sandbox"></a>
+### 10. NetAPI (Honeypot Attacker IPs and Malware / Phishing Domains)
+
+The optional **NetAPI** service checks public IPv4 addresses and domains against NetAPI's compromised lists through its keyless `compromised-check` API: attacker IPs seen by its honeypot sensors, and malware / phishing domains. It is disabled until an administrator adds it, and it is **informational only**: it never changes `threat_score` or `is_malicious`.
+
+#### Admin Form Configuration:
+- **Name:** Select `NetAPI`
+- **Url:** leave empty for `https://netapi.com/api-json/` (only `https://` URLs are accepted)
+- **Key:** leave empty, the API needs no key
+- **Proxy:** Optional proxy JSON object
+- **Verify ssl:** keep enabled
+
+#### Privacy: what leaves Orochi
+> [!IMPORTANT]
+> NetAPI is an external service. Each lookup sends the indicator value to `netapi.com` through Cloudflare, which sits in front of it. NetAPI keeps the time, the queried value and the client IP of each request for 30 days for its rate limits and abuse protection. The same notice is shown when the service is saved in Admin.
+
+- Only the indicator value is sent: no dump, case, host or plugin context.
+- IP indicators: only public IPv4 addresses (`is_public_ip()`). Private, loopback, link-local, reserved and documentation ranges are never sent, and IPv6 is skipped because NetAPI's lists are IPv4.
+- Domain indicators: `localhost`, single-label names and internal suffixes (`.local`, `.localhost`, `.localdomain`, `.internal`, `.lan`, `.home.arpa`, `.intranet`) are never sent.
+- URL indicators: only the host is sent, never the scheme, credentials, port, path, query or fragment, and the host goes through the same IP and domain filters.
+
+#### Results and limits:
+- **Listed now / listed before / not listed:** `listed_now` (on the current list) is kept apart from `listed_ever` and `first_seen` / `last_seen`. For an IP, "listed before" means listed in the last 30 days; for a domain, listed at some time. *Not listed* only means the indicator is not on NetAPI's lists, not that it is benign.
+- **Parent matches:** when a subdomain matches through a listed parent domain, `matched_value` names that parent and the badge says *(parent)*.
+- **Errors:** a timeout, a connection error or a `5xx` answer is retried once; an unexpected answer is shown as *error* and is not cached, so the next enrichment asks again. Answers are cached on the global `Indicator` for `IOC_ENRICHMENT_TTL_HOURS` like the other providers.
+- **Rate limits:** NetAPI allows 30 requests a minute and 1,000 a day per client IP. Orochi counts its own requests in the shared cache and stops before either limit; on a `429` it pauses NetAPI lookups (and only NetAPI) for the `Retry-After` delay instead of waiting, so the other providers keep running.
+- **Attribution:** the data is published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Each badge links to the matching list page (`https://netapi.com/compromised-ips/` or `https://netapi.com/compromised-urls/`) and the IOC Hub shows "NetAPI data: NetAPI, CC BY 4.0" while the service is configured.
+
+---
+
+### 11. SIEM, TheHive and CAPE Sandbox<a id="siem-thehive-and-cape-sandbox"></a>
 
 These incident response integrations send case data out of Orochi. Leave **Verify ssl** enabled unless the target uses a self-signed certificate. HTTP proxies come from the **Proxy** JSON (`{"http": ..., "https": ...}`).
 
@@ -643,6 +676,7 @@ Orochi provides a built-in connection testing diagnostic utility for administrat
   - **AbuseIPDB:** Tests API token authentication against the v2 check endpoint.
   - **AlienVault OTX:** Tests user profile authentication (`/api/v1/user/me`).
   - **GreyNoise:** Tests Community/Enterprise API token against the community lookup endpoint.
+  - **NetAPI:** Runs a `compromised-check` lookup of `8.8.8.8` and checks the shape of the answer.
 
 ---
 

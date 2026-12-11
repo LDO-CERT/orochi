@@ -53,6 +53,7 @@ SERVICE_SIEM = 10
 SERVICE_THEHIVE = 11
 SERVICE_CAPE = 12
 SERVICE_CORTEX = 13
+SERVICE_NETAPI = 14
 
 SERVICES = (
     (SERVICE_VIRUSTOTAL, "VirusTotal"),
@@ -68,6 +69,7 @@ SERVICES = (
     (SERVICE_THEHIVE, "TheHive"),
     (SERVICE_CAPE, "CAPE / Cuckoo Sandbox"),
     (SERVICE_CORTEX, "Cortex"),
+    (SERVICE_NETAPI, "NetAPI"),
 )
 
 # Timeline events recorded automatically for analyst activity (custody); manual entries are everything else

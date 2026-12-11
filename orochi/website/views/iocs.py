@@ -16,6 +16,7 @@ from orochi.website.defaults import (
     SERVICE_ABUSEIPDB,
     SERVICE_GREYNOISE,
     SERVICE_MISP,
+    SERVICE_NETAPI,
     SERVICE_OTX,
     SERVICE_VIRUSTOTAL,
 )
@@ -86,6 +87,7 @@ def dump_iocs(request, index):
         "abuseipdb": SERVICE_ABUSEIPDB in services,
         "otx": SERVICE_OTX in services,
         "greynoise": SERVICE_GREYNOISE in services,
+        "netapi": SERVICE_NETAPI in services,
     }
 
     is_htmx = getattr(request, "htmx", False)
@@ -268,6 +270,7 @@ def test_service_connection(request):
             "abuseipdb": SERVICE_ABUSEIPDB,
             "otx": SERVICE_OTX,
             "greynoise": SERVICE_GREYNOISE,
+            "netapi": SERVICE_NETAPI,
         }
         service_id = name_map.get(str(service_name).lower())
 
@@ -341,6 +344,22 @@ def test_service_connection(request):
             return JsonResponse(
                 {"success": False, "detail": f"VirusTotal returned status {resp.status_code}"}, status=400
             )
+
+        elif service.name == SERVICE_NETAPI:
+            from orochi.website.ioc import NETAPI_DEFAULT_URL
+
+            base = service.url if (service.url or "").startswith("https://") else NETAPI_DEFAULT_URL
+            resp = requests.get(
+                base,
+                params={"method": "compromised-check", "value": "8.8.8.8"},
+                headers={"Accept": "application/json", "User-Agent": "Orochi"},
+                proxies=proxy_dict,
+                verify=service.verify_ssl,
+                timeout=8,
+            )
+            if resp.status_code == 200 and isinstance(resp.json().get("listed_now"), bool):
+                return JsonResponse({"success": True, "message": "Connected to NetAPI compromised-check successfully."})
+            return JsonResponse({"success": False, "detail": f"NetAPI returned status {resp.status_code}"}, status=400)
 
         return JsonResponse({"success": False, "detail": "Service does not support connection testing."}, status=400)
 

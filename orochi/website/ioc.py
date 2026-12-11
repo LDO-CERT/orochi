@@ -2,7 +2,9 @@ import ipaddress
 import logging
 import re
 import time
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from pymisp import MISPEvent, PyMISP
@@ -11,6 +13,7 @@ from orochi.website.defaults import (
     SERVICE_ABUSEIPDB,
     SERVICE_GREYNOISE,
     SERVICE_MISP,
+    SERVICE_NETAPI,
     SERVICE_OTX,
     SERVICE_VIRUSTOTAL,
 )
@@ -583,6 +586,177 @@ def _get_with_rate_limit_retry(
     return resp
 
 
+# NetAPI compromised-check (no key). Published per-client-IP limits: 30 requests a minute and 1,000 a day (the day
+# resets at 00:00 UTC). Data: NetAPI (https://netapi.com/), CC BY 4.0.
+NETAPI_DEFAULT_URL = "https://netapi.com/api-json/"
+NETAPI_PER_MINUTE = 30
+NETAPI_PER_DAY = 1000
+NETAPI_ATTRIBUTION = "Data: NetAPI, CC BY 4.0"
+NETAPI_LIST_PAGES = {
+    "ip": "https://netapi.com/compromised-ips/",
+    "domain": "https://netapi.com/compromised-urls/",
+}
+NETAPI_PRIVACY_NOTICE = (
+    "NetAPI is an external service. Each lookup sends the indicator value (a public IPv4 address or a host name, "
+    "never a full URL, path or any case or dump context) to netapi.com through Cloudflare. NetAPI keeps the time, "
+    "the queried value and the client IP of each request for 30 days for its rate limits and abuse protection."
+)
+_NETAPI_COOLDOWN_KEY = "orochi:netapi:cooldown_until"
+_NETAPI_DEFAULT_COOLDOWN = 60
+_NETAPI_LOCAL_SUFFIXES = (".local", ".localhost", ".localdomain", ".internal", ".lan", ".home.arpa", ".intranet")
+_NETAPI_HOST_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
+
+
+def netapi_query_value(ioc_type: str, value: str) -> tuple[str, str] | None:
+    """Return ``(value_to_send, kind)`` for an indicator NetAPI covers, or None when nothing may be sent.
+
+    Only public IPv4 addresses (``is_public_ip``) and public host names leave Orochi. A URL contributes its host
+    alone, never the scheme, credentials, port, path or query. NetAPI's lists are IPv4, so IPv6 is skipped.
+    """
+    raw = (value or "").strip()
+    if ioc_type == "url":
+        try:
+            raw = urlsplit(raw).hostname or ""
+        except ValueError:
+            return None
+    elif ioc_type not in ("ip", "domain"):
+        return None
+    host = raw.strip().strip("[]").rstrip(".").lower()
+    if not host:
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None:
+        if address.version != 4 or not is_public_ip(host):
+            return None
+        return str(address), "ip"
+    if ioc_type == "ip":
+        return None
+    if host == "localhost" or host.endswith(_NETAPI_LOCAL_SUFFIXES) or "." not in host:
+        return None
+    if len(host) > 253 or not _NETAPI_HOST_RE.match(host):
+        return None
+    return host, "domain"
+
+
+def _netapi_budget_refusal() -> str | None:
+    """Keep inside NetAPI's limits without a request; the counters live in the shared Django cache."""
+    from django.core.cache import cache
+
+    now = time.time()
+    until = cache.get(_NETAPI_COOLDOWN_KEY)
+    if until and until > now:
+        resume = datetime.fromtimestamp(until, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        return f"rate limited: NetAPI asked to wait (HTTP 429), lookups paused until {resume}"
+    minute_key = f"orochi:netapi:minute:{int(now // 60)}"
+    day_key = "orochi:netapi:day:" + datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d")
+    if _netapi_count(minute_key, 120) > NETAPI_PER_MINUTE:
+        return f"rate limited: {NETAPI_PER_MINUTE} NetAPI lookups in this minute, try again in a minute"
+    if _netapi_count(day_key, 90000) > NETAPI_PER_DAY:
+        return f"rate limited: {NETAPI_PER_DAY} NetAPI lookups today, the limit resets at 00:00 UTC"
+    return None
+
+
+def _netapi_count(key: str, ttl: int) -> int:
+    """Atomic counter in the shared cache (a key that expired between add and incr starts again at 1)."""
+    from django.core.cache import cache
+
+    cache.add(key, 0, ttl)
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.add(key, 1, ttl)
+        return 1
+
+
+def _netapi_cool_down(resp) -> None:
+    """Pause NetAPI lookups (only NetAPI) for the Retry-After of a 429."""
+    from django.core.cache import cache
+
+    wait = None
+    try:
+        wait = int(resp.headers.get("Retry-After") or 0) or None
+    except (TypeError, ValueError):
+        wait = None
+    if wait is None:
+        try:
+            wait = int(resp.json().get("error", {}).get("retry_after") or 0) or None
+        except Exception:
+            wait = None
+    wait = max(1, min(wait or _NETAPI_DEFAULT_COOLDOWN, 86400))
+    cache.set(_NETAPI_COOLDOWN_KEY, time.time() + wait, wait)
+
+
+def _netapi_lookup(service: Service, value: str, proxies=None):
+    """GET compromised-check; one retry after a connection error, a timeout or a 5xx, never after a 429."""
+    base = service.url if (service.url or "").startswith("https://") else NETAPI_DEFAULT_URL
+    params = {"method": "compromised-check", "value": value}
+    headers = {"Accept": "application/json", "User-Agent": "Orochi"}
+    for attempt in range(2):
+        try:
+            resp = requests.get(
+                base, params=params, headers=headers, proxies=proxies, timeout=8, verify=service.verify_ssl
+            )
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == 1:
+                raise
+            time.sleep(1)
+            continue
+        if resp.status_code >= 500 and attempt == 0:
+            time.sleep(1)
+            continue
+        return resp
+    return resp
+
+
+def _netapi_enrich(ioc: DumpIOC, service: Service, results: dict, proxies=None) -> None:
+    """Informational NetAPI lookup: never changes ``is_malicious`` or ``threat_score``."""
+    target = netapi_query_value(ioc.ioc_type, ioc.value)
+    if target is None:
+        return
+    value, kind = target
+    refusal = _netapi_budget_refusal()
+    if refusal:
+        ioc.enrichment["netapi"] = {"error": refusal}
+        results["netapi"] = ioc.enrichment["netapi"]
+        return
+    try:
+        resp = _netapi_lookup(service, value, proxies)
+        if resp.status_code == 429:
+            _netapi_cool_down(resp)
+            _record_failure(ioc, results, "netapi", resp)
+            return
+        if resp.status_code != 200:
+            _record_failure(ioc, results, "netapi", resp)
+            return
+        data = resp.json()
+        if not isinstance(data, dict) or not all(isinstance(data.get(k), bool) for k in ("listed_now", "listed_ever")):
+            raise ValueError("unexpected NetAPI response (listed_now / listed_ever missing)")
+        matched = data.get("matched_value") or None
+        ioc.enrichment["netapi"] = {
+            # "found" follows the list membership: a negative lookup is "not listed", never "benign"
+            "found": bool(data["listed_now"] or data["listed_ever"]),
+            "listed_now": data["listed_now"],
+            "listed_ever": data["listed_ever"],
+            "queried": value,
+            "matched_value": matched,
+            "parent_match": bool(matched and matched != value),
+            "threat_type": data.get("threat_type"),
+            "block_reason": data.get("block_reason"),
+            "first_seen": data.get("first_seen"),
+            "last_seen": data.get("last_seen"),
+            "note": data.get("note"),
+            "permalink": NETAPI_LIST_PAGES[kind],
+            "attribution": NETAPI_ATTRIBUTION,
+        }
+        results["netapi"] = ioc.enrichment["netapi"]
+    except Exception as e:
+        logger.warning(f"[IOC] NetAPI error on {ioc.value}: {e}")
+        _record_failure(ioc, results, "netapi", exc=e)
+
+
 def _record_failure(ioc: DumpIOC, results: dict, key: str, resp=None, exc: Exception | None = None) -> None:
     """Keep a failed lookup visible on the indicator instead of dropping it (counted as failed by enrich_iocs)."""
     detail = f"HTTP {resp.status_code}: {resp.text[:120]}" if resp is not None else f"{type(exc).__name__}: {exc}"
@@ -774,6 +948,10 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: 
             except Exception as e:
                 logger.warning(f"[IOC] VirusTotal error on {ioc.value}: {e}")
                 _record_failure(ioc, results, "virustotal", exc=e)
+
+        # NETAPI (informational only, see _netapi_enrich)
+        elif s.name == SERVICE_NETAPI:
+            _netapi_enrich(ioc, s, results, proxy_dict)
 
     ioc.save()
     if results and any(isinstance(v, dict) and "error" not in v for v in results.values()):
