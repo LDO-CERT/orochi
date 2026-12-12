@@ -14,6 +14,7 @@ from orochi.website.defaults import SERVICE_GREYNOISE, SERVICE_NETAPI
 from orochi.website.ioc import (
     NETAPI_PER_DAY,
     NETAPI_PER_MINUTE,
+    _netapi_local_state,
     enrich_ioc,
     enrich_iocs,
     netapi_query_value,
@@ -81,7 +82,7 @@ def _resp(status, body=None, headers=None):
 @pytest.fixture(autouse=True)
 def _clear_cache(monkeypatch):
     cache.clear()
-    monkeypatch.setattr("orochi.website.ioc._netapi_local_cooldown_until", 0.0)
+    monkeypatch.setitem(_netapi_local_state, "cooldown_until", 0.0)
     yield
     cache.clear()
 
@@ -922,7 +923,7 @@ def test_an_answer_without_its_own_timestamp_is_asked_again(dump, netapi):
 
 def test_an_expired_answer_is_dropped_when_its_new_lookup_fails(dump, netapi):
     Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
-    get, calls = _greynoise_ok_netapi([_resp(200, IP_NOW), _resp(403, {})])
+    get, _calls = _greynoise_ok_netapi([_resp(200, IP_NOW), _resp(403, {})])
     with patch("orochi.website.ioc.requests.get", side_effect=get):
         enrich_ioc(_again(dump, "ip", "113.175.98.206"))
         _age_netapi_entry(25)

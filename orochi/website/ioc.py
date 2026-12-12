@@ -606,7 +606,7 @@ NETAPI_TEST_VALUE = "8.8.8.8"
 _NETAPI_ALLOWED_URLS = (NETAPI_DEFAULT_URL, NETAPI_DEFAULT_URL.rstrip("/"))
 _NETAPI_COOLDOWN_KEY = "orochi:netapi:cooldown_until"
 # the same deadline kept in this process too: a cooldown whose cache write failed still holds here
-_netapi_local_cooldown_until = 0.0
+_netapi_local_state = {"cooldown_until": 0.0}
 _NETAPI_ERROR_CODE_RE = re.compile(r"^[a-z_]{1,40}$")
 _NETAPI_DEFAULT_COOLDOWN = 60
 _NETAPI_LOCAL_SUFFIXES = (".local", ".localhost", ".localdomain", ".internal", ".lan", ".home.arpa", ".intranet")
@@ -628,16 +628,8 @@ def netapi_query_value(ioc_type: str, value: str) -> tuple[str, str] | None:
     Only public IPv4 addresses (``is_public_ip``) and public host names leave Orochi. A URL contributes its host
     alone, never the scheme, credentials, port, path or query. NetAPI's lists are IPv4, so IPv6 is skipped.
     """
-    raw = (value or "").strip()
-    if ioc_type == "url":
-        try:
-            raw = urlsplit(raw).hostname or ""
-        except ValueError:
-            return None
-    elif ioc_type not in ("ip", "domain"):
-        return None
-    host = raw.strip().strip("[]").rstrip(".").lower()
-    if not host:
+    host = _netapi_host(ioc_type, value)
+    if host is None:
         return None
     try:
         address = ipaddress.ip_address(host)
@@ -647,13 +639,29 @@ def netapi_query_value(ioc_type: str, value: str) -> tuple[str, str] | None:
         if address.version != 4 or not is_public_ip(host):
             return None
         return str(address), "ip"
-    if ioc_type == "ip":
-        return None
-    if host == "localhost" or host.endswith(_NETAPI_LOCAL_SUFFIXES) or "." not in host:
-        return None
-    if len(host) > 253 or not _NETAPI_HOST_RE.match(host):
+    if ioc_type == "ip" or not _netapi_is_public_host(host):
         return None
     return host, "domain"
+
+
+def _netapi_host(ioc_type: str, value: str) -> str | None:
+    """The normalized value to check: the IP or domain itself, or the host alone of a URL; None for other types."""
+    raw = (value or "").strip()
+    if ioc_type == "url":
+        try:
+            raw = urlsplit(raw).hostname or ""
+        except ValueError:
+            return None
+    elif ioc_type not in ("ip", "domain"):
+        return None
+    return raw.strip().strip("[]").rstrip(".").lower() or None
+
+
+def _netapi_is_public_host(host: str) -> bool:
+    """A syntactically valid, fully qualified host name outside ``localhost`` and the internal suffixes."""
+    if host == "localhost" or host.endswith(_NETAPI_LOCAL_SUFFIXES) or "." not in host:
+        return False
+    return len(host) <= 253 and bool(_NETAPI_HOST_RE.match(host))
 
 
 def _netapi_endpoint_refusal(service: Service) -> str | None:
@@ -681,7 +689,7 @@ def _netapi_budget_refusal() -> str | None:
 
     try:
         now = time.time()
-        until = max(cache.get(_NETAPI_COOLDOWN_KEY) or 0, _netapi_local_cooldown_until)
+        until = max(cache.get(_NETAPI_COOLDOWN_KEY) or 0, _netapi_local_state["cooldown_until"])
         if until > now:
             resume = datetime.fromtimestamp(until, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
             return f"rate limited: NetAPI asked to wait (HTTP 429), lookups paused until {resume}"
@@ -720,7 +728,6 @@ def _netapi_count(key: str, ttl: int) -> int:
 
 def _netapi_cool_down(resp) -> None:
     """Pause NetAPI lookups (only NetAPI) for the Retry-After of a 429, in the shared cache and in this process."""
-    global _netapi_local_cooldown_until
     from django.core.cache import cache
 
     wait = None
@@ -735,7 +742,7 @@ def _netapi_cool_down(resp) -> None:
             wait = None
     wait = max(1, min(wait or _NETAPI_DEFAULT_COOLDOWN, 86400))
     until = time.time() + wait
-    _netapi_local_cooldown_until = max(_netapi_local_cooldown_until, until)
+    _netapi_local_state["cooldown_until"] = max(_netapi_local_state["cooldown_until"], until)
     # the in-process deadline above pauses this worker whatever happens to the shared write below
     try:
         cache.set(_NETAPI_COOLDOWN_KEY, until, wait)
@@ -815,35 +822,62 @@ def netapi_parse_answer(data: Any, value: str, kind: str) -> dict:
 
 def _netapi_check_answer(data: Any, value: str, kind: str) -> tuple[dict | None, str | None]:
     """``(fields, None)`` for a consistent answer, ``(None, problem)`` otherwise (rules in ``netapi_parse_answer``)."""
+    problem = _netapi_check_flags(data, value, kind)
+    if problem is not None:
+        return None, problem
+    matched, problem = _netapi_check_match(data.get("matched_value"), data["listed_ever"], value, kind)
+    if problem is not None:
+        return None, problem
+    fields, problem = _netapi_text_fields(data)
+    if problem is not None:
+        return None, problem
+    return {
+        "listed_now": data["listed_now"],
+        "listed_ever": data["listed_ever"],
+        "matched_value": matched,
+        **fields,
+    }, None
+
+
+def _netapi_check_flags(data: Any, value: str, kind: str) -> str | None:
+    """A JSON object for the queried value and type, with boolean flags where "now" implies "ever"."""
     if not isinstance(data, dict):
-        return None, "unexpected NetAPI response (not a JSON object)"
+        return "unexpected NetAPI response (not a JSON object)"
     now, ever = data.get("listed_now"), data.get("listed_ever")
     if not isinstance(now, bool) or not isinstance(ever, bool):
-        return None, "unexpected NetAPI response (listed_now / listed_ever missing)"
+        return "unexpected NetAPI response (listed_now / listed_ever missing)"
     if not isinstance(data.get("value"), str) or data["value"].lower() != value:
-        return None, "unexpected NetAPI response (the answer is for another value)"
+        return "unexpected NetAPI response (the answer is for another value)"
     if data.get("type") != kind:
-        return None, "unexpected NetAPI response (type does not match the query)"
+        return "unexpected NetAPI response (type does not match the query)"
     if now and not ever:
-        return None, "unexpected NetAPI response (listed_now without listed_ever)"
-    matched = data.get("matched_value")
-    if ever:
-        if not isinstance(matched, str) or not matched.strip():
-            return None, "unexpected NetAPI response (listed without matched_value)"
-        matched = matched.strip().rstrip(".").lower()
-        if matched != value and (kind == "ip" or not value.endswith("." + matched)):
-            return None, "unexpected NetAPI response (matched_value is not the value or a parent of it)"
-    elif matched not in (None, ""):
-        return None, "unexpected NetAPI response (matched_value on a value that is not listed)"
-    else:
-        matched = None
+        return "unexpected NetAPI response (listed_now without listed_ever)"
+    return None
+
+
+def _netapi_check_match(matched: Any, ever: bool, value: str, kind: str) -> tuple[str | None, str | None]:
+    """``(normalized matched_value, None)``: the value or a parent domain when listed, nothing when not listed."""
+    if not ever:
+        if matched not in (None, ""):
+            return None, "unexpected NetAPI response (matched_value on a value that is not listed)"
+        return None, None
+    if not isinstance(matched, str) or not matched.strip():
+        return None, "unexpected NetAPI response (listed without matched_value)"
+    matched = matched.strip().rstrip(".").lower()
+    if matched != value and (kind == "ip" or not value.endswith("." + matched)):
+        return None, "unexpected NetAPI response (matched_value is not the value or a parent of it)"
+    return matched, None
+
+
+def _netapi_text_fields(data: dict) -> tuple[dict | None, str | None]:
+    """The optional text fields; any of them present with another type makes the answer inconsistent."""
     fields = {}
     for key in _NETAPI_TEXT_FIELDS:
         v = data.get(key)
         if v is not None and not isinstance(v, str):
             return None, f"unexpected NetAPI response ({key} is not text)"
         fields[key] = v
-    return {"listed_now": now, "listed_ever": ever, "matched_value": matched, **fields}, None
+    return fields, None
 
 
 def _netapi_http_error_text(resp) -> str:
@@ -951,6 +985,12 @@ def _netapi_fill_from_cache(ioc: DumpIOC, indicator) -> dict | None:
     _netapi_enrich(ioc, service, results, proxy_dict)
     ioc.save(update_fields=["enrichment"])
     entry = results.get("netapi")
+    _netapi_store_in_indicator(indicator, entry)
+    return entry
+
+
+def _netapi_store_in_indicator(indicator, entry) -> None:
+    """Merge a successful NetAPI answer into the global cache; after a failure drop the old one, if any."""
     if isinstance(entry, dict) and "error" not in entry:
         indicator.enrichment = {**(indicator.enrichment or {}), "netapi": entry}
         indicator.save(update_fields=["enrichment", "updated_at"])
@@ -958,7 +998,6 @@ def _netapi_fill_from_cache(ioc: DumpIOC, indicator) -> dict | None:
         # the lookup failed: an expired answer is dropped, never kept as if it were current
         indicator.enrichment = {k: v for k, v in indicator.enrichment.items() if k != "netapi"}
         indicator.save(update_fields=["enrichment", "updated_at"])
-    return entry
 
 
 def netapi_test_connection(service: Service, proxies=None) -> tuple[bool, str]:
@@ -994,21 +1033,234 @@ def _record_failure(ioc: DumpIOC, results: dict, key: str, resp=None, exc: Excep
     results[key] = ioc.enrichment[key]
 
 
-def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: bool = False) -> dict[str, Any]:
-    """Enrich an IOC using configured Threat Intelligence services (with global Indicator TTL cache, B2)."""
+def _enrich_abuseipdb(ioc: DumpIOC, service: Service, results: dict, proxy_dict=None) -> None:
+    """AbuseIPDB check of an IP: confidence score (25 and above marks it malicious), country, ISP, reports."""
+    if ioc.ioc_type != "ip":
+        return
+    try:
+        url = "https://api.abuseipdb.com/api/v2/check"
+        headers = {"Key": service.decrypted_key, "Accept": "application/json"}
+        params = {"ipAddress": ioc.value, "maxAgeInDays": "90"}
+        resp = _get_with_rate_limit_retry(url, headers=headers, params=params, proxies=proxy_dict)
+        if resp.status_code != 200:
+            _record_failure(ioc, results, "abuseipdb", resp)
+        else:
+            data = resp.json().get("data", {})
+            score = int(data.get("abuseConfidenceScore", 0))
+            ioc.enrichment["abuseipdb"] = {
+                "found": True,
+                "abuse_score": score,
+                "country": data.get("countryCode"),
+                "isp": data.get("isp"),
+                "total_reports": data.get("totalReports", 0),
+                "is_whitelisted": data.get("isWhitelisted", False),
+                "is_tor": data.get("isTor", False),
+                "permalink": f"https://www.abuseipdb.com/check/{ioc.value}",
+            }
+            if score >= 25:
+                ioc.is_malicious = True
+            ioc.threat_score = max(ioc.threat_score, score)
+            results["abuseipdb"] = ioc.enrichment["abuseipdb"]
+    except Exception as e:
+        logger.warning(f"[IOC] AbuseIPDB error on {ioc.value}: {e}")
+        _record_failure(ioc, results, "abuseipdb", exc=e)
+
+
+def _enrich_otx(ioc: DumpIOC, service: Service, results: dict, proxy_dict=None) -> None:
+    """AlienVault OTX general section of an IP, domain or hash: pulses, tags and malware families."""
+    try:
+        otx_type = None
+        if ioc.ioc_type == "ip":
+            otx_type = "IPv4"
+        elif ioc.ioc_type == "domain":
+            otx_type = "domain"
+        elif ioc.ioc_type in ["hash_sha256", "hash_md5"]:
+            otx_type = "file"
+
+        if otx_type:
+            url = f"https://otx.alienvault.com/api/v1/indicators/{otx_type}/{ioc.value}/general"
+            headers = {"X-OTX-API-KEY": service.decrypted_key, "Accept": "application/json"}
+            resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict, timeout=15)
+            if resp.status_code != 200:
+                _record_failure(ioc, results, "otx", resp)
+            else:
+                data = resp.json()
+                pulses = data.get("pulse_info", {}).get("pulses", [])
+                pulse_count = data.get("pulse_info", {}).get("count", 0)
+                tags = list({t for p in pulses for t in p.get("tags", [])})[:8]
+                malware_families = list(
+                    {
+                        m.get("display_name")
+                        for p in pulses
+                        for m in p.get("malware_families", [])
+                        if m.get("display_name")
+                    }
+                )[:4]
+
+                ioc.enrichment["otx"] = {
+                    # OTX answers 200 for any indicator: no pulses means no community reports
+                    "found": True,
+                    "pulse_count": pulse_count,
+                    "tags": tags,
+                    "malware_families": malware_families,
+                    "permalink": f"https://otx.alienvault.com/indicator/{otx_type.lower()}/{ioc.value}",
+                }
+                if pulse_count > 0:
+                    ioc.is_malicious = True
+                    ioc.threat_score = max(ioc.threat_score, min(100, pulse_count * 25))
+                results["otx"] = ioc.enrichment["otx"]
+    except Exception as e:
+        logger.warning(f"[IOC] AlienVault OTX error on {ioc.value}: {e}")
+        _record_failure(ioc, results, "otx", exc=e)
+
+
+def _enrich_greynoise(ioc: DumpIOC, service: Service, results: dict, proxy_dict=None) -> None:
+    """GreyNoise community lookup of an IP: classification, noise / RIOT; a 404 means unknown, not an error."""
+    if ioc.ioc_type != "ip":
+        return
+    try:
+        url = f"https://api.greynoise.io/v3/community/{ioc.value}"
+        headers = {"key": service.decrypted_key, "Accept": "application/json"}
+        resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict)
+        if resp.status_code == 404:
+            # "IP not observed scanning the internet": unknown to GreyNoise, not an error
+            ioc.enrichment["greynoise"] = {
+                "found": False,
+                "message": (resp.json() if resp.content else {}).get("message", ""),
+                "permalink": f"https://viz.greynoise.io/ip/{ioc.value}",
+            }
+            results["greynoise"] = ioc.enrichment["greynoise"]
+        elif resp.status_code != 200:
+            _record_failure(ioc, results, "greynoise", resp)
+        else:
+            data = resp.json()
+            classification = data.get("classification", "unknown")
+            noise = data.get("noise", False)
+            riot = data.get("riot", False)
+            name = data.get("name", "")
+
+            ioc.enrichment["greynoise"] = {
+                "found": True,
+                "classification": classification,
+                "noise": noise,
+                "riot": riot,
+                "actor": name,
+                "last_seen": data.get("last_seen"),
+                "permalink": data.get("link") or f"https://viz.greynoise.io/ip/{ioc.value}",
+            }
+            if classification == "malicious":
+                ioc.is_malicious = True
+                ioc.threat_score = max(ioc.threat_score, 90)
+            elif riot or classification == "benign":
+                ioc.threat_score = min(ioc.threat_score, 15)
+            results["greynoise"] = ioc.enrichment["greynoise"]
+    except Exception as e:
+        logger.warning(f"[IOC] GreyNoise error on {ioc.value}: {e}")
+        _record_failure(ioc, results, "greynoise", exc=e)
+
+
+def _enrich_virustotal(ioc: DumpIOC, service: Service, results: dict, proxy_dict=None) -> None:
+    """VirusTotal v3 report of a hash, IP or domain: positives over the last analysis; a 404 means unknown."""
+    try:
+        endpoint = None
+        if ioc.ioc_type in ["hash_sha256", "hash_md5"]:
+            endpoint = f"files/{ioc.value}"
+        elif ioc.ioc_type == "ip":
+            endpoint = f"ip_addresses/{ioc.value}"
+        elif ioc.ioc_type == "domain":
+            endpoint = f"domains/{ioc.value}"
+
+        if endpoint:
+            url = f"https://www.virustotal.com/api/v3/{endpoint}"
+            headers = {"x-apikey": service.decrypted_key, "Accept": "application/json"}
+            resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict)
+            if resp.status_code == 404:
+                # Unknown to VirusTotal is a result too (never-seen file or host)
+                ioc.enrichment["virustotal"] = {
+                    "found": False,
+                    "permalink": f"https://www.virustotal.com/gui/{endpoint}",
+                }
+                results["virustotal"] = ioc.enrichment["virustotal"]
+            elif resp.status_code != 200:
+                ioc.enrichment["virustotal"] = {"error": f"HTTP {resp.status_code}: {resp.text[:120]}"}
+                results["virustotal"] = ioc.enrichment["virustotal"]
+            if resp.status_code == 200:
+                attrs = resp.json().get("data", {}).get("attributes", {})
+                stats = attrs.get("last_analysis_stats", {})
+                positives = int(stats.get("malicious", 0)) + int(stats.get("suspicious", 0))
+                total = sum(stats.values()) if stats else 0
+
+                ioc.enrichment["virustotal"] = {
+                    "found": True,
+                    "positives": positives,
+                    "total": total,
+                    "last_analysis_stats": stats,
+                    "permalink": f"https://www.virustotal.com/gui/{endpoint}",
+                }
+                if positives >= 3:
+                    ioc.is_malicious = True
+                    ioc.threat_score = max(ioc.threat_score, min(100, positives * 10))
+                results["virustotal"] = ioc.enrichment["virustotal"]
+    except Exception as e:
+        logger.warning(f"[IOC] VirusTotal error on {ioc.value}: {e}")
+        _record_failure(ioc, results, "virustotal", exc=e)
+
+
+# provider of each configured service; NetAPI is informational only (see _netapi_enrich)
+_ENRICHERS = {
+    SERVICE_ABUSEIPDB: _enrich_abuseipdb,
+    SERVICE_OTX: _enrich_otx,
+    SERVICE_GREYNOISE: _enrich_greynoise,
+    SERVICE_VIRUSTOTAL: _enrich_virustotal,
+    SERVICE_NETAPI: _netapi_enrich,
+}
+
+
+def _enrich_from_cache(ioc: DumpIOC, indicator) -> dict[str, Any]:
+    """Copy the fresh global cache onto this DumpIOC; NetAPI alone is asked again when its answer is missing."""
+    ioc.enrichment = dict(indicator.enrichment)
+    ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
+    ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
+    ioc.save(update_fields=["enrichment", "is_malicious", "threat_score"])
+    cached = dict(indicator.enrichment)
+    netapi_entry = _netapi_fill_from_cache(ioc, indicator)
+    if netapi_entry is not None:
+        cached["netapi"] = netapi_entry
+    return cached
+
+
+def _is_answer(entry) -> bool:
+    """A provider result that is an answer (found or not), as opposed to a failed lookup."""
+    return isinstance(entry, dict) and "error" not in entry
+
+
+def _merge_into_indicator(indicator, ioc: DumpIOC, results: dict) -> None:
+    """Store the successful answers in the global Indicator cache (failed ones are not cached)."""
     from django.utils import timezone
 
+    # A failed NetAPI lookup drops the earlier NetAPI answer from the shared cache (only that provider's entry):
+    # otherwise an old listed_now would come back as fresh once enriched_at moves on with the other providers.
+    netapi_failed = isinstance(results.get("netapi"), dict) and "error" in results["netapi"]
+    if not any(_is_answer(v) for v in results.values()):
+        if netapi_failed:
+            _netapi_store_in_indicator(indicator, results["netapi"])
+        return
+    merged = dict(indicator.enrichment or {})
+    merged.update({k: v for k, v in results.items() if _is_answer(v)})
+    if netapi_failed:
+        merged.pop("netapi", None)
+    indicator.enrichment = merged
+    indicator.is_malicious = bool(indicator.is_malicious or ioc.is_malicious)
+    indicator.threat_score = max(int(indicator.threat_score or 0), int(ioc.threat_score or 0))
+    indicator.enriched_at = timezone.now()
+    indicator.save(update_fields=["enrichment", "is_malicious", "threat_score", "enriched_at", "updated_at"])
+
+
+def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Enrich an IOC using configured Threat Intelligence services (with global Indicator TTL cache, B2)."""
     indicator = sync_dump_ioc_indicator(ioc)
     if not force_refresh and service_type is None and _indicator_cache_is_fresh(indicator):
-        ioc.enrichment = dict(indicator.enrichment)
-        ioc.is_malicious = bool(ioc.is_malicious or indicator.is_malicious)
-        ioc.threat_score = max(int(ioc.threat_score or 0), int(indicator.threat_score or 0))
-        ioc.save(update_fields=["enrichment", "is_malicious", "threat_score"])
-        cached = dict(indicator.enrichment)
-        netapi_entry = _netapi_fill_from_cache(ioc, indicator)
-        if netapi_entry is not None:
-            cached["netapi"] = netapi_entry
-        return cached
+        return _enrich_from_cache(ioc, indicator)
 
     results: dict[str, Any] = {}
     services = Service.objects.all()
@@ -1016,196 +1268,13 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: 
         services = services.filter(name=service_type)
 
     for s in services:
-        proxy_dict = s.proxy if (s.proxy and isinstance(s.proxy, dict)) else None
-
-        # ABUSEIPDB
-        if s.name == SERVICE_ABUSEIPDB and ioc.ioc_type == "ip":
-            try:
-                url = "https://api.abuseipdb.com/api/v2/check"
-                headers = {"Key": s.decrypted_key, "Accept": "application/json"}
-                params = {"ipAddress": ioc.value, "maxAgeInDays": "90"}
-                resp = _get_with_rate_limit_retry(url, headers=headers, params=params, proxies=proxy_dict)
-                if resp.status_code != 200:
-                    _record_failure(ioc, results, "abuseipdb", resp)
-                else:
-                    data = resp.json().get("data", {})
-                    score = int(data.get("abuseConfidenceScore", 0))
-                    ioc.enrichment["abuseipdb"] = {
-                        "found": True,
-                        "abuse_score": score,
-                        "country": data.get("countryCode"),
-                        "isp": data.get("isp"),
-                        "total_reports": data.get("totalReports", 0),
-                        "is_whitelisted": data.get("isWhitelisted", False),
-                        "is_tor": data.get("isTor", False),
-                        "permalink": f"https://www.abuseipdb.com/check/{ioc.value}",
-                    }
-                    if score >= 25:
-                        ioc.is_malicious = True
-                    ioc.threat_score = max(ioc.threat_score, score)
-                    results["abuseipdb"] = ioc.enrichment["abuseipdb"]
-            except Exception as e:
-                logger.warning(f"[IOC] AbuseIPDB error on {ioc.value}: {e}")
-                _record_failure(ioc, results, "abuseipdb", exc=e)
-
-        # ALIENVAULT OTX
-        elif s.name == SERVICE_OTX:
-            try:
-                otx_type = None
-                if ioc.ioc_type == "ip":
-                    otx_type = "IPv4"
-                elif ioc.ioc_type == "domain":
-                    otx_type = "domain"
-                elif ioc.ioc_type in ["hash_sha256", "hash_md5"]:
-                    otx_type = "file"
-
-                if otx_type:
-                    url = f"https://otx.alienvault.com/api/v1/indicators/{otx_type}/{ioc.value}/general"
-                    headers = {"X-OTX-API-KEY": s.decrypted_key, "Accept": "application/json"}
-                    resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict, timeout=15)
-                    if resp.status_code != 200:
-                        _record_failure(ioc, results, "otx", resp)
-                    else:
-                        data = resp.json()
-                        pulses = data.get("pulse_info", {}).get("pulses", [])
-                        pulse_count = data.get("pulse_info", {}).get("count", 0)
-                        tags = list({t for p in pulses for t in p.get("tags", [])})[:8]
-                        malware_families = list(
-                            {
-                                m.get("display_name")
-                                for p in pulses
-                                for m in p.get("malware_families", [])
-                                if m.get("display_name")
-                            }
-                        )[:4]
-
-                        ioc.enrichment["otx"] = {
-                            # OTX answers 200 for any indicator: no pulses means no community reports
-                            "found": True,
-                            "pulse_count": pulse_count,
-                            "tags": tags,
-                            "malware_families": malware_families,
-                            "permalink": f"https://otx.alienvault.com/indicator/{otx_type.lower()}/{ioc.value}",
-                        }
-                        if pulse_count > 0:
-                            ioc.is_malicious = True
-                            ioc.threat_score = max(ioc.threat_score, min(100, pulse_count * 25))
-                        results["otx"] = ioc.enrichment["otx"]
-            except Exception as e:
-                logger.warning(f"[IOC] AlienVault OTX error on {ioc.value}: {e}")
-                _record_failure(ioc, results, "otx", exc=e)
-
-        # GREYNOISE
-        elif s.name == SERVICE_GREYNOISE and ioc.ioc_type == "ip":
-            try:
-                url = f"https://api.greynoise.io/v3/community/{ioc.value}"
-                headers = {"key": s.decrypted_key, "Accept": "application/json"}
-                resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict)
-                if resp.status_code == 404:
-                    # "IP not observed scanning the internet": unknown to GreyNoise, not an error
-                    ioc.enrichment["greynoise"] = {
-                        "found": False,
-                        "message": (resp.json() if resp.content else {}).get("message", ""),
-                        "permalink": f"https://viz.greynoise.io/ip/{ioc.value}",
-                    }
-                    results["greynoise"] = ioc.enrichment["greynoise"]
-                elif resp.status_code != 200:
-                    _record_failure(ioc, results, "greynoise", resp)
-                else:
-                    data = resp.json()
-                    classification = data.get("classification", "unknown")
-                    noise = data.get("noise", False)
-                    riot = data.get("riot", False)
-                    name = data.get("name", "")
-
-                    ioc.enrichment["greynoise"] = {
-                        "found": True,
-                        "classification": classification,
-                        "noise": noise,
-                        "riot": riot,
-                        "actor": name,
-                        "last_seen": data.get("last_seen"),
-                        "permalink": data.get("link") or f"https://viz.greynoise.io/ip/{ioc.value}",
-                    }
-                    if classification == "malicious":
-                        ioc.is_malicious = True
-                        ioc.threat_score = max(ioc.threat_score, 90)
-                    elif riot or classification == "benign":
-                        ioc.threat_score = min(ioc.threat_score, 15)
-                    results["greynoise"] = ioc.enrichment["greynoise"]
-            except Exception as e:
-                logger.warning(f"[IOC] GreyNoise error on {ioc.value}: {e}")
-                _record_failure(ioc, results, "greynoise", exc=e)
-
-        # VIRUSTOTAL
-        elif s.name == SERVICE_VIRUSTOTAL:
-            try:
-                endpoint = None
-                if ioc.ioc_type in ["hash_sha256", "hash_md5"]:
-                    endpoint = f"files/{ioc.value}"
-                elif ioc.ioc_type == "ip":
-                    endpoint = f"ip_addresses/{ioc.value}"
-                elif ioc.ioc_type == "domain":
-                    endpoint = f"domains/{ioc.value}"
-
-                if endpoint:
-                    url = f"https://www.virustotal.com/api/v3/{endpoint}"
-                    headers = {"x-apikey": s.decrypted_key, "Accept": "application/json"}
-                    resp = _get_with_rate_limit_retry(url, headers=headers, proxies=proxy_dict)
-                    if resp.status_code == 404:
-                        # Unknown to VirusTotal is a result too (never-seen file or host)
-                        ioc.enrichment["virustotal"] = {
-                            "found": False,
-                            "permalink": f"https://www.virustotal.com/gui/{endpoint}",
-                        }
-                        results["virustotal"] = ioc.enrichment["virustotal"]
-                    elif resp.status_code != 200:
-                        ioc.enrichment["virustotal"] = {"error": f"HTTP {resp.status_code}: {resp.text[:120]}"}
-                        results["virustotal"] = ioc.enrichment["virustotal"]
-                    if resp.status_code == 200:
-                        attrs = resp.json().get("data", {}).get("attributes", {})
-                        stats = attrs.get("last_analysis_stats", {})
-                        positives = int(stats.get("malicious", 0)) + int(stats.get("suspicious", 0))
-                        total = sum(stats.values()) if stats else 0
-
-                        ioc.enrichment["virustotal"] = {
-                            "found": True,
-                            "positives": positives,
-                            "total": total,
-                            "last_analysis_stats": stats,
-                            "permalink": f"https://www.virustotal.com/gui/{endpoint}",
-                        }
-                        if positives >= 3:
-                            ioc.is_malicious = True
-                            ioc.threat_score = max(ioc.threat_score, min(100, positives * 10))
-                        results["virustotal"] = ioc.enrichment["virustotal"]
-            except Exception as e:
-                logger.warning(f"[IOC] VirusTotal error on {ioc.value}: {e}")
-                _record_failure(ioc, results, "virustotal", exc=e)
-
-        # NETAPI (informational only, see _netapi_enrich)
-        elif s.name == SERVICE_NETAPI:
-            _netapi_enrich(ioc, s, results, proxy_dict)
+        enricher = _ENRICHERS.get(s.name)
+        if enricher is not None:
+            proxy_dict = s.proxy if (s.proxy and isinstance(s.proxy, dict)) else None
+            enricher(ioc, s, results, proxy_dict)
 
     ioc.save()
-    # A failed NetAPI lookup drops the earlier NetAPI answer from the shared cache (only that provider's entry):
-    # otherwise an old listed_now would come back as fresh once enriched_at moves on with the other providers.
-    netapi_failed = isinstance(results.get("netapi"), dict) and "error" in results["netapi"]
-    if results and any(isinstance(v, dict) and "error" not in v for v in results.values()):
-        merged = dict(indicator.enrichment or {})
-        for k, v in results.items():
-            if isinstance(v, dict) and "error" not in v:
-                merged[k] = v
-        if netapi_failed:
-            merged.pop("netapi", None)
-        indicator.enrichment = merged
-        indicator.is_malicious = bool(indicator.is_malicious or ioc.is_malicious)
-        indicator.threat_score = max(int(indicator.threat_score or 0), int(ioc.threat_score or 0))
-        indicator.enriched_at = timezone.now()
-        indicator.save(update_fields=["enrichment", "is_malicious", "threat_score", "enriched_at", "updated_at"])
-    elif netapi_failed and "netapi" in (indicator.enrichment or {}):
-        indicator.enrichment = {k: v for k, v in indicator.enrichment.items() if k != "netapi"}
-        indicator.save(update_fields=["enrichment", "updated_at"])
+    _merge_into_indicator(indicator, ioc, results)
     return results
 
 
