@@ -929,3 +929,76 @@ def test_an_expired_answer_is_dropped_when_its_new_lookup_fails(dump, netapi):
         result = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
     assert result["netapi"]["error"].startswith("HTTP 403")
     assert "netapi" not in _indicator().enrichment and _indicator().enrichment["greynoise"]["riot"] is True
+
+
+# Review of 4bb3959: an unexpected exception in the NetAPI connection test reaches the view's generic handler, which
+# must not return its text; the expected NetAPI errors stay informative and the request rules are unchanged
+
+_LEAKY = "HTTPSConnectionPool(host='proxy.corp.internal'): https://svc:Pr0xyP4ss@10.9.8.7:3128 /etc/orochi/token.txt"
+
+
+def _assert_no_leak(resp, caplog):
+    for fragment in ("proxy.corp.internal", "Pr0xyP4ss", "10.9.8.7", "/etc/orochi", "token.txt"):
+        assert fragment not in resp.content.decode() and fragment not in caplog.text
+
+
+def test_connection_test_unexpected_error_returns_a_fixed_message(client, admin, netapi, caplog):
+    client.force_login(admin)
+    with (
+        caplog.at_level(logging.WARNING),
+        patch("orochi.website.ioc.requests.get", side_effect=RuntimeError(_LEAKY)),
+    ):
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.status_code == 500 and resp.json()["success"] is False
+    assert resp.json()["detail"] == "Connection test failed with an unexpected error (see the server log)."
+    assert "RuntimeError" in caplog.text
+    _assert_no_leak(resp, caplog)
+
+
+@pytest.mark.parametrize("error", [requests.ConnectionError(_LEAKY), requests.Timeout(_LEAKY)])
+def test_connection_test_request_failure_is_informative_without_details(client, admin, netapi, caplog, error):
+    client.force_login(admin)
+    with caplog.at_level(logging.WARNING), patch("orochi.website.ioc.requests.get", side_effect=error):
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "NetAPI request failed (connection error or timeout)"
+    assert type(error).__name__ in caplog.text
+    _assert_no_leak(resp, caplog)
+
+
+def test_connection_test_keeps_the_endpoint_restriction(client, admin, netapi):
+    Service.objects.filter(pk=netapi.pk).update(url="https://netapi.example/api-json/")
+    client.force_login(admin)
+    with patch("orochi.website.ioc.requests.get") as get:
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert get.call_count == 0 and resp.status_code == 400
+    assert "endpoint must be https://netapi.com/api-json/" in resp.json()["detail"]
+
+
+def test_connection_test_keeps_tls_proxy_and_endpoint(client, admin, netapi):
+    proxy = {"https": "http://proxy.example:3128"}
+    Service.objects.filter(pk=netapi.pk).update(proxy=proxy, verify_ssl=False)
+    client.force_login(admin)
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(200, NOT_LISTED)) as get:
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.json()["success"] is True
+    assert get.call_args.args[0] == "https://netapi.com/api-json/"
+    kw = get.call_args.kwargs
+    assert kw["proxies"] == proxy and kw["verify"] is True and kw["allow_redirects"] is False and kw["timeout"] == 8
+
+
+def test_connection_test_429_starts_the_cooldown_and_reports_the_code(client, admin, netapi):
+    client.force_login(admin)
+    limited = _resp(429, {"error": {"code": "rate_limited", "retry_after": 120}}, {"Retry-After": "120"})
+    with patch("orochi.website.ioc.requests.get", return_value=limited) as get:
+        first = client.post("/service/test-connection", {"service": "netapi"})
+        second = client.post("/service/test-connection", {"service": "netapi"})
+    assert first.json()["detail"] == "HTTP 429: NetAPI error rate_limited"
+    assert "paused until" in second.json()["detail"] and get.call_count == 1
+
+
+def test_connection_test_reports_an_answer_that_is_not_json(client, admin, netapi):
+    client.force_login(admin)
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(200, ValueError("<html>oops</html>"))):
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.status_code == 400 and resp.json()["detail"] == "unexpected NetAPI response (not JSON)"

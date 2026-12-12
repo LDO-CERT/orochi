@@ -10,7 +10,9 @@ from guardian.shortcuts import assign_perm
 from orochi.website.defaults import (
     RESULT_STATUS_SUCCESS,
     SERVICE_ABUSEIPDB,
+    SERVICE_GREYNOISE,
     SERVICE_MISP,
+    SERVICE_OTX,
     SERVICE_VIRUSTOTAL,
 )
 from orochi.website.ioc import (
@@ -553,6 +555,49 @@ def test_test_service_connection(client, admin):
         data = res.json()
         assert data["success"] is True
         assert "2.4.190" in data["message"]
+
+
+# synthetic secrets an exception text may carry: credentials, API tokens, internal URLs, filesystem paths
+LEAKY_EXCEPTION_TEXTS = (
+    "HTTPSConnectionPool(host='misp.corp.internal', port=8443): /events?key=Zm9vYmFyc2VjcmV0a2V5MTIz",
+    "auth failed for https://admin:Sup3rS3cret!@10.20.30.40:8443/servers/getVersion",
+    "invalid header Authorization: Bearer ghp_FAKE0000000000000000000000000000000000",
+    "[Errno 13] Permission denied: '/srv/orochi/media/keys/misp-ca.pem'",
+)
+LEAKY_FRAGMENTS = (
+    "misp.corp.internal",
+    "Zm9vYmFyc2VjcmV0a2V5MTIz",
+    "Sup3rS3cret!",
+    "10.20.30.40",
+    "ghp_FAKE",
+    "/srv/orochi/media",
+    "misp-ca.pem",
+)
+
+
+@pytest.mark.parametrize("message", LEAKY_EXCEPTION_TEXTS)
+@pytest.mark.parametrize(
+    "service_type", [SERVICE_MISP, SERVICE_ABUSEIPDB, SERVICE_OTX, SERVICE_GREYNOISE, SERVICE_VIRUSTOTAL]
+)
+def test_service_connection_error_does_not_leak_the_exception(client, admin, caplog, service_type, message):
+    """An unexpected exception keeps status 500 but returns a fixed message; the log gets the type only."""
+    client.force_login(admin)
+    Service.objects.create(name=service_type, url="https://service.example.com", key="test-key")
+    error = RuntimeError(message)
+    with (
+        caplog.at_level("WARNING", logger="orochi.website.views.iocs"),
+        patch("orochi.website.views.PyMISP", side_effect=error),
+        patch("orochi.website.views.iocs.requests.get", side_effect=error),
+    ):
+        res = client.post(reverse("website:test_service_connection"), {"service": str(service_type)})
+    assert res.status_code == 500
+    body = res.json()
+    assert body["success"] is False
+    assert body["detail"] == "Connection test failed with an unexpected error (see the server log)."
+    for fragment in LEAKY_FRAGMENTS:
+        assert fragment not in res.content.decode()
+        assert fragment not in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 # =====================================================================

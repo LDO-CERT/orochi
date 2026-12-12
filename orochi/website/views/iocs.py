@@ -357,7 +357,12 @@ def test_service_connection(request):
         return JsonResponse({"success": False, "detail": "Service does not support connection testing."}, status=400)
 
     except Exception as exc:
-        return JsonResponse({"success": False, "detail": str(exc)}, status=500)
+        # the exception text may carry keys, internal URLs or paths: the client gets a fixed message, the log the type
+        logger.warning(f"[IOC] Connection test for service {service.name} failed: {type(exc).__name__}")
+        return JsonResponse(
+            {"success": False, "detail": "Connection test failed with an unexpected error (see the server log)."},
+            status=500,
+        )
 
 
 @login_required
