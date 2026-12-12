@@ -346,20 +346,13 @@ def test_service_connection(request):
             )
 
         elif service.name == SERVICE_NETAPI:
-            from orochi.website.ioc import NETAPI_DEFAULT_URL
+            # same endpoint, limits, cooldown, redirect / TLS rules and answer checks as the enrichment
+            from orochi.website.ioc import netapi_test_connection
 
-            base = service.url if (service.url or "").startswith("https://") else NETAPI_DEFAULT_URL
-            resp = requests.get(
-                base,
-                params={"method": "compromised-check", "value": "8.8.8.8"},
-                headers={"Accept": "application/json", "User-Agent": "Orochi"},
-                proxies=proxy_dict,
-                verify=service.verify_ssl,
-                timeout=8,
-            )
-            if resp.status_code == 200 and isinstance(resp.json().get("listed_now"), bool):
-                return JsonResponse({"success": True, "message": "Connected to NetAPI compromised-check successfully."})
-            return JsonResponse({"success": False, "detail": f"NetAPI returned status {resp.status_code}"}, status=400)
+            ok, message = netapi_test_connection(service, proxy_dict)
+            if ok:
+                return JsonResponse({"success": True, "message": message})
+            return JsonResponse({"success": False, "detail": message}, status=400)
 
         return JsonResponse({"success": False, "detail": "Service does not support connection testing."}, status=400)
 

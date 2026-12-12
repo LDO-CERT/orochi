@@ -599,10 +599,10 @@ The optional **NetAPI** service checks public IPv4 addresses and domains against
 
 #### Admin Form Configuration:
 - **Name:** Select `NetAPI`
-- **Url:** leave empty for `https://netapi.com/api-json/` (only `https://` URLs are accepted)
+- **Url:** leave empty; `https://netapi.com/api-json/` is the only endpoint Orochi sends NetAPI lookups to, any other URL is refused
 - **Key:** leave empty, the API needs no key
 - **Proxy:** Optional proxy JSON object
-- **Verify ssl:** keep enabled
+- **Verify ssl:** not used for NetAPI: the TLS certificate is always verified and redirects are never followed
 
 #### Privacy: what leaves Orochi
 > [!IMPORTANT]
@@ -616,8 +616,9 @@ The optional **NetAPI** service checks public IPv4 addresses and domains against
 #### Results and limits:
 - **Listed now / listed before / not listed:** `listed_now` (on the current list) is kept apart from `listed_ever` and `first_seen` / `last_seen`. For an IP, "listed before" means listed in the last 30 days; for a domain, listed at some time. *Not listed* only means the indicator is not on NetAPI's lists, not that it is benign.
 - **Parent matches:** when a subdomain matches through a listed parent domain, `matched_value` names that parent and the badge says *(parent)*.
-- **Errors:** a timeout, a connection error or a `5xx` answer is retried once; an unexpected answer is shown as *error* and is not cached, so the next enrichment asks again. Answers are cached on the global `Indicator` for `IOC_ENRICHMENT_TTL_HOURS` like the other providers.
-- **Rate limits:** NetAPI allows 30 requests a minute and 1,000 a day per client IP. Orochi counts its own requests in the shared cache and stops before either limit; on a `429` it pauses NetAPI lookups (and only NetAPI) for the `Retry-After` delay instead of waiting, so the other providers keep running.
+- **Errors:** a timeout, a connection error or a `5xx` answer is retried once; a redirect, an unexpected answer or an answer that does not match the query (another `value` or `type`, `listed_now` without `listed_ever`, a `matched_value` that is not the value or one of its parent domains) is shown as *error* and is not cached. Error texts and log lines name only the value that was sent (an IP or a host), never a full URL, and an HTTP error keeps only the status and NetAPI's error code, never the response body.
+- **Cache:** answers are cached on the global `Indicator` for `IOC_ENRICHMENT_TTL_HOURS` like the other providers. When that cache is fresh but holds no NetAPI answer (NetAPI failed or was rate limited while another provider answered, or NetAPI was added later), NetAPI alone is asked again on the next enrichment; the other providers stay cached.
+- **Rate limits:** NetAPI allows 30 requests a minute and 1,000 a day per client IP. Orochi counts every outbound request in the shared cache (retries and the Admin connection test included) and stops before either limit; on a `429` it pauses NetAPI lookups (and only NetAPI) for the `Retry-After` delay instead of waiting, so the other providers keep running (the pause is also kept in the worker process, so it holds even if the cache write fails). If the cache cannot be read or written, NetAPI lookups are skipped with an error and the other providers keep running.
 - **Attribution:** the data is published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Each badge links to the matching list page (`https://netapi.com/compromised-ips/` or `https://netapi.com/compromised-urls/`) and the IOC Hub shows "NetAPI data: NetAPI, CC BY 4.0" while the service is configured.
 
 ---
@@ -676,7 +677,7 @@ Orochi provides a built-in connection testing diagnostic utility for administrat
   - **AbuseIPDB:** Tests API token authentication against the v2 check endpoint.
   - **AlienVault OTX:** Tests user profile authentication (`/api/v1/user/me`).
   - **GreyNoise:** Tests Community/Enterprise API token against the community lookup endpoint.
-  - **NetAPI:** Runs a `compromised-check` lookup of `8.8.8.8` and checks the shape of the answer.
+  - **NetAPI:** Runs one `compromised-check` lookup of `8.8.8.8` through the same endpoint, limits and answer checks as the enrichment.
 
 ---
 

@@ -3,6 +3,7 @@
 Every test mocks ``requests.get``; nothing reaches the network.
 """
 
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -64,6 +65,10 @@ DOMAIN_PARENT = {
 }
 
 
+def _echo_not_listed(url, **kw):
+    return _resp(200, {**NOT_LISTED, "value": kw["params"]["value"]})
+
+
 def _resp(status, body=None, headers=None):
     r = MagicMock(status_code=status, headers=headers or {}, text=str(body))
     if isinstance(body, Exception):
@@ -74,8 +79,9 @@ def _resp(status, body=None, headers=None):
 
 
 @pytest.fixture(autouse=True)
-def _clear_cache():
+def _clear_cache(monkeypatch):
     cache.clear()
+    monkeypatch.setattr("orochi.website.ioc._netapi_local_cooldown_until", 0.0)
     yield
     cache.clear()
 
@@ -323,7 +329,7 @@ def test_cooldown_ends_after_retry_after(dump, netapi):
 def test_minute_limit_is_kept_locally(dump, netapi):
     iocs = [_ioc(dump, "ip", f"45.95.147.{n}") for n in range(1, NETAPI_PER_MINUTE + 2)]
     with (
-        patch("orochi.website.ioc.requests.get", return_value=_resp(200, NOT_LISTED)) as get,
+        patch("orochi.website.ioc.requests.get", side_effect=_echo_not_listed) as get,
         patch("orochi.website.ioc.time.time", return_value=2_000_010.0),
     ):
         for ioc in iocs:
@@ -435,7 +441,332 @@ def test_hub_renders_netapi_states_and_attribution(client, admin, dump, netapi):
 
 def test_connection_test_checks_the_answer_shape(client, admin, netapi):
     client.force_login(admin)
-    with patch("orochi.website.views.iocs.requests.get", return_value=_resp(200, NOT_LISTED)) as get:
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(200, NOT_LISTED)) as get:
         resp = client.post("/service/test-connection", {"service": "netapi"})
     assert resp.json()["success"] is True
     assert get.call_args.kwargs["params"] == {"method": "compromised-check", "value": "8.8.8.8"}
+
+
+# Review of PR 1688: every outbound request counted, NetAPI retried apart from the global cache, fixed endpoint
+# without redirects, cache failures isolated, nothing sensitive in the logs, consistent answers only
+
+
+def _again(dump, ioc_type, value):
+    """The same indicator found in a new analysis (one DumpIOC per dump and value), linked to the same Indicator."""
+    DumpIOC.objects.filter(dump=dump, ioc_type=ioc_type, value=value).delete()
+    return _ioc(dump, ioc_type, value)
+
+
+def _greynoise_ok_netapi(netapi_answer):
+    """requests.get stand-in: GreyNoise answers, NetAPI gives ``netapi_answer`` (a response or a list of them)."""
+    calls = {"greynoise": 0, "netapi": 0}
+    answers = list(netapi_answer) if isinstance(netapi_answer, list) else None
+
+    def get(url, **kw):
+        if "greynoise" in url:
+            calls["greynoise"] += 1
+            return _resp(200, {"classification": "benign", "riot": True})
+        calls["netapi"] += 1
+        return answers.pop(0) if answers is not None else netapi_answer
+
+    return get, calls
+
+
+def test_a_retry_is_counted_against_the_minute_limit(dump, netapi):
+    with patch("orochi.website.ioc.time.time", return_value=2_000_010.0):
+        cache.set("orochi:netapi:minute:33333", NETAPI_PER_MINUTE - 1, 600)
+        ioc = _again(dump, "ip", "113.175.98.206")
+        with (
+            patch("orochi.website.ioc.requests.get", side_effect=[_resp(503, "busy"), _resp(200, IP_NOW)]) as get,
+            patch("orochi.website.ioc.time.sleep"),
+        ):
+            enrich_ioc(ioc)
+    ioc.refresh_from_db()
+    assert get.call_count == 1, "the retry would have been request 31 of the minute"
+    assert "lookups in this minute" in ioc.enrichment["netapi"]["error"]
+
+
+def test_every_attempt_increments_the_counters(dump, netapi):
+    with (
+        patch("orochi.website.ioc.time.time", return_value=2_000_010.0),
+        patch("orochi.website.ioc.requests.get", side_effect=[requests.ConnectionError("reset"), _resp(200, IP_NOW)]),
+        patch("orochi.website.ioc.time.sleep"),
+    ):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        # read under the same clock: the cache expires its keys by time.time()
+        assert cache.get("orochi:netapi:minute:33333") == 2 and cache.get("orochi:netapi:day:1970-01-24") == 2
+
+
+def test_connection_test_is_counted_and_respects_the_cooldown(client, admin, netapi):
+    client.force_login(admin)
+    with (
+        patch("orochi.website.ioc.time.time", return_value=2_000_010.0),
+        patch("orochi.website.ioc.requests.get", return_value=_resp(200, NOT_LISTED)) as get,
+    ):
+        assert client.post("/service/test-connection", {"service": "netapi"}).json()["success"] is True
+        assert cache.get("orochi:netapi:minute:33333") == 1
+        cache.set("orochi:netapi:cooldown_until", 2_000_100.0, 600)
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.status_code == 400 and "paused until" in resp.json()["detail"]
+    assert get.call_count == 1
+
+
+def test_connection_test_keeps_the_minute_limit(client, admin, netapi):
+    client.force_login(admin)
+    with (
+        patch("orochi.website.ioc.time.time", return_value=2_000_010.0),
+        patch("orochi.website.ioc.requests.get", return_value=_resp(200, NOT_LISTED)) as get,
+    ):
+        cache.set("orochi:netapi:minute:33333", NETAPI_PER_MINUTE, 600)
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert get.call_count == 0 and "lookups in this minute" in resp.json()["detail"]
+
+
+def test_netapi_failure_is_retried_alone_after_another_provider_filled_the_cache(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi([_resp(502), _resp(502), _resp(200, IP_NOW)])
+    with patch("orochi.website.ioc.requests.get", side_effect=get), patch("orochi.website.ioc.time.sleep"):
+        first = _again(dump, "ip", "113.175.98.206")
+        enrich_ioc(first)
+        first.refresh_from_db()
+        assert first.indicator.enrichment.keys() == {"greynoise"}, "a NetAPI failure is not cached"
+        enriched_at, greynoise = first.indicator.enriched_at, dict(first.indicator.enrichment["greynoise"])
+        second = _again(dump, "ip", "113.175.98.206")
+        results = enrich_ioc(second)
+    second.refresh_from_db()
+    second.indicator.refresh_from_db()
+    assert second.indicator.enriched_at == enriched_at, "the other providers' TTL is not extended"
+    assert second.indicator.enrichment["greynoise"] == greynoise
+    assert calls == {"greynoise": 1, "netapi": 3}, "GreyNoise from the cache, NetAPI asked again"
+    assert results["netapi"]["listed_now"] is True and second.enrichment["netapi"]["listed_now"] is True
+    assert second.indicator.enrichment["netapi"]["listed_now"] is True
+
+
+def test_netapi_recovers_after_the_cooldown_while_the_cache_is_fresh(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi([_resp(429, {}, {"Retry-After": "30"}), _resp(200, IP_NOW)])
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        with patch("orochi.website.ioc.time.time", return_value=1_000_000.0):
+            enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+            during = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        with patch("orochi.website.ioc.time.time", return_value=1_000_031.0):
+            after = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert "paused until" in during["netapi"]["error"]
+    assert after["netapi"]["listed_now"] is True
+    assert calls == {"greynoise": 1, "netapi": 2}, "no request during the pause, one after it"
+
+
+def test_enabling_netapi_after_the_cache_was_filled(dump):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi(_resp(200, IP_NOW))
+    from orochi.website.models import Indicator
+
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        enriched_at = Indicator.objects.get(ioc_type="ip", value="113.175.98.206").enriched_at
+        Service.objects.create(name=SERVICE_NETAPI, url="", key="")
+        later = _again(dump, "ip", "113.175.98.206")
+        enrich_ioc(later)
+        again = _again(dump, "ip", "113.175.98.206")
+        enrich_ioc(again)
+    again.refresh_from_db()
+    assert calls == {"greynoise": 1, "netapi": 1}, "NetAPI asked once, then served from the cache"
+    assert Indicator.objects.get(ioc_type="ip", value="113.175.98.206").enriched_at == enriched_at
+    assert again.enrichment["netapi"]["listed_now"] is True and again.enrichment["greynoise"]["riot"] is True
+
+
+def test_cached_netapi_answer_is_not_asked_again(dump, netapi):
+    get, calls = _greynoise_ok_netapi(_resp(200, IP_NOW))
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert calls["netapi"] == 1
+
+
+@pytest.mark.parametrize("broken", ["get", "add", "incr"])
+def test_cache_failure_skips_netapi_and_keeps_other_providers(dump, netapi, broken):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi(_resp(200, IP_NOW))
+    ioc = _again(dump, "ip", "113.175.98.206")
+    with (
+        patch("orochi.website.ioc.requests.get", side_effect=get),
+        patch(f"django.core.cache.cache.{broken}", side_effect=ConnectionError("redis down")),
+    ):
+        results = enrich_ioc(ioc)
+    assert calls == {"greynoise": 1, "netapi": 0}
+    assert results["netapi"]["error"] == "rate-limit state unavailable (cache error), NetAPI lookup skipped"
+    assert results["greynoise"]["riot"] is True
+
+
+def test_cooldown_that_cannot_be_stored_still_pauses_netapi(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi(_resp(429, {}, {"Retry-After": "60"}))
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        with patch("django.core.cache.cache.set", side_effect=ConnectionError("redis down")):
+            first = enrich_ioc(_ioc(dump, "ip", "113.175.98.206"))
+        # the cache works again, but the Retry-After pause is still kept in this process
+        second = enrich_ioc(_ioc(dump, "ip", "45.95.147.10"))
+    assert first["netapi"]["error"].startswith("HTTP 429")
+    assert "paused until" in second["netapi"]["error"] and second["greynoise"]["riot"] is True
+    assert calls == {"greynoise": 2, "netapi": 1}
+
+
+def test_connection_test_with_an_unusable_cache(client, admin, netapi):
+    client.force_login(admin)
+    with (
+        patch("orochi.website.ioc.requests.get") as get,
+        patch("django.core.cache.cache.get", side_effect=ConnectionError("redis down")),
+    ):
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert get.call_count == 0 and "rate-limit state unavailable" in resp.json()["detail"]
+
+
+def test_redirects_are_not_followed_and_tls_is_always_verified(dump, netapi):
+    netapi.verify_ssl = False
+    netapi.save()
+    ioc = _again(dump, "ip", "113.175.98.206")
+    moved = _resp(301, "", {"Location": "https://elsewhere.example/api"})
+    with patch("orochi.website.ioc.requests.get", return_value=moved) as get:
+        summary = enrich_iocs([ioc])
+    ioc.refresh_from_db()
+    assert get.call_count == 1
+    assert get.call_args.kwargs["allow_redirects"] is False and get.call_args.kwargs["verify"] is True
+    assert "redirect" in ioc.enrichment["netapi"]["error"] and summary["failed"] == 1
+
+
+@pytest.mark.parametrize("url", ["https://netapi.example/api-json/", "https://netapi.com/api2/", "http://netapi.com/"])
+def test_another_endpoint_receives_nothing(dump, netapi, url):
+    Service.objects.filter(pk=netapi.pk).update(url=url)
+    ioc = _ioc(dump, "domain", "bad-example.info")
+    with patch("orochi.website.ioc.requests.get") as get:
+        results = enrich_ioc(ioc)
+    assert get.call_count == 0 and "endpoint must be https://netapi.com/api-json/" in results["netapi"]["error"]
+
+
+@pytest.mark.parametrize("url", ["", "https://netapi.com/api-json/", "https://netapi.com/api-json"])
+def test_the_default_endpoint_is_used(dump, netapi, url):
+    Service.objects.filter(pk=netapi.pk).update(url=url)
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(200, IP_NOW)) as get:
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert get.call_args.args[0] == "https://netapi.com/api-json/"
+
+
+def test_admin_form_refuses_another_netapi_url():
+    from orochi.website.admin import ServiceAdminForm
+
+    form = ServiceAdminForm(
+        data={"name": SERVICE_NETAPI, "url": "https://proxy.example/api-json/", "key": "", "event_types": "[]"}
+    )
+    assert not form.is_valid() and "url" in form.errors
+
+
+def test_connection_test_does_not_follow_redirects(client, admin, netapi):
+    client.force_login(admin)
+    with patch(
+        "orochi.website.ioc.requests.get", return_value=_resp(302, "", {"Location": "https://x.example/"})
+    ) as get:
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.json()["success"] is False and get.call_args.kwargs["allow_redirects"] is False
+
+
+def test_sensitive_url_parts_stay_out_of_logs_and_errors(dump, netapi, caplog):
+    ioc = _ioc(dump, "url", "https://admin:hunter2@cdn.bad-example.info/reset?token=s3cr3t")
+    error = requests.ConnectionError(
+        "HTTPSConnectionPool(host='netapi.com'): /api-json/?method=compromised-check&value=cdn.bad-example.info"
+    )
+    with (
+        caplog.at_level(logging.WARNING, logger="orochi.website.ioc"),
+        patch("orochi.website.ioc.requests.get", side_effect=error),
+        patch("orochi.website.ioc.time.sleep"),
+    ):
+        results = enrich_ioc(ioc)
+    stored = results["netapi"]["error"]
+    assert stored == "ConnectionError: NetAPI request failed"
+    for secret in ("hunter2", "admin:", "s3cr3t", "/reset", "api-json/?"):
+        assert secret not in caplog.text and secret not in stored
+    assert "cdn.bad-example.info" in caplog.text, "the sanitized host is enough to trace the lookup"
+
+
+@pytest.mark.parametrize("status", [400, 403, 502])
+def test_error_page_bodies_are_not_stored(dump, netapi, caplog, status):
+    ioc = _ioc(dump, "url", "https://admin:hunter2@cdn.bad-example.info/reset?token=s3cr3t")
+    page = "<html>GET https://netapi.com/api-json/?method=compromised-check&value=cdn.bad-example.info token=s3cr3t"
+    with (
+        caplog.at_level(logging.WARNING, logger="orochi.website.ioc"),
+        patch("orochi.website.ioc.requests.get", return_value=_resp(status, page)),
+        patch("orochi.website.ioc.time.sleep"),
+    ):
+        results = enrich_ioc(ioc)
+    stored = results["netapi"]["error"]
+    assert stored == f"HTTP {status}: NetAPI request failed"
+    for secret in ("hunter2", "s3cr3t", "api-json/?", "<html>"):
+        assert secret not in caplog.text and secret not in stored
+
+
+def test_netapi_error_code_is_kept_when_it_is_a_plain_token(dump, netapi):
+    body = {"error": {"code": "invalid_value", "message": "echo https://x/?value=secret"}}
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(400, body)):
+        results = enrich_ioc(_ioc(dump, "domain", "bad-example.info"))
+    assert results["netapi"]["error"] == "HTTP 400: NetAPI error invalid_value"
+
+
+@pytest.mark.parametrize(
+    "ioc_type,value,body",
+    [
+        ("ip", "113.175.98.206", {**IP_NOW, "value": "113.175.98.207", "matched_value": "113.175.98.207"}),
+        ("ip", "113.175.98.206", {**IP_NOW, "type": "domain"}),
+        ("ip", "113.175.98.206", {**IP_NOW, "listed_ever": False}),
+        ("ip", "113.175.98.206", {**IP_NOW, "matched_value": None}),
+        ("ip", "113.175.98.206", {**IP_NOW, "matched_value": "113.175.98.0"}),
+        ("ip", "113.175.98.206", {**IP_NOW, "block_reason": ["list"]}),
+        ("ip", "8.8.8.8", {**NOT_LISTED, "matched_value": "8.8.8.8"}),
+        ("ip", "8.8.8.8", {**NOT_LISTED, "value": None}),
+        ("domain", "cdn.bad-example.info", {**DOMAIN_PARENT, "matched_value": "d-example.info"}),
+        ("domain", "cdn.bad-example.info", {**DOMAIN_PARENT, "matched_value": "other.info"}),
+        ("domain", "cdn.bad-example.info", {**DOMAIN_PARENT, "matched_value": "www.cdn.bad-example.info"}),
+        ("domain", "cdn.bad-example.info", {**DOMAIN_PARENT, "value": "bad-example.info"}),
+    ],
+)
+def test_inconsistent_answers_are_failures(dump, netapi, ioc_type, value, body):
+    ioc = _ioc(dump, ioc_type, value)
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(200, body)):
+        summary = enrich_iocs([ioc])
+    ioc.refresh_from_db()
+    error = ioc.enrichment["netapi"]["error"]
+    assert error.startswith("unexpected NetAPI response") and summary["failed"] == 1
+    assert value not in error
+    assert ioc.indicator.enrichment.get("netapi") is None, "an inconsistent answer is never cached"
+
+
+def test_parent_match_accepts_the_host_itself_and_its_parents(dump, netapi):
+    for matched in ("cdn.bad-example.info", "bad-example.info", "BAD-EXAMPLE.INFO."):
+        cache.clear()
+        DumpIOC.objects.filter(dump=dump).delete()
+        from orochi.website.models import Indicator
+
+        Indicator.objects.all().delete()
+        ioc = _ioc(dump, "domain", "cdn.bad-example.info")
+        with patch(
+            "orochi.website.ioc.requests.get", return_value=_resp(200, {**DOMAIN_PARENT, "matched_value": matched})
+        ):
+            results = enrich_ioc(ioc)
+        assert results["netapi"]["listed_now"] is True, matched
+        assert results["netapi"]["parent_match"] is (matched.lower().rstrip(".") != "cdn.bad-example.info")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**NOT_LISTED, "value": "1.1.1.1"},
+        {**NOT_LISTED, "type": "domain"},
+        {**NOT_LISTED, "listed_now": True},
+        {**NOT_LISTED, "listed_ever": True, "matched_value": "8.8.4.4"},
+        {**NOT_LISTED, "note": 42},
+        ["not", "an", "object"],
+    ],
+)
+def test_connection_test_validates_the_answer_like_enrichment(client, admin, netapi, body):
+    client.force_login(admin)
+    with patch("orochi.website.ioc.requests.get", return_value=_resp(200, body)):
+        resp = client.post("/service/test-connection", {"service": "netapi"})
+    assert resp.status_code == 400 and resp.json()["detail"].startswith("unexpected NetAPI response")

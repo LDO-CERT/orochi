@@ -384,10 +384,11 @@ class ServiceAdminForm(forms.ModelForm):
 
         cleaned = super().clean()
         if cleaned.get("name") == SERVICE_NETAPI:
-            if not cleaned.get("url"):
+            url = str(cleaned.get("url") or "").strip()
+            if not url:
                 cleaned["url"] = NETAPI_DEFAULT_URL
-            elif not str(cleaned["url"]).startswith("https://"):
-                self.add_error("url", "NetAPI is only called over https://.")
+            elif url not in (NETAPI_DEFAULT_URL, NETAPI_DEFAULT_URL.rstrip("/")):
+                self.add_error("url", f"NetAPI is only called at {NETAPI_DEFAULT_URL}, leave the field empty.")
         else:
             for field in ("key", "url"):
                 if not cleaned.get(field) and field not in self.errors:
