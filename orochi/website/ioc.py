@@ -656,11 +656,19 @@ def netapi_query_value(ioc_type: str, value: str) -> tuple[str, str] | None:
     return host, "domain"
 
 
-def netapi_endpoint(service: Service) -> str:
-    """The fixed compromised-check endpoint; any other configured URL is refused, so no value goes elsewhere."""
+def _netapi_endpoint_refusal(service: Service) -> str | None:
+    """Why the configured URL may not be used, or None: only the fixed compromised-check endpoint is accepted."""
     url = (service.url or "").strip()
     if url and url not in _NETAPI_ALLOWED_URLS:
-        raise NetAPIRefused(f"NetAPI endpoint must be {NETAPI_DEFAULT_URL}, lookup skipped")
+        return f"NetAPI endpoint must be {NETAPI_DEFAULT_URL}, lookup skipped"
+    return None
+
+
+def netapi_endpoint(service: Service) -> str:
+    """The fixed compromised-check endpoint; any other configured URL is refused, so no value goes elsewhere."""
+    refusal = _netapi_endpoint_refusal(service)
+    if refusal:
+        raise NetAPIRefused(refusal)
     return NETAPI_DEFAULT_URL
 
 
@@ -745,12 +753,21 @@ def _netapi_get(service: Service, value: str, proxies=None):
 
     Redirects are never followed and the TLS certificate is always verified (``Service.verify_ssl`` is not used).
     """
-    base = netapi_endpoint(service)
-    refusal = _netapi_budget_refusal()
+    refusal = _netapi_refusal(service)
     if refusal:
         raise NetAPIRefused(refusal)
+    return _netapi_send(value, proxies)
+
+
+def _netapi_refusal(service: Service) -> str | None:
+    """Why no request may be made now (endpoint, cooldown, limits), or None; a None counts one outbound request."""
+    return _netapi_endpoint_refusal(service) or _netapi_budget_refusal()
+
+
+def _netapi_send(value: str, proxies=None):
+    """The request itself, once ``_netapi_refusal`` allowed it; a 429 starts the cooldown."""
     resp = requests.get(
-        base,
+        NETAPI_DEFAULT_URL,
         params={"method": "compromised-check", "value": value},
         headers={"Accept": "application/json", "User-Agent": "Orochi"},
         proxies=proxies,
@@ -790,35 +807,43 @@ def netapi_parse_answer(data: Any, value: str, kind: str) -> dict:
     "ever"; a listed value has a ``matched_value`` that is the value itself (IPs) or the host or one of its parent
     domains (domains); a value that is not listed has none. Error texts never contain the queried value.
     """
+    fields, problem = _netapi_check_answer(data, value, kind)
+    if problem is not None:
+        raise NetAPIResponseError(problem)
+    return fields
+
+
+def _netapi_check_answer(data: Any, value: str, kind: str) -> tuple[dict | None, str | None]:
+    """``(fields, None)`` for a consistent answer, ``(None, problem)`` otherwise (rules in ``netapi_parse_answer``)."""
     if not isinstance(data, dict):
-        raise NetAPIResponseError("unexpected NetAPI response (not a JSON object)")
+        return None, "unexpected NetAPI response (not a JSON object)"
     now, ever = data.get("listed_now"), data.get("listed_ever")
     if not isinstance(now, bool) or not isinstance(ever, bool):
-        raise NetAPIResponseError("unexpected NetAPI response (listed_now / listed_ever missing)")
+        return None, "unexpected NetAPI response (listed_now / listed_ever missing)"
     if not isinstance(data.get("value"), str) or data["value"].lower() != value:
-        raise NetAPIResponseError("unexpected NetAPI response (the answer is for another value)")
+        return None, "unexpected NetAPI response (the answer is for another value)"
     if data.get("type") != kind:
-        raise NetAPIResponseError("unexpected NetAPI response (type does not match the query)")
+        return None, "unexpected NetAPI response (type does not match the query)"
     if now and not ever:
-        raise NetAPIResponseError("unexpected NetAPI response (listed_now without listed_ever)")
+        return None, "unexpected NetAPI response (listed_now without listed_ever)"
     matched = data.get("matched_value")
     if ever:
         if not isinstance(matched, str) or not matched.strip():
-            raise NetAPIResponseError("unexpected NetAPI response (listed without matched_value)")
+            return None, "unexpected NetAPI response (listed without matched_value)"
         matched = matched.strip().rstrip(".").lower()
         if matched != value and (kind == "ip" or not value.endswith("." + matched)):
-            raise NetAPIResponseError("unexpected NetAPI response (matched_value is not the value or a parent of it)")
+            return None, "unexpected NetAPI response (matched_value is not the value or a parent of it)"
     elif matched not in (None, ""):
-        raise NetAPIResponseError("unexpected NetAPI response (matched_value on a value that is not listed)")
+        return None, "unexpected NetAPI response (matched_value on a value that is not listed)"
     else:
         matched = None
     fields = {}
     for key in _NETAPI_TEXT_FIELDS:
         v = data.get(key)
         if v is not None and not isinstance(v, str):
-            raise NetAPIResponseError(f"unexpected NetAPI response ({key} is not text)")
+            return None, f"unexpected NetAPI response ({key} is not text)"
         fields[key] = v
-    return {"listed_now": now, "listed_ever": ever, "matched_value": matched, **fields}
+    return {"listed_now": now, "listed_ever": ever, "matched_value": matched, **fields}, None
 
 
 def _netapi_http_error_text(resp) -> str:
@@ -937,14 +962,28 @@ def _netapi_fill_from_cache(ioc: DumpIOC, indicator) -> dict | None:
 
 
 def netapi_test_connection(service: Service, proxies=None) -> tuple[bool, str]:
-    """Admin connection test: one lookup of 8.8.8.8 through the same endpoint, limits and answer checks."""
+    """Admin connection test: one lookup of 8.8.8.8 through the same endpoint, limits and answer checks.
+
+    The message shown to the admin is never built from an exception object (CodeQL py/stack-trace-exposure):
+    refusals and answer problems come back as plain strings, request failures are logged by type only.
+    """
+    refusal = _netapi_refusal(service)
+    if refusal:
+        return False, refusal
     try:
-        resp = _netapi_get(service, NETAPI_TEST_VALUE, proxies)
-        if resp.status_code != 200:
-            return False, _netapi_http_error_text(resp)
-        netapi_parse_answer(resp.json(), NETAPI_TEST_VALUE, "ip")
-    except Exception as e:
-        return False, _netapi_error_text(e)
+        resp = _netapi_send(NETAPI_TEST_VALUE, proxies)
+    except requests.RequestException as e:
+        logger.warning(f"[IOC] NetAPI connection test failed: {type(e).__name__}")
+        return False, "NetAPI request failed (connection error or timeout)"
+    if resp.status_code != 200:
+        return False, _netapi_http_error_text(resp)
+    try:
+        data = resp.json()
+    except ValueError:
+        return False, "unexpected NetAPI response (not JSON)"
+    _, problem = _netapi_check_answer(data, NETAPI_TEST_VALUE, "ip")
+    if problem is not None:
+        return False, problem
     return True, "Connected to NetAPI compromised-check successfully."
 
 
