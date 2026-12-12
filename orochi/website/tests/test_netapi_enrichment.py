@@ -770,3 +770,162 @@ def test_connection_test_validates_the_answer_like_enrichment(client, admin, net
     with patch("orochi.website.ioc.requests.get", return_value=_resp(200, body)):
         resp = client.post("/service/test-connection", {"service": "netapi"})
     assert resp.status_code == 400 and resp.json()["detail"].startswith("unexpected NetAPI response")
+
+
+# Second review of PR 1688: a failed NetAPI refresh must not leave the old NetAPI answer in the cache, and a cache
+# that drops operations silently (django-redis with IGNORE_EXCEPTIONS) must not look like a working one
+
+
+def _indicator(value="113.175.98.206"):
+    from orochi.website.models import Indicator
+
+    return Indicator.objects.get(ioc_type="ip", value=value)
+
+
+def test_failed_netapi_refresh_drops_the_old_netapi_answer(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    later = {**IP_PAST}
+    get, calls = _greynoise_ok_netapi([_resp(200, IP_NOW), _resp(429, {}, {"Retry-After": "30"}), _resp(200, later)])
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        with patch("orochi.website.ioc.time.time", return_value=1_000_000.0):
+            enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+            assert _indicator().enrichment["netapi"]["listed_now"] is True
+            enriched_at = _indicator().enriched_at
+            refreshed = enrich_ioc(_again(dump, "ip", "113.175.98.206"), force_refresh=True)
+            assert refreshed["netapi"]["error"].startswith("HTTP 429")
+            cached = _indicator()
+            assert "netapi" not in cached.enrichment, "the old listed_now answer is gone"
+            assert cached.enrichment["greynoise"]["riot"] is True, "the other provider keeps its fresh answer"
+            assert cached.enriched_at > enriched_at
+        with patch("orochi.website.ioc.time.time", return_value=1_000_031.0):
+            after = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert after["netapi"]["listed_now"] is False and after["netapi"]["listed_ever"] is True
+    assert _indicator().enrichment["netapi"]["listed_now"] is False
+    assert calls == {"greynoise": 2, "netapi": 3}, "NetAPI asked again alone once the pause ended"
+
+
+def test_failed_netapi_refresh_drops_the_old_answer_when_nothing_else_answered(dump, netapi):
+    with patch("orochi.website.ioc.requests.get", side_effect=[_resp(200, IP_NOW), _resp(403, {})]):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        enriched_at = _indicator().enriched_at
+        refreshed = enrich_ioc(_again(dump, "ip", "113.175.98.206"), force_refresh=True)
+    cached = _indicator()
+    assert refreshed["netapi"]["error"].startswith("HTTP 403")
+    assert "netapi" not in cached.enrichment and cached.enriched_at == enriched_at
+
+
+def test_counter_add_dropped_silently_refuses_the_lookup(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi(_resp(200, IP_NOW))
+    with (
+        patch("orochi.website.ioc.requests.get", side_effect=get),
+        patch("django.core.cache.cache.add", return_value=False),
+        patch("django.core.cache.cache.incr", side_effect=ValueError("Key not found")),
+    ):
+        results = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert calls == {"greynoise": 1, "netapi": 0}, "no counter, no request"
+    assert results["netapi"]["error"] == "rate-limit state unavailable (cache error), NetAPI lookup skipped"
+    assert results["greynoise"]["riot"] is True
+
+
+@pytest.mark.parametrize("answer", [None, False])
+def test_counter_read_dropped_silently_refuses_the_lookup(dump, netapi, answer):
+    with (
+        patch("orochi.website.ioc.requests.get", return_value=_resp(200, IP_NOW)) as get,
+        patch("django.core.cache.cache.incr", return_value=answer),
+    ):
+        results = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert get.call_count == 0
+    assert "rate-limit state unavailable" in results["netapi"]["error"]
+
+
+def test_counter_that_expired_between_add_and_incr_starts_again_at_one(dump, netapi):
+    real_incr = cache.incr
+
+    def expire_then_incr(key, *a, **kw):
+        cache.delete(key)
+        return real_incr(key, *a, **kw)
+
+    with (
+        patch("orochi.website.ioc.time.time", return_value=2_000_010.0),
+        patch("orochi.website.ioc.requests.get", return_value=_resp(200, IP_NOW)) as get,
+        patch("django.core.cache.cache.incr", side_effect=expire_then_incr),
+    ):
+        results = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        assert cache.get("orochi:netapi:minute:33333") == 1
+    assert get.call_count == 1 and results["netapi"]["listed_now"] is True
+
+
+def test_cooldown_write_dropped_silently_is_logged_and_still_pauses(dump, netapi, caplog):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi(_resp(429, {}, {"Retry-After": "60"}))
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        with (
+            patch("django.core.cache.cache.set", return_value=None),
+            caplog.at_level(logging.WARNING, logger="orochi.website.ioc"),
+        ):
+            first = enrich_ioc(_ioc(dump, "ip", "113.175.98.206"))
+        second = enrich_ioc(_ioc(dump, "ip", "45.95.147.10"))
+    assert first["netapi"]["error"].startswith("HTTP 429")
+    assert "NetAPI cooldown not stored in the cache: the write did not persist" in caplog.text
+    assert cache.get("orochi:netapi:cooldown_until") is None
+    assert "paused until" in second["netapi"]["error"] and calls == {"greynoise": 2, "netapi": 1}
+
+
+def _age_netapi_entry(hours, value="113.175.98.206"):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    ind = _indicator(value)
+    entry = dict(ind.enrichment["netapi"])
+    entry["checked_at"] = (timezone.now() - timedelta(hours=hours)).isoformat()
+    ind.enrichment = {**ind.enrichment, "netapi": entry}
+    ind.save(update_fields=["enrichment"])
+
+
+def test_refresh_of_another_provider_does_not_make_an_old_netapi_answer_fresh(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi([_resp(200, IP_NOW), _resp(200, IP_PAST)])
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        _age_netapi_entry(25)
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"), service_type=SERVICE_GREYNOISE)
+        assert _indicator().enrichment["netapi"]["listed_now"] is True, "GreyNoise alone was refreshed"
+        after = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert calls == {"greynoise": 2, "netapi": 2}, "the expired NetAPI answer is asked again"
+    assert after["netapi"]["listed_now"] is False and _indicator().enrichment["netapi"]["listed_now"] is False
+
+
+def test_an_answer_within_its_own_ttl_is_still_reused(dump, netapi):
+    get, calls = _greynoise_ok_netapi(_resp(200, IP_NOW))
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        _age_netapi_entry(23)
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert calls["netapi"] == 1
+
+
+def test_an_answer_without_its_own_timestamp_is_asked_again(dump, netapi):
+    get, calls = _greynoise_ok_netapi(_resp(200, IP_NOW))
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        ind = _indicator()
+        ind.enrichment = {
+            **ind.enrichment,
+            "netapi": {k: v for k, v in ind.enrichment["netapi"].items() if k != "checked_at"},
+        }
+        ind.save(update_fields=["enrichment"])
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert calls["netapi"] == 2
+
+
+def test_an_expired_answer_is_dropped_when_its_new_lookup_fails(dump, netapi):
+    Service.objects.create(name=SERVICE_GREYNOISE, url="-", key="k")
+    get, calls = _greynoise_ok_netapi([_resp(200, IP_NOW), _resp(403, {})])
+    with patch("orochi.website.ioc.requests.get", side_effect=get):
+        enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+        _age_netapi_entry(25)
+        result = enrich_ioc(_again(dump, "ip", "113.175.98.206"))
+    assert result["netapi"]["error"].startswith("HTTP 403")
+    assert "netapi" not in _indicator().enrichment and _indicator().enrichment["greynoise"]["riot"] is True

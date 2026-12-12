@@ -690,15 +690,24 @@ def _netapi_budget_refusal() -> str | None:
 
 
 def _netapi_count(key: str, ttl: int) -> int:
-    """Atomic counter in the shared cache (a key that expired between add and incr starts again at 1)."""
+    """Atomic counter in the shared cache (a key that expired between add and incr starts again at 1).
+
+    A cache that drops operations silently (django-redis with ``IGNORE_EXCEPTIONS``) answers ``None`` or
+    ``False`` instead of raising: such an answer raises here, so the caller refuses the lookup.
+    """
     from django.core.cache import cache
 
     cache.add(key, 0, ttl)
     try:
-        return cache.incr(key)
+        count = cache.incr(key)
     except ValueError:
-        cache.add(key, 1, ttl)
-        return 1
+        # 1 only when this call really created the counter, never on a silent failure of the add
+        if cache.add(key, 1, ttl) is True:
+            return 1
+        raise RuntimeError("NetAPI counter could not be created") from None
+    if isinstance(count, bool) or not isinstance(count, int):
+        raise RuntimeError("NetAPI counter could not be read")
+    return count
 
 
 def _netapi_cool_down(resp) -> None:
@@ -719,11 +728,16 @@ def _netapi_cool_down(resp) -> None:
     wait = max(1, min(wait or _NETAPI_DEFAULT_COOLDOWN, 86400))
     until = time.time() + wait
     _netapi_local_cooldown_until = max(_netapi_local_cooldown_until, until)
+    # the in-process deadline above pauses this worker whatever happens to the shared write below
     try:
         cache.set(_NETAPI_COOLDOWN_KEY, until, wait)
+        stored = cache.get(_NETAPI_COOLDOWN_KEY)
     except Exception as e:
-        # the in-process deadline above still pauses the lookups of this worker
         logger.warning(f"[IOC] NetAPI cooldown not stored in the cache: {type(e).__name__}")
+        return
+    # a cache that drops writes silently (IGNORE_EXCEPTIONS) raises nothing: read the value back to know
+    if not isinstance(stored, (int, float)) or stored < until:
+        logger.warning("[IOC] NetAPI cooldown not stored in the cache: the write did not persist")
 
 
 def _netapi_get(service: Service, value: str, proxies=None):
@@ -833,6 +847,8 @@ def _netapi_enrich(ioc: DumpIOC, service: Service, results: dict, proxies=None) 
 
     Nothing here can stop the other providers: every failure, a cache failure included, ends as an error entry.
     """
+    from django.utils import timezone
+
     target = netapi_query_value(ioc.ioc_type, ioc.value)
     if target is None:
         return
@@ -860,6 +876,8 @@ def _netapi_enrich(ioc: DumpIOC, service: Service, results: dict, proxies=None) 
             "note": answer["note"],
             "permalink": NETAPI_LIST_PAGES[kind],
             "attribution": NETAPI_ATTRIBUTION,
+            # NetAPI's own age: enriched_at also moves when only another provider is refreshed
+            "checked_at": timezone.now().isoformat(),
         }
         results["netapi"] = ioc.enrichment["netapi"]
     except Exception as e:
@@ -870,15 +888,33 @@ def _netapi_enrich(ioc: DumpIOC, service: Service, results: dict, proxies=None) 
         results["netapi"] = ioc.enrichment["netapi"]
 
 
+def _netapi_entry_is_fresh(entry: dict) -> bool:
+    """A cached NetAPI answer counts only within the enrichment TTL of its own lookup (``checked_at``)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    ttl_hours = _ioc_enrichment_ttl_hours()
+    try:
+        checked = datetime.fromisoformat(entry["checked_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if ttl_hours <= 0 or checked.tzinfo is None:
+        return False
+    return timezone.now() - checked < timedelta(hours=ttl_hours)
+
+
 def _netapi_fill_from_cache(ioc: DumpIOC, indicator) -> dict | None:
     """Look up NetAPI alone when the fresh global cache has no NetAPI answer; return the new entry or None.
 
     ``Indicator.enriched_at`` is shared by every provider, so a cache filled while NetAPI failed, was rate limited
-    or was not configured yet would otherwise hide NetAPI until the TTL ends. Only a successful answer is merged
+    or was not configured yet would otherwise hide NetAPI until the TTL ends, and a refresh of another provider
+    alone would make an old NetAPI answer look fresh: a NetAPI answer older than the TTL (``checked_at``) is
+    asked again too. Only a successful answer is merged
     into the cache, and ``enriched_at`` is left as it is (the other providers are not refreshed here).
     """
     cached = (indicator.enrichment or {}).get("netapi")
-    if isinstance(cached, dict) and "error" not in cached:
+    if isinstance(cached, dict) and "error" not in cached and _netapi_entry_is_fresh(cached):
         return None
     if netapi_query_value(ioc.ioc_type, ioc.value) is None:
         return None
@@ -892,6 +928,10 @@ def _netapi_fill_from_cache(ioc: DumpIOC, indicator) -> dict | None:
     entry = results.get("netapi")
     if isinstance(entry, dict) and "error" not in entry:
         indicator.enrichment = {**(indicator.enrichment or {}), "netapi": entry}
+        indicator.save(update_fields=["enrichment", "updated_at"])
+    elif "netapi" in (indicator.enrichment or {}):
+        # the lookup failed: an expired answer is dropped, never kept as if it were current
+        indicator.enrichment = {k: v for k, v in indicator.enrichment.items() if k != "netapi"}
         indicator.save(update_fields=["enrichment", "updated_at"])
     return entry
 
@@ -1109,16 +1149,24 @@ def enrich_ioc(ioc: DumpIOC, service_type: int | None = None, *, force_refresh: 
             _netapi_enrich(ioc, s, results, proxy_dict)
 
     ioc.save()
+    # A failed NetAPI lookup drops the earlier NetAPI answer from the shared cache (only that provider's entry):
+    # otherwise an old listed_now would come back as fresh once enriched_at moves on with the other providers.
+    netapi_failed = isinstance(results.get("netapi"), dict) and "error" in results["netapi"]
     if results and any(isinstance(v, dict) and "error" not in v for v in results.values()):
         merged = dict(indicator.enrichment or {})
         for k, v in results.items():
             if isinstance(v, dict) and "error" not in v:
                 merged[k] = v
+        if netapi_failed:
+            merged.pop("netapi", None)
         indicator.enrichment = merged
         indicator.is_malicious = bool(indicator.is_malicious or ioc.is_malicious)
         indicator.threat_score = max(int(indicator.threat_score or 0), int(ioc.threat_score or 0))
         indicator.enriched_at = timezone.now()
         indicator.save(update_fields=["enrichment", "is_malicious", "threat_score", "enriched_at", "updated_at"])
+    elif netapi_failed and "netapi" in (indicator.enrichment or {}):
+        indicator.enrichment = {k: v for k, v in indicator.enrichment.items() if k != "netapi"}
+        indicator.save(update_fields=["enrichment", "updated_at"])
     return results
 
 
