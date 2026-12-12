@@ -417,7 +417,7 @@ GET /api/dumps/win10_compromised_host/process-tree HTTP/1.1
 ```
 
 #### Threat Intelligence & IOC Extraction Hub
-Automated indicator extraction and multi-source threat intelligence enrichment (VirusTotal, AbuseIPDB, AlienVault OTX, GreyNoise) with 1-click MISP export and case promotion.
+Automated indicator extraction and multi-source threat intelligence enrichment (VirusTotal, AbuseIPDB, AlienVault OTX, GreyNoise, NetAPI) with 1-click MISP export and case promotion.
 
 **1. Scan / Extract Indicators:**
 ```http

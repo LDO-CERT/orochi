@@ -21,7 +21,7 @@ from import_export.admin import ExportActionMixin, ImportExportModelAdmin
 from import_export.widgets import ForeignKeyWidget
 
 from orochi.website.case_sharing import make_direct
-from orochi.website.defaults import RESULT
+from orochi.website.defaults import RESULT, SERVICE_NETAPI
 from orochi.website.forms import (
     PluginCreateAdminForm,
     PluginEditAdminForm,
@@ -364,11 +364,51 @@ class UserPluginAdmin(admin.ModelAdmin):
     search_fields = ["plugin__name", "user__username"]
 
 
+class ServiceAdminForm(forms.ModelForm):
+    """Service form: NetAPI needs no key and gets its default URL when none is given."""
+
+    class Meta:
+        model = Service
+        fields = ("name", "url", "key", "proxy", "verify_ssl", "event_types")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from orochi.website.ioc import NETAPI_PRIVACY_NOTICE
+
+        self.fields["key"].required = False
+        self.fields["url"].required = False
+        self.fields["name"].help_text = f"NetAPI needs no key or URL. Privacy: {NETAPI_PRIVACY_NOTICE}"
+
+    def clean(self):
+        from orochi.website.ioc import NETAPI_DEFAULT_URL
+
+        cleaned = super().clean()
+        if cleaned.get("name") == SERVICE_NETAPI:
+            url = str(cleaned.get("url") or "").strip()
+            if not url:
+                cleaned["url"] = NETAPI_DEFAULT_URL
+            elif url not in (NETAPI_DEFAULT_URL, NETAPI_DEFAULT_URL.rstrip("/")):
+                self.add_error("url", f"NetAPI is only called at {NETAPI_DEFAULT_URL}, leave the field empty.")
+        else:
+            for field in ("key", "url"):
+                if not cleaned.get(field) and field not in self.errors:
+                    self.add_error(field, "This field is required.")
+        return cleaned
+
+
 @admin.register(Service)
 class ServiceAdmin(admin.ModelAdmin):
     """Admin for external services (URL, encrypted key, proxy, TLS verification)."""
 
+    form = ServiceAdminForm
     list_display = ("get_name_display", "url", "verify_ssl", "event_types")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if obj.name == SERVICE_NETAPI:
+            from orochi.website.ioc import NETAPI_PRIVACY_NOTICE
+
+            messages.warning(request, f"NetAPI enabled. {NETAPI_PRIVACY_NOTICE}")
 
 
 @admin.register(DumpIOC)

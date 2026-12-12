@@ -16,6 +16,7 @@ from orochi.website.defaults import (
     SERVICE_ABUSEIPDB,
     SERVICE_GREYNOISE,
     SERVICE_MISP,
+    SERVICE_NETAPI,
     SERVICE_OTX,
     SERVICE_VIRUSTOTAL,
 )
@@ -86,6 +87,7 @@ def dump_iocs(request, index):
         "abuseipdb": SERVICE_ABUSEIPDB in services,
         "otx": SERVICE_OTX in services,
         "greynoise": SERVICE_GREYNOISE in services,
+        "netapi": SERVICE_NETAPI in services,
     }
 
     is_htmx = getattr(request, "htmx", False)
@@ -247,6 +249,96 @@ def ioc_export_file(request, index):
         return response
 
 
+# names accepted by the connection test besides the numeric service id
+_SERVICE_NAMES = {
+    "misp": SERVICE_MISP,
+    "virustotal": SERVICE_VIRUSTOTAL,
+    "abuseipdb": SERVICE_ABUSEIPDB,
+    "otx": SERVICE_OTX,
+    "greynoise": SERVICE_GREYNOISE,
+    "netapi": SERVICE_NETAPI,
+}
+
+
+def _test_misp(service, proxy_dict):
+    misp = _views_pkg().PyMISP(service.url, service.decrypted_key, service.verify_ssl, proxies=proxy_dict)
+    version = misp.misp_instance_version
+    ver_str = version.get("version", "unknown") if isinstance(version, dict) else str(version)
+    return JsonResponse({"success": True, "message": f"Connected to MISP v{ver_str}", "version": version})
+
+
+def _test_abuseipdb(service, proxy_dict):
+    resp = requests.get(
+        "https://api.abuseipdb.com/api/v2/check",
+        headers={"Key": service.decrypted_key, "Accept": "application/json"},
+        params={"ipAddress": "8.8.8.8", "maxAgeInDays": "30"},
+        proxies=proxy_dict,
+        timeout=8,
+    )
+    if resp.status_code == 200:
+        return JsonResponse({"success": True, "message": "Connected to AbuseIPDB API successfully."})
+    return JsonResponse(
+        {"success": False, "detail": f"AbuseIPDB returned status {resp.status_code}: {resp.text}"}, status=400
+    )
+
+
+def _test_otx(service, proxy_dict):
+    resp = requests.get(
+        "https://otx.alienvault.com/api/v1/user/me",
+        headers={"X-OTX-API-KEY": service.decrypted_key, "Accept": "application/json"},
+        proxies=proxy_dict,
+        timeout=8,
+    )
+    if resp.status_code == 200:
+        username = resp.json().get("username", "")
+        return JsonResponse({"success": True, "message": f"Connected to AlienVault OTX as user '{username}'."})
+    return JsonResponse({"success": False, "detail": f"AlienVault OTX returned status {resp.status_code}"}, status=400)
+
+
+def _test_greynoise(service, proxy_dict):
+    resp = requests.get(
+        "https://api.greynoise.io/v3/community/8.8.8.8",
+        headers={"key": service.decrypted_key, "Accept": "application/json"},
+        proxies=proxy_dict,
+        timeout=8,
+    )
+    if resp.status_code in [200, 404]:
+        return JsonResponse({"success": True, "message": "Connected to GreyNoise API successfully."})
+    return JsonResponse({"success": False, "detail": f"GreyNoise returned status {resp.status_code}"}, status=400)
+
+
+def _test_virustotal(service, proxy_dict):
+    resp = requests.get(
+        "https://www.virustotal.com/api/v3/ip_addresses/8.8.8.8",
+        headers={"x-apikey": service.decrypted_key, "Accept": "application/json"},
+        proxies=proxy_dict,
+        timeout=8,
+    )
+    if resp.status_code == 200:
+        return JsonResponse({"success": True, "message": "Connected to VirusTotal API v3 successfully."})
+    return JsonResponse({"success": False, "detail": f"VirusTotal returned status {resp.status_code}"}, status=400)
+
+
+def _test_netapi(service, proxy_dict):
+    # same endpoint, limits, cooldown, redirect / TLS rules and answer checks as the enrichment
+    from orochi.website.ioc import netapi_test_connection
+
+    ok, message = netapi_test_connection(service, proxy_dict)
+    if ok:
+        return JsonResponse({"success": True, "message": message})
+    return JsonResponse({"success": False, "detail": message}, status=400)
+
+
+_SERVICE_TESTS = {
+    SERVICE_MISP: _test_misp,
+    SERVICE_ABUSEIPDB: _test_abuseipdb,
+    SERVICE_OTX: _test_otx,
+    SERVICE_GREYNOISE: _test_greynoise,
+    SERVICE_VIRUSTOTAL: _test_virustotal,
+    SERVICE_NETAPI: _test_netapi,
+}
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def test_service_connection(request):
@@ -260,17 +352,8 @@ def test_service_connection(request):
         service_id = int(service_name) if service_name and service_name.isdigit() else None
     except ValueError:
         service_id = None
-
     if not service_id:
-        name_map = {
-            "misp": SERVICE_MISP,
-            "virustotal": SERVICE_VIRUSTOTAL,
-            "abuseipdb": SERVICE_ABUSEIPDB,
-            "otx": SERVICE_OTX,
-            "greynoise": SERVICE_GREYNOISE,
-        }
-        service_id = name_map.get(str(service_name).lower())
-
+        service_id = _SERVICE_NAMES.get(str(service_name).lower())
     if not service_id:
         return JsonResponse({"success": False, "detail": "Invalid or unspecified service."}, status=400)
 
@@ -279,73 +362,19 @@ def test_service_connection(request):
     except Service.DoesNotExist:
         return JsonResponse({"success": False, "detail": "Service is not configured."}, status=404)
 
-    proxy_dict = service.proxy if (service.proxy and isinstance(service.proxy, dict)) else None
-
-    try:
-        if service.name == SERVICE_MISP:
-            misp = _views_pkg().PyMISP(service.url, service.decrypted_key, service.verify_ssl, proxies=proxy_dict)
-            version = misp.misp_instance_version
-            ver_str = version.get("version", "unknown") if isinstance(version, dict) else str(version)
-            return JsonResponse({"success": True, "message": f"Connected to MISP v{ver_str}", "version": version})
-
-        elif service.name == SERVICE_ABUSEIPDB:
-            resp = requests.get(
-                "https://api.abuseipdb.com/api/v2/check",
-                headers={"Key": service.decrypted_key, "Accept": "application/json"},
-                params={"ipAddress": "8.8.8.8", "maxAgeInDays": "30"},
-                proxies=proxy_dict,
-                timeout=8,
-            )
-            if resp.status_code == 200:
-                return JsonResponse({"success": True, "message": "Connected to AbuseIPDB API successfully."})
-            return JsonResponse(
-                {"success": False, "detail": f"AbuseIPDB returned status {resp.status_code}: {resp.text}"}, status=400
-            )
-
-        elif service.name == SERVICE_OTX:
-            resp = requests.get(
-                "https://otx.alienvault.com/api/v1/user/me",
-                headers={"X-OTX-API-KEY": service.decrypted_key, "Accept": "application/json"},
-                proxies=proxy_dict,
-                timeout=8,
-            )
-            if resp.status_code == 200:
-                username = resp.json().get("username", "")
-                return JsonResponse({"success": True, "message": f"Connected to AlienVault OTX as user '{username}'."})
-            return JsonResponse(
-                {"success": False, "detail": f"AlienVault OTX returned status {resp.status_code}"}, status=400
-            )
-
-        elif service.name == SERVICE_GREYNOISE:
-            resp = requests.get(
-                "https://api.greynoise.io/v3/community/8.8.8.8",
-                headers={"key": service.decrypted_key, "Accept": "application/json"},
-                proxies=proxy_dict,
-                timeout=8,
-            )
-            if resp.status_code in [200, 404]:
-                return JsonResponse({"success": True, "message": "Connected to GreyNoise API successfully."})
-            return JsonResponse(
-                {"success": False, "detail": f"GreyNoise returned status {resp.status_code}"}, status=400
-            )
-
-        elif service.name == SERVICE_VIRUSTOTAL:
-            resp = requests.get(
-                "https://www.virustotal.com/api/v3/ip_addresses/8.8.8.8",
-                headers={"x-apikey": service.decrypted_key, "Accept": "application/json"},
-                proxies=proxy_dict,
-                timeout=8,
-            )
-            if resp.status_code == 200:
-                return JsonResponse({"success": True, "message": "Connected to VirusTotal API v3 successfully."})
-            return JsonResponse(
-                {"success": False, "detail": f"VirusTotal returned status {resp.status_code}"}, status=400
-            )
-
+    tester = _SERVICE_TESTS.get(service.name)
+    if tester is None:
         return JsonResponse({"success": False, "detail": "Service does not support connection testing."}, status=400)
-
+    proxy_dict = service.proxy if (service.proxy and isinstance(service.proxy, dict)) else None
+    try:
+        return tester(service, proxy_dict)
     except Exception as exc:
-        return JsonResponse({"success": False, "detail": str(exc)}, status=500)
+        # the exception text may carry keys, internal URLs or paths: the client gets a fixed message, the log the type
+        logger.warning(f"[IOC] Connection test for service {service.name} failed: {type(exc).__name__}")
+        return JsonResponse(
+            {"success": False, "detail": "Connection test failed with an unexpected error (see the server log)."},
+            status=500,
+        )
 
 
 @login_required
@@ -353,7 +382,7 @@ def test_service_connection(request):
 def ioc_pivot_view(request, ioc_type):
     """Cross-dump pivot of one IOC (P3): dumps, hosts and cases you can see, with the row context."""
     from orochi.website.ioc import ioc_pivot
-    from orochi.website.models import DetectionRule, DumpIOC
+    from orochi.website.models import DetectionRule
 
     if ioc_type not in dict(DumpIOC.IOC_TYPE_CHOICES):
         return HttpResponseBadRequest("Unknown IOC type.")
