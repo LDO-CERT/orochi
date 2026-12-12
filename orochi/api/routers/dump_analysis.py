@@ -834,7 +834,7 @@ def scan_dump_iocs_api(request, index: str):
 )
 def enrich_dump_ioc_api(request, index: str, ioc_id: int):
     """
-    Enrich a single IOC using configured threat intel services (AbuseIPDB, OTX, GreyNoise, VirusTotal).
+    Enrich a single IOC using configured threat intel services (AbuseIPDB, OTX, GreyNoise, VirusTotal, NetAPI).
     """
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):

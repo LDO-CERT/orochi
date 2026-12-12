@@ -14,7 +14,7 @@
                     </span>
                 </h2>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Consolidated memory forensic indicators enriched across VirusTotal, AbuseIPDB, AlienVault OTX, GreyNoise, and MISP.
+                    Consolidated memory forensic indicators enriched across VirusTotal, AbuseIPDB, AlienVault OTX, GreyNoise, NetAPI, and MISP.
                 </p>
             </div>
         </div>
@@ -67,6 +67,9 @@
             </span>
             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {% if intel_services.greynoise %}bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800{% else %}bg-zinc-50 text-zinc-400 border-zinc-200 dark:bg-zinc-800/40 dark:text-zinc-500 dark:border-zinc-700{% endif %}" title="GreyNoise Internet Scanner Telemetry">
                 <i class="fa-solid fa-circle text-[6px] {% if intel_services.greynoise %}text-emerald-500{% else %}text-zinc-400{% endif %}"></i> GreyNoise
+            </span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {% if intel_services.netapi %}bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800{% else %}bg-zinc-50 text-zinc-400 border-zinc-200 dark:bg-zinc-800/40 dark:text-zinc-500 dark:border-zinc-700{% endif %}" title="NetAPI: honeypot attacker IPs and malware / phishing domains (informational, no key). Data: NetAPI, CC BY 4.0">
+                <i class="fa-solid fa-circle text-[6px] {% if intel_services.netapi %}text-emerald-500{% else %}text-zinc-400{% endif %}"></i> NetAPI
             </span>
         </div>
 
@@ -380,6 +383,25 @@
                             </a>
                             {% endif %}{% endwith %}
                             {% endif %}
+
+                            {% if ioc.enrichment.netapi %}{% with e=ioc.enrichment.netapi %}{% if e.error %}
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800" title="NetAPI lookup failed: {{ e.error }}">
+                                <i class="fa-solid fa-triangle-exclamation text-[9px]"></i> NetAPI: error
+                            </span>
+                            {% elif e.listed_now %}
+                            <a href="{{ e.permalink }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold hover:underline bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-300" title="On NetAPI's current list{% if e.block_reason %}: {{ e.block_reason }}{% endif %}{% if e.threat_type %} ({{ e.threat_type }}){% endif %}{% if e.parent_match %} | matched parent domain {{ e.matched_value }}{% endif %}{% if e.first_seen %} | first seen {{ e.first_seen }}{% endif %}{% if e.last_seen %}, last seen {{ e.last_seen }}{% endif %} | informational, not part of the threat score | {{ e.attribution }}">
+                                <i class="fa-solid fa-bug text-[9px]"></i> NetAPI: listed now{% if e.parent_match %} (parent){% endif %}
+                            </a>
+                            {% elif e.listed_ever %}
+                            <a href="{{ e.permalink }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold hover:underline bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800" title="Listed by NetAPI in the past, not now{% if e.block_reason %}: {{ e.block_reason }}{% endif %}{% if e.parent_match %} | matched parent domain {{ e.matched_value }}{% endif %}{% if e.first_seen %} | first seen {{ e.first_seen }}{% endif %}{% if e.last_seen %}, last seen {{ e.last_seen }}{% endif %} | {{ e.attribution }}">
+                                <i class="fa-solid fa-bug text-[9px]"></i> NetAPI: listed before
+                            </a>
+                            {% else %}
+                            <a href="{{ e.permalink }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold hover:underline bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700" title="Not on NetAPI's lists. This does not mean the indicator is benign. | {{ e.attribution }}">
+                                <i class="fa-solid fa-bug text-[9px]"></i> NetAPI: not listed
+                            </a>
+                            {% endif %}{% endwith %}
+                            {% endif %}
                         </div>
                         {% else %}
                         <span class="text-zinc-400 text-[11px] italic">Not enriched</span>
@@ -397,7 +419,7 @@
                             <button type="button"
                                     class="btn-enrich-single p-1.5 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 rounded-md border border-amber-200 dark:border-amber-800/60 transition-colors cursor-pointer"
                                     data-id="{{ ioc.id }}"
-                                    title="Lookup in Threat Intelligence (VT, AbuseIPDB, OTX, GreyNoise)">
+                                    title="Lookup in Threat Intelligence (VT, AbuseIPDB, OTX, GreyNoise, NetAPI)">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i>
                             </button>
 
@@ -435,6 +457,9 @@
     <div class="p-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50/50 dark:bg-zinc-900/50">
         <div class="flex items-center gap-2">
             <span>Showing <strong id="ioc-visible-count" class="text-zinc-800 dark:text-zinc-200 font-mono">{{ iocs|length }}</strong> of <span class="font-mono">{{ iocs|length }}</span> extracted indicators</span>
+            {% if intel_services.netapi %}
+            <span>&middot; NetAPI data: <a href="https://netapi.com/" target="_blank" rel="noopener" class="underline hover:text-zinc-700 dark:hover:text-zinc-200">NetAPI</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" class="underline hover:text-zinc-700 dark:hover:text-zinc-200">CC BY 4.0</a></span>
+            {% endif %}
         </div>
 
         <div class="flex items-center gap-2">

@@ -16,6 +16,7 @@ from orochi.website.defaults import (
     SERVICE_ABUSEIPDB,
     SERVICE_GREYNOISE,
     SERVICE_MISP,
+    SERVICE_NETAPI,
     SERVICE_OTX,
     SERVICE_VIRUSTOTAL,
 )
@@ -86,6 +87,7 @@ def dump_iocs(request, index):
         "abuseipdb": SERVICE_ABUSEIPDB in services,
         "otx": SERVICE_OTX in services,
         "greynoise": SERVICE_GREYNOISE in services,
+        "netapi": SERVICE_NETAPI in services,
     }
 
     is_htmx = getattr(request, "htmx", False)
@@ -268,6 +270,7 @@ def test_service_connection(request):
             "abuseipdb": SERVICE_ABUSEIPDB,
             "otx": SERVICE_OTX,
             "greynoise": SERVICE_GREYNOISE,
+            "netapi": SERVICE_NETAPI,
         }
         service_id = name_map.get(str(service_name).lower())
 
@@ -341,6 +344,15 @@ def test_service_connection(request):
             return JsonResponse(
                 {"success": False, "detail": f"VirusTotal returned status {resp.status_code}"}, status=400
             )
+
+        elif service.name == SERVICE_NETAPI:
+            # same endpoint, limits, cooldown, redirect / TLS rules and answer checks as the enrichment
+            from orochi.website.ioc import netapi_test_connection
+
+            ok, message = netapi_test_connection(service, proxy_dict)
+            if ok:
+                return JsonResponse({"success": True, "message": message})
+            return JsonResponse({"success": False, "detail": message}, status=400)
 
         return JsonResponse({"success": False, "detail": "Service does not support connection testing."}, status=400)
 

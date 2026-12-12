@@ -459,8 +459,9 @@ Dispatches notification emails when memory dump analysis or tasks complete.
 - **User Preference:** Analysts must enable `notify_via_email` in their account profile (`/users/notifications/`).
 
 #### Threat Intelligence, SIEM, TheHive & CAPE Sandbox Services
-In addition to the core services above, Orochi supports six additional integrations under **WEBSITE -> Services**:
+In addition to the core services above, Orochi supports seven additional integrations under **WEBSITE -> Services**:
 - **AbuseIPDB**, **AlienVault OTX**, and **GreyNoise**: Multi-source IOC enrichment inside the per-dump IOC Extraction Hub (`/dump/<index>/iocs`).
+- **NetAPI**: Optional, keyless and informational lookup of public IPv4 addresses and domains against NetAPI's honeypot attacker IP and malware / phishing domain lists (no effect on the threat score). It sends the indicator value to an external provider: read its privacy notice in the [Services and MaxMind Guide](Services-and-MaxMind-Guide.md#10-netapi-honeypot-attacker-ips-and-malware--phishing-domains) before enabling it.
 - **SIEM (Splunk HEC / Elastic / Sentinel)**: Forwards every `orochi.event/v1` event once, asynchronously (filtered by the service's **Event types**), and on-demand case summaries (`POST /api/cases/{id}/siem/forward`).
 - **TheHive**: Exports cases with findings as tasks, MITRE techniques as tags, and IOCs as observables (`POST /api/cases/{id}/export/thehive`).
 - **Cortex**: Lists enabled file analyzers and submits extracted evidence files (`POST /api/cases/{id}/cortex/analyze`).
