@@ -232,7 +232,13 @@ def test_case_export_multi_format(client, user):
         author=user,
         sha256="abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
     )
-    ev = Evidence.objects.create(case=case, dump=dump, name="Primary RAM")
+    ev = Evidence.objects.create(
+        case=case,
+        dump=dump,
+        name="Primary RAM",
+        plugin="windows.cmdline.CmdLine",
+        result_row={"Args": "powershell.exe https://cobalt.example.com/stage"},
+    )
     Finding.objects.create(
         case=case,
         evidence=ev,
@@ -271,7 +277,12 @@ def test_case_export_multi_format(client, user):
     stix_data = json.loads(res_stix.content)
     assert stix_data["type"] == "bundle"
     assert any(obj["type"] == "report" for obj in stix_data["objects"])
-    assert any(obj["type"] == "indicator" for obj in stix_data["objects"])
+    indicators = [obj for obj in stix_data["objects"] if obj["type"] == "indicator"]
+    assert any("cobalt.example.com" in obj["pattern"] for obj in indicators)
+    assert all("T1055" not in obj["pattern"] for obj in indicators)
+    attack_pattern = next(obj for obj in stix_data["objects"] if obj["type"] == "attack-pattern")
+    finding_note = next(obj for obj in stix_data["objects"] if obj["type"] == "note")
+    assert attack_pattern["id"] in finding_note["object_refs"]
 
 
 @pytest.mark.django_db(transaction=True)

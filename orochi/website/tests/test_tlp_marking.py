@@ -4,12 +4,13 @@ import json
 from unittest import mock
 
 import pytest
+import stix2
 from django.urls import reverse
 
 from orochi.website.case_reporting import export_case_to_markdown, export_case_to_stix
 from orochi.website.integrations import build_thehive_case_payload, export_case_to_thehive, forward_case_to_siem
 from orochi.website.ioc import export_iocs_to_stix
-from orochi.website.models import Case, DumpIOC, Evidence, TaskLog
+from orochi.website.models import Case, DumpIOC, Evidence, Finding, TaskLog
 from orochi.website.tlp import (
     TLPExportBlocked,
     effective_case_tlp,
@@ -57,6 +58,65 @@ def test_exports_carry_marking(case_with_dump, dump):
     assert payload["tlp"] == 2 and payload["pap"] == 3
     assert "tlp:amber" in payload["tags"]
     assert export_case_to_markdown(case_with_dump).startswith("**TLP:AMBER · PAP:RED**")
+
+
+def test_case_stix_findings_use_real_observables_and_link_attack_patterns(case_with_dump, dump):
+    evidence = Evidence.objects.create(
+        case=case_with_dump,
+        dump=dump,
+        plugin="windows.cmdline.CmdLine",
+        result_row={"Args": "powershell.exe https://evil.example.com/payload"},
+    )
+    Finding.objects.create(
+        case=case_with_dump,
+        evidence=evidence,
+        severity="High",
+        mitre_attack_technique="T1055",
+        note="Suspicious process launch",
+    )
+
+    serialized = export_case_to_stix(case_with_dump)
+    bundle = json.loads(serialized)
+    stix2.parse(serialized, allow_custom=True)
+    objects = bundle["objects"]
+    indicators = [obj for obj in objects if obj["type"] == "indicator"]
+    attack_patterns = [obj for obj in objects if obj["type"] == "attack-pattern"]
+    finding_notes = [obj for obj in objects if obj["type"] == "note"]
+
+    assert indicators
+    assert all("T1055" not in obj["pattern"] and "000000000000" not in obj["pattern"] for obj in indicators)
+    assert any("evil.example.com" in obj["pattern"] for obj in indicators)
+    assert len(attack_patterns) == 1
+    assert any(attack_patterns[0]["id"] in note["object_refs"] for note in finding_notes)
+    assert any(
+        obj["type"] == "relationship"
+        and obj["relationship_type"] == "indicates"
+        and obj["target_ref"] == attack_patterns[0]["id"]
+        for obj in objects
+    )
+
+
+def test_case_stix_omits_indicators_without_observables(case_with_dump, dump):
+    evidence = Evidence.objects.create(
+        case=case_with_dump,
+        dump=dump,
+        plugin="linux.pslist.PsList",
+        result_row={"PID": 42, "COMM": "systemd"},
+    )
+    Finding.objects.create(
+        case=case_with_dump,
+        evidence=evidence,
+        severity="High",
+        mitre_attack_technique="T1055",
+        note="Suspicious process behavior",
+    )
+
+    bundle = json.loads(export_case_to_stix(case_with_dump))
+    assert not [obj for obj in bundle["objects"] if obj["type"] == "indicator"]
+    attack_pattern = next(obj for obj in bundle["objects"] if obj["type"] == "attack-pattern")
+    assert attack_pattern["external_references"][0]["external_id"] == "T1055"
+    note = next(obj for obj in bundle["objects"] if obj["type"] == "note")
+    assert attack_pattern["id"] in note["object_refs"]
 
 
 def test_red_external_exports_are_blocked_and_audited(case_with_dump, dump, admin):

@@ -572,11 +572,15 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
         result.result = RESULT_STATUS_RUNNING
         result.save()
         # Record the run; rows of a previous run are archived as a snapshot first (#1674)
-        from orochi.website.result_history import start_run
+        from orochi.website.result_history import ResultRunAlreadyActiveError, start_run
 
-        result._run = start_run(
-            result, user_pk=user_pk, parameters=params or {}, reason="regipy" if regipy_plugins else "run"
-        )
+        try:
+            result._run = start_run(
+                result, user_pk=user_pk, parameters=params or {}, reason="regipy" if regipy_plugins else "run"
+            )
+        except ResultRunAlreadyActiveError as exc:
+            logging.info("[dump %s - plugin %s] duplicate execution ignored: %s", dump_obj.name, plugin_obj.name, exc)
+            return 0
 
         ctx = contexts.Context()
         constants.PARALLELISM = constants.Parallelism.Off

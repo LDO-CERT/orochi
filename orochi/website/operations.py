@@ -421,14 +421,26 @@ def collect_operations_metrics(ed_service: str = "") -> dict[str, Any]:
         # get_dask_cluster_state returns (workers, task_to_worker, scheduler_tasks, running) and an empty
         # worker list when the scheduler cannot be reached.
         workers, _task_to_worker, _scheduler_tasks, running = get_dask_cluster_state()
+        worker_statuses = [getattr(worker, "status", "unknown") for worker in workers]
         dask_state = {
             "connected": bool(workers),
             "workers": workers,
             "running": running,
+            "running_workers": sum(status == "running" for status in worker_statuses),
+            "paused_workers": sum(status == "paused" for status in worker_statuses),
+            "other_workers": sum(status not in {"running", "paused"} for status in worker_statuses),
             "error": "" if workers else "Scheduler unreachable or no worker connected",
         }
     except Exception as exc:
-        dask_state = {"connected": False, "error": str(exc), "workers": [], "running": 0}
+        dask_state = {
+            "connected": False,
+            "error": str(exc),
+            "workers": [],
+            "running": 0,
+            "running_workers": 0,
+            "paused_workers": 0,
+            "other_workers": 0,
+        }
 
     from datetime import timedelta
 

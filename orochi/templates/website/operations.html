@@ -51,15 +51,25 @@
     <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Dask Workers</span>
-        <i class="fa-solid fa-microchip {% if metrics.dask_state.connected %}text-emerald-500{% else %}text-rose-500{% endif %}"></i>
+        <i class="fa-solid fa-microchip {% if not metrics.dask_state.connected %}text-rose-500{% elif metrics.dask_state.paused_workers %}text-amber-500{% else %}text-emerald-500{% endif %}"></i>
       </div>
       {% if metrics.dask_state.connected %}
       <div class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-        {{ metrics.dask_state.workers|length }} Active
+        {{ metrics.dask_state.workers|length }} Connected
       </div>
       <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-        Scheduler reachable &amp; accepting Volatility tasks.
+        {{ metrics.dask_state.running_workers }} running / {{ metrics.dask_state.paused_workers }} paused / {{ metrics.dask_state.other_workers }} other
       </p>
+      {% if metrics.dask_state.paused_workers %}
+      <p class="text-xs text-amber-700 dark:text-amber-400 mt-1">
+        Paused workers do not accept new tasks.
+      </p>
+      {% endif %}
+      <ul class="mt-2 space-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+        {% for worker in metrics.dask_state.workers %}
+        <li>{{ worker.name }}: {{ worker.status|title }}</li>
+        {% endfor %}
+      </ul>
       {% else %}
       <div class="text-2xl font-bold text-rose-600 dark:text-rose-400">Disconnected</div>
       <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 truncate">

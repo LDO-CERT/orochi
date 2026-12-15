@@ -12,6 +12,7 @@ from guardian.shortcuts import assign_perm
 
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.models import Plugin, Result, Value
+from orochi.website.result_export import _clean_xml_text, export_rows_xml
 
 pytestmark = pytest.mark.django_db
 
@@ -81,3 +82,13 @@ def test_export_plugin_result_rejects_unauthorized_user(client, user, dump):
     url = reverse("website:export_plugin_result")
     resp = client.get(url, {"indexes[]": [str(dump.index)], "plugin": plugin.name, "format": "csv"})
     assert resp.status_code == 403
+
+
+def test_xml_export_removes_xml_10_forbidden_characters_and_preserves_valid_text():
+    legal = "\t\n\r\x7f\x85\u20ac\U0001f600"
+    value = f"before{legal}\x00\ufffe\uffff\ud800\udfffafter"
+
+    assert _clean_xml_text(value) == f"before{legal}after"
+    root = ET.fromstring(export_rows_xml(["Value"], [{"Value": value}]))
+
+    assert root.findtext("row/Value") == f"before{legal.replace(chr(13), chr(10))}after"

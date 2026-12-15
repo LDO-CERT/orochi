@@ -8,9 +8,15 @@ import pytest
 from django.urls import reverse
 
 from orochi.utils.volatility_dask_elk import run_plugin
-from orochi.website.defaults import RESULT_STATUS_SUCCESS
+from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
 from orochi.website.models import Plugin, Result, ResultRun, Value
-from orochi.website.result_history import archive_and_clear, canonical_rows_hash, read_snapshot
+from orochi.website.result_history import (
+    ResultRunAlreadyActiveError,
+    archive_and_clear,
+    canonical_rows_hash,
+    read_snapshot,
+    start_run,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -67,6 +73,31 @@ def test_rows_from_before_history_are_archived_too(dump, cmdline, tmp_path, sett
     run = archive_and_clear(result, reason="re-run")
     assert run.reason == "before history" and run.row_count == 1 and run.has_snapshot
     assert not Value.objects.filter(result=result).exists()
+
+
+def test_result_run_lock_rejects_an_overlapping_execution(dump, admin, cmdline, tmp_path, settings):
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    Value.objects.create(result=result, value={"PID": 1})
+    ResultRun.objects.create(result=result, number=1, status=RESULT_STATUS_RUNNING, user=admin)
+
+    with pytest.raises(ResultRunAlreadyActiveError):
+        start_run(result, user_pk=admin.pk)
+
+    assert list(Value.objects.filter(result=result).values_list("value", flat=True)) == [{"PID": 1}]
+    assert result.runs.count() == 1
+
+
+def test_overlapping_worker_does_not_replace_active_run_rows(dump, admin, cmdline, tmp_path, settings):
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    Value.objects.create(result=result, value={"PID": 1, "__children": []})
+    ResultRun.objects.create(result=result, number=1, status=RESULT_STATUS_RUNNING, user=admin)
+
+    _run(dump, cmdline, [{"PID": 1, "__children": []}, {"PID": 2, "__children": []}], tmp_path, user_pk=admin.pk)
+
+    assert list(Value.objects.filter(result=result).values_list("value", flat=True)) == [{"PID": 1, "__children": []}]
+    assert result.runs.count() == 1
 
 
 def test_playbook_keeps_completed_results_unless_forced(dump, admin, tmp_path, settings):
@@ -151,6 +182,31 @@ def test_reexecute_api_archives_instead_of_deleting(client, admin, dump, cmdline
         )
     assert resp.status_code == 200, resp.content
     assert ResultRun.objects.get(number=1).has_snapshot
+
+
+def test_reexecute_api_rejects_an_active_result_without_archiving_rows(
+    client, admin, dump, cmdline, tmp_path, settings
+):
+    from orochi.website.models import UserPlugin
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    value = Value.objects.create(result=result, value={"PID": 1, "__children": []})
+    UserPlugin.objects.get_or_create(user=admin, plugin=cmdline)
+    client.force_login(admin)
+
+    with patch("orochi.api.routers.dumps.plugin_f_and_f") as launch:
+        response = client.post(
+            f"/api/dumps/{dump.index}/plugin/{cmdline.name}/execute",
+            data="{}",
+            content_type="application/json",
+        )
+
+    assert response.status_code == 409
+    assert "already running" in response.json()["errors"]
+    launch.assert_not_called()
+    assert Value.objects.filter(pk=value.pk).exists()
+    assert not result.runs.exists()
 
 
 def test_report_appendix_lists_the_last_run_tools_and_symbols(admin, dump, cmdline, tmp_path, settings):

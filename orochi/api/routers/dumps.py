@@ -706,7 +706,7 @@ def get_dump_plugins(request, pks: list[str], filters: Query[DumpFilters] = None
 @router.post(
     "/{idxs:pks}/plugin/{str:plugin_name}/execute",
     url_name="dumps_plugin_execute",
-    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut, 409: ErrorsOut},
     auth=dual_auth,
 )
 def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
@@ -769,14 +769,22 @@ def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
                 filepath = handle_uploaded_file(dump.index, plugin.name, request.FILES.get(filename))
                 params[filename] = f"file:{pathname2url(filepath)}"
 
-            # Previous rows are archived as a snapshot of their run, then removed (#1674)
-            from orochi.website.result_history import archive_and_clear
+            with transaction.atomic():
+                result = Result.objects.select_for_update().get(pk=result.pk)
+                if result.result == RESULT_STATUS_RUNNING:
+                    return Status(
+                        409,
+                        {"errors": f"Plugin {plugin.name} is already running on dump {dump.name}."},
+                    )
 
-            archive_and_clear(result, user_pk=request.user.pk, reason="re-run")
-            result.result = RESULT_STATUS_RUNNING
-            result.description = None
-            result.parameter = params
-            result.save()
+                # Previous rows are archived as a snapshot of their run, then removed (#1674)
+                from orochi.website.result_history import archive_and_clear
+
+                archive_and_clear(result, user_pk=request.user.pk, reason="re-run")
+                result.result = RESULT_STATUS_RUNNING
+                result.description = None
+                result.parameter = params
+                result.save()
 
             priority = int(payload.get("priority", 0)) if isinstance(payload, dict) and "priority" in payload else 0
             if priority:

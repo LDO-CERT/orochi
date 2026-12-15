@@ -110,6 +110,7 @@ class WorkerInfo(Schema):
 
     name: str
     address: str
+    status: str = "unknown"
     nthreads: int = 1
     memory_limit: int = 0
     executing: int = 0

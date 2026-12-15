@@ -349,6 +349,8 @@ def export_case_to_pdf(case: Case) -> bytes:
 
 def export_case_to_stix(case: Case) -> str:
     """Generate an OASIS STIX 2.1 JSON bundle from Case findings, evidences, and observables."""
+    import ipaddress
+
     objects = []
 
     identity = stix2.Identity(
@@ -359,6 +361,7 @@ def export_case_to_stix(case: Case) -> str:
     objects.append(identity)
 
     report_refs = [identity.id]
+    evidence_refs = {}
 
     # Map Evidence and IOCs
     for evidence in case.evidences.all():
@@ -374,6 +377,7 @@ def export_case_to_stix(case: Case) -> str:
             )
             objects.append(file_obj)
             report_refs.append(file_obj.id)
+            evidence_refs[evidence.pk] = file_obj.id
         elif dump.md5:
             file_obj = stix2.File(
                 hashes={"MD5": dump.md5},
@@ -381,20 +385,50 @@ def export_case_to_stix(case: Case) -> str:
             )
             objects.append(file_obj)
             report_refs.append(file_obj.id)
+            evidence_refs[evidence.pk] = file_obj.id
 
-    # Map Findings to STIX Indicators / Attack Patterns
-    for finding in case.findings.all():
-        indicator = stix2.Indicator(
-            name=f"Finding #{finding.pk}: {finding.severity} Severity",
-            description=finding.note or f"Forensic finding in case {case.name}",
-            pattern="[file:hashes.'SHA-256' = '0000000000000000000000000000000000000000000000000000000000000000']"
-            if not finding.mitre_attack_technique
-            else f"[process:name = '{finding.mitre_attack_technique}']",
-            pattern_type="stix",
-            created_by_ref=identity.id,
-        )
-        objects.append(indicator)
-        report_refs.append(indicator.id)
+    # Map Findings to actual evidence observables and ATT&CK patterns.
+    from orochi.website.ioc import _escape_stix_pattern_value, _iocs_from_row
+
+    pattern_paths = {
+        "hash_sha256": "file:hashes.'SHA-256'",
+        "hash_md5": "file:hashes.'MD5'",
+        "domain": "domain-name:value",
+        "url": "url:value",
+    }
+
+    for finding in case.findings.select_related("evidence").all():
+        related_refs = []
+        finding_indicators = []
+        if finding.evidence_id in evidence_refs:
+            related_refs.append(evidence_refs[finding.evidence_id])
+
+        evidence = finding.evidence
+        row = evidence.result_row if evidence and isinstance(evidence.result_row, dict) else {}
+        row_iocs = _iocs_from_row(evidence.plugin or "", row) if evidence else []
+        for ioc_type, raw_value, _ in row_iocs:
+            if ioc_type == "ip":
+                try:
+                    ip_version = ipaddress.ip_address(raw_value).version
+                except ValueError:
+                    continue
+                pattern_path = "ipv6-addr:value" if ip_version == 6 else "ipv4-addr:value"
+            else:
+                pattern_path = pattern_paths.get(ioc_type)
+            if pattern_path is None:
+                continue
+
+            indicator = stix2.Indicator(
+                name=f"Finding #{finding.pk} observable: {raw_value}",
+                description=finding.note or f"Observable from evidence in case {case.name}",
+                pattern=f"[{pattern_path} = '{_escape_stix_pattern_value(raw_value)}']",
+                pattern_type="stix",
+                created_by_ref=identity.id,
+            )
+            objects.append(indicator)
+            report_refs.append(indicator.id)
+            related_refs.append(indicator.id)
+            finding_indicators.append(indicator)
 
         if finding.mitre_attack_technique:
             attack_pattern = stix2.AttackPattern(
@@ -409,14 +443,26 @@ def export_case_to_stix(case: Case) -> str:
             )
             objects.append(attack_pattern)
             report_refs.append(attack_pattern.id)
+            related_refs.append(attack_pattern.id)
 
-            relationship = stix2.Relationship(
-                relationship_type="indicates",
-                source_ref=indicator.id,
-                target_ref=attack_pattern.id,
+            for indicator in finding_indicators:
+                relationship = stix2.Relationship(
+                    relationship_type="indicates",
+                    source_ref=indicator.id,
+                    target_ref=attack_pattern.id,
+                )
+                objects.append(relationship)
+                report_refs.append(relationship.id)
+
+        if related_refs:
+            finding_note = stix2.Note(
+                abstract=f"Case Finding #{finding.pk}",
+                content=f"{finding.severity}: {finding.note or f'Forensic finding in case {case.name}'}",
+                created_by_ref=identity.id,
+                object_refs=list(dict.fromkeys(related_refs)),
             )
-            objects.append(relationship)
-            report_refs.append(relationship.id)
+            objects.append(finding_note)
+            report_refs.append(finding_note.id)
 
     # Map Forensic Nodes (from Feature 2)
     for node in case.graph_nodes.filter(is_malicious=True)[:100]:

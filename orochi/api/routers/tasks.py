@@ -81,6 +81,7 @@ def get_dask_cluster_state() -> tuple[list[WorkerInfo], dict[str, str], dict[str
                 WorkerInfo(
                     name=w_info.get("name", w_addr.split("//")[-1]),
                     address=w_addr,
+                    status=str(w_info.get("status", "unknown")).lower(),
                     nthreads=w_info.get("nthreads", 1),
                     memory_limit=w_info.get("memory_limit", 0),
                     executing=executing,

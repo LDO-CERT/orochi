@@ -336,6 +336,8 @@ uv run ruff format --check .
 
 > The published images leave out the test tools: build them with `--build-arg INSTALL_DEV=true` to run `pytest` inside the containers. The full suite takes about 10 minutes; run one pytest process at a time, since the tests share the test database.
 
+For the gated image publication and release-tag process, see the [Release Guide](docs/Release-Guide.md).
+
 ---
 
 ## 🎥 Video Guide <a id="video-guide"></a>

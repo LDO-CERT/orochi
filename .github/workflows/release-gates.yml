@@ -1,6 +1,6 @@
 name: release-gates
 
-# Release quality gates (#1670, #1672), called by push.yml after `tests` and before the images are published.
+# Release quality gates (#1670, #1672), called by push.yml and release.yml after `tests` and before publication.
 # The django image is built once for linux/amd64 and shared by the three gates as an artifact:
 #   offline-start  the image starts and serves the login page on a network without Internet access
 #   fresh-install  a fresh compose stack is usable by a non-superuser Analyst through the Python client

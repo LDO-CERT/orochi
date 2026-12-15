@@ -27,6 +27,10 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+class ResultRunAlreadyActiveError(RuntimeError):
+    """Raised when a Result already has a plugin run in progress."""
+
+
 def canonical_rows_hash(rows: Iterable[dict]) -> tuple[str, int]:
     """SHA-256 and count of ``rows`` in canonical JSON (see module docstring)."""
     digest = hashlib.sha256()
@@ -91,16 +95,22 @@ def _next_number(result) -> int:
 
 def start_run(result, *, user_pk=None, parameters=None, reason: str = "run"):
     """Record the start of a run; previous rows, if any, are archived first."""
+    from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_RUNNING
     from orochi.website.models import Result, ResultRun
 
     with transaction.atomic():
-        Result.objects.select_for_update().filter(pk=result.pk).first()
-        if result.value_set.exists():
-            archive_and_clear(result, user_pk=user_pk, reason=f"before {reason}")
+        locked_result = Result.objects.select_for_update().get(pk=result.pk)
+        active_runs = ResultRun.objects.select_for_update().filter(result=locked_result, status=RESULT_STATUS_RUNNING)
+        if locked_result.result == RESULT_STATUS_RUNNING and active_runs.exists():
+            raise ResultRunAlreadyActiveError(f"Result {locked_result.pk} already has an active plugin run.")
+        if active_runs.exists():
+            active_runs.update(status=RESULT_STATUS_ERROR, finished_at=timezone.now())
+        if locked_result.value_set.exists():
+            archive_and_clear(locked_result, user_pk=user_pk, reason=f"before {reason}")
         return ResultRun.objects.create(
-            result=result,
-            number=_next_number(result),
-            status=result.result,
+            result=locked_result,
+            number=_next_number(locked_result),
+            status=RESULT_STATUS_RUNNING,
             started_at=timezone.now(),
             user_id=user_pk,
             reason=reason,

@@ -88,6 +88,7 @@ def test_tasks_summary_endpoint(client, admin, sample_tasks):
         mock_worker.nthreads = 4
         mock_worker.memory_limit = 1024 * 1024 * 1024
         mock_worker.executing = 1
+        mock_worker.status = "paused"
         mock_cluster.return_value = ([mock_worker], {}, {}, 1)
 
         resp = client.get("/api/tasks/summary")
@@ -98,6 +99,31 @@ def test_tasks_summary_endpoint(client, admin, sample_tasks):
         assert data["completed"] >= 1
         assert data["failed"] >= 1
         assert data["workers_count"] == 1
+        assert data["workers"][0]["status"] == "paused"
+
+
+def test_get_dask_cluster_state_preserves_paused_worker_status(monkeypatch):
+    from orochi.api.routers.tasks import get_dask_cluster_state
+
+    client = MagicMock()
+    client.scheduler_info.return_value = {
+        "workers": {
+            "tcp://worker:8786": {
+                "name": "worker-paused",
+                "status": "paused",
+                "nthreads": 2,
+                "memory_limit": 3 * 1024**3,
+            }
+        }
+    }
+    client.processing.return_value = {}
+    client.run_on_scheduler.return_value = {}
+    monkeypatch.setattr("orochi.api.routers.tasks._get_dask_client", lambda timeout: client)
+
+    workers, _, _, running = get_dask_cluster_state()
+
+    assert running == 0
+    assert workers[0].status == "paused"
 
 
 def test_tasks_get_info_endpoints(client, admin, sample_tasks):
