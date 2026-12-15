@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -167,6 +168,164 @@ def test_tasks_retry_tasklog(client, admin, sample_tasks):
         mock_task.enqueue.assert_called_once()
 
 
+def test_tasks_retry_rejects_an_active_tasklog(client, admin, sample_tasks):
+    client.force_login(admin)
+    active_log = sample_tasks["tasklogs"][0]
+
+    with patch("orochi.website.tasks.sync_volatility_plugins") as mock_task:
+        resp = client.post(f"/api/tasks/{active_log.task_id}/retry")
+
+    assert resp.status_code == 400
+    assert "already" in resp.json()["errors"] or "running" in resp.json()["errors"]
+    mock_task.enqueue.assert_not_called()
+
+
+def test_legacy_rerun_rejects_an_active_tasklog(client, admin, sample_tasks):
+    client.force_login(admin)
+    active_log = sample_tasks["tasklogs"][0]
+
+    with patch("orochi.website.tasks.sync_volatility_plugins") as mock_task:
+        response = client.post(f"/api/utils/tasks/rerun/{active_log.task_id}")
+
+    assert response.status_code == 400
+    assert "running" in response.json()["errors"]
+    mock_task.enqueue.assert_not_called()
+
+
+def test_plugin_retry_rejects_a_running_result(client, admin, sample_tasks):
+    client.force_login(admin)
+    result = sample_tasks["result"]
+
+    resp = client.post(f"/api/tasks/result_{result.pk}/retry")
+
+    assert resp.status_code == 400
+    assert "already queued or running" in resp.json()["errors"]
+
+
+def test_readonly_user_cannot_retry_or_prioritize_tasks(client, readonly_user, sample_tasks):
+    client.force_login(readonly_user)
+    result = sample_tasks["result"]
+
+    retry_response = client.post(f"/api/tasks/result_{result.pk}/retry")
+    priority_response = client.post(f"/api/tasks/result_{result.pk}/prioritize")
+
+    assert retry_response.status_code == 403
+    assert priority_response.status_code == 403
+
+
+def test_readonly_user_sees_no_task_control_actions(client, readonly_user, sample_tasks):
+    from guardian.shortcuts import assign_perm
+
+    client.force_login(readonly_user)
+    result = sample_tasks["result"]
+    assign_perm("website.can_see", readonly_user, result.dump)
+    scheduler = SimpleNamespace(
+        tasks={f"run_plugin_{result.pk}-queued": SimpleNamespace(state="queued", processing_on=None)}
+    )
+    fake = MagicMock()
+    fake.scheduler_info.return_value = {"workers": {}}
+    fake.processing.return_value = {}
+    fake.run_on_scheduler.side_effect = lambda callback: callback(scheduler)
+
+    with patch("orochi.api.routers.utils._get_dask_client", return_value=fake):
+        response = client.get("/api/utils/dask_status")
+        info_response = client.get(f"/api/utils/tasks/info/result_{result.pk}")
+
+    assert response.status_code == 200 and info_response.status_code == 200
+    plugin_task = next(task for task in response.json()["live_tasks"] if task["task_id"] == f"result_{result.pk}")
+    assert plugin_task["can_kill"] is False
+    assert plugin_task["can_prioritize"] is False
+    assert info_response.json()["can_kill"] is False
+
+
+def test_prioritize_only_updates_queued_plugin_tasks(client, admin, sample_tasks):
+    client.force_login(admin)
+    result = sample_tasks["result"]
+    queued = SimpleNamespace(state="queued", priority=(0, 0))
+    running = SimpleNamespace(state="processing", priority=(0, 0))
+    unrelated = SimpleNamespace(state="queued", priority=(0, 0))
+    scheduler = SimpleNamespace(
+        tasks={
+            f"run_plugin_{result.pk}-queued": queued,
+            f"run_plugin_{result.pk}-running": running,
+            "run_plugin_999-queued": unrelated,
+        }
+    )
+    fake = MagicMock()
+    fake.run_on_scheduler.side_effect = lambda callback: callback(scheduler)
+    fake.submit.return_value = MagicMock(key=f"run_plugin_{result.pk}-urgent")
+
+    with (
+        patch("orochi.api.routers.tasks._get_dask_client", return_value=fake),
+        patch("orochi.api.routers.tasks._safe_close_client"),
+        patch("orochi.api.routers.tasks.fire_and_forget"),
+        patch("orochi.backends.dask_client.wait_for_scheduler", return_value=True),
+    ):
+        response = client.post(f"/api/tasks/result_{result.pk}/prioritize?priority=100")
+
+    assert response.status_code == 200
+    fake.cancel.assert_called_once_with([f"run_plugin_{result.pk}-queued"], force=True)
+    submitted = fake.submit.call_args
+    assert submitted.args[1:4] == (result.dump, result.plugin, result.parameter or {})
+    assert submitted.kwargs["priority"] == 100
+    assert running.priority == (0, 0)
+    assert unrelated.priority == (0, 0)
+
+
+def test_prioritize_does_not_resubmit_a_running_plugin(client, admin, sample_tasks):
+    client.force_login(admin)
+    result = sample_tasks["result"]
+    scheduler = SimpleNamespace(
+        tasks={f"run_plugin_{result.pk}-running": SimpleNamespace(state="processing", priority=(0, 0))}
+    )
+    fake = MagicMock()
+    fake.run_on_scheduler.side_effect = lambda callback: callback(scheduler)
+
+    with (
+        patch("orochi.api.routers.tasks._get_dask_client", return_value=fake),
+        patch("orochi.api.routers.tasks._safe_close_client"),
+    ):
+        response = client.post(f"/api/tasks/result_{result.pk}/prioritize")
+
+    assert response.status_code == 409
+    fake.cancel.assert_not_called()
+    fake.submit.assert_not_called()
+
+
+def test_prioritize_rejects_out_of_range_priority(client, admin, sample_tasks):
+    client.force_login(admin)
+    result = sample_tasks["result"]
+
+    response = client.post(f"/api/tasks/result_{result.pk}/prioritize?priority=101")
+
+    assert response.status_code == 400
+    assert "between 1 and 100" in response.json()["errors"]
+
+
+def test_dask_status_marks_queued_plugin_tasks_for_prioritization(client, admin, sample_tasks):
+    client.force_login(admin)
+    result = sample_tasks["result"]
+    scheduler = SimpleNamespace(
+        tasks={f"run_plugin_{result.pk}-queued": SimpleNamespace(state="queued", processing_on=None)}
+    )
+    fake = MagicMock()
+    fake.scheduler_info.return_value = {"workers": {}}
+    fake.processing.return_value = {}
+    fake.run_on_scheduler.side_effect = lambda callback: callback(scheduler)
+
+    with patch("orochi.api.routers.utils._get_dask_client", return_value=fake):
+        response = client.get("/api/utils/dask_status")
+
+    assert response.status_code == 200
+    queued_plugin = next(task for task in response.json()["live_tasks"] if task["task_id"] == f"result_{result.pk}")
+    assert queued_plugin["state"] == "Queued"
+    assert queued_plugin["can_prioritize"] is True
+    assert response.json()["queued"] == 2
+    assert response.json()["running"] == 2
+    terminal_log = next(task for task in response.json()["recent_tasks"] if task["task_id"] == "tlog-3")
+    assert terminal_log["can_retry"] is True
+
+
 def test_tasks_bulk_kill(client, admin, sample_tasks):
     client.force_login(admin)
 
@@ -234,6 +393,7 @@ def test_retry_resubmits_the_plugin_with_objects_and_a_fresh_key(client, admin, 
         patch("orochi.backends.dask_client.wait_for_scheduler", return_value=True),
     ):
         first = client.post(f"/api/tasks/result_{res.pk}/retry")
+        Result.objects.filter(pk=res.pk).update(result=5)
         second = client.post(f"/api/tasks/result_{res.pk}/retry")
     assert first.status_code == 200 and second.status_code == 200
     (fn, dump_arg, plugin_arg, params, user_pk), _kw = (

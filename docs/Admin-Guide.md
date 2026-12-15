@@ -1035,7 +1035,9 @@ Administrators and analysts can monitor, filter, and control tasks directly thro
 - **Bulk & Individual Cancellation (`POST /api/tasks/{task_id}/kill` & `POST /api/tasks/bulk/kill`)**:
   Cancels underlying Dask futures across workers with `client.cancel(keys, force=True)`, transitions dump/result status cleanly to `Cancelled by user`, and immediately frees worker concurrency slots. Administrators can also trigger "Cancel All" directly from the drawer.
 - **Universal Task Retry (`POST /api/tasks/{task_id}/retry`)**:
-  Provides one-click task retry for failed `TaskLog` jobs, analysis `Result` executions, or memory `Dump` extractions directly from the drawer interface.
+  Provides one-click retry for failed or completed supported `TaskLog` jobs, analysis `Result` executions, or memory `Dump` extractions. Already queued or running tasks cannot be retried, preventing duplicate work.
+- **Queued Plugin Priority (`POST /api/tasks/{task_id}/prioritize`)**:
+  Shows queued plugin executions separately in the live feed. Authorized users can raise a queued plugin task to priority `100` from the arrow button; the queued future is replaced with a high-priority submission. Running tasks are not interrupted, and the API accepts priority values from `1` to `100`.
 - **Log Pruning (`DELETE /api/tasks/prune`)**:
   Allows administrators to purge completed or cancelled `TaskLog` historical records older than a configurable number of days (or all finished logs) to optimize database storage.
 - **Dask Worker Recycling (`POST /api/tasks/workers/restart`)**:

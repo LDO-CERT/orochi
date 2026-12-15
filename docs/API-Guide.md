@@ -960,7 +960,7 @@ Monitor, inspect, filter, retry, and cancel operations across the distributed Da
 | `GET`    | `/api/tasks/{task_id}`            | Detailed forensic task inspection and execution metadata       | Authenticated  |
 | `POST`   | `/api/tasks/{task_id}/kill`       | Cancel / terminate a running or queued background task         | Owner or Admin |
 | `POST`   | `/api/tasks/{task_id}/retry`      | Universal task retry for failed TaskLog, Result, or Dump jobs  | Non-ReadOnly   |
-| `POST`   | `/api/tasks/{task_id}/prioritize` | Adjust execution priority for a queued/retrying task           | Owner or Admin |
+| `POST`   | `/api/tasks/{task_id}/prioritize` | Raise a queued plugin or raw Dask task's priority (`1`–`100`)  | Owner or Admin |
 | `POST`   | `/api/tasks/bulk/kill`            | Bulk cancellation by task IDs, dump ID, or all active tasks    | **Admin Only** |
 | `DELETE` | `/api/tasks/prune`                | Prune finished TaskLog records older than N days or all        | **Admin Only** |
 | `POST`   | `/api/tasks/workers/restart`      | Gracefully restart Dask worker processes to recycle resources  | **Admin Only** |
@@ -995,7 +995,9 @@ Maintained for backward compatibility and utility lookups:
   3. Updates associated `TaskLog` entries to `Cancelled`.
   4. Immediately frees worker concurrency slots.
 - **Universal Retry (`POST /api/tasks/{task_id}/retry`)**:
-  Accepts a failed `TaskLog` ID, `Result` ID (`result-<id>`), or `Dump` ID (`dump-<id>`), resets the failure state, and safely re-enqueues the execution onto Dask workers.
+  Accepts a terminal `TaskLog` ID, `Result` ID (`result_<id>`), or `Dump` ID (`dump_<id>`). Already queued or running tasks are rejected to prevent duplicate execution.
+- **Priority (`POST /api/tasks/{task_id}/prioritize?priority=100`)**:
+  Reprioritizes only queued work. For a plugin result, queued futures are cancelled and re-submitted with the requested Dask priority; a running plugin is never cancelled or duplicated. Priorities must be between `1` and `100`.
 - **Worker Recycling (`POST /api/tasks/workers/restart`)**:
   Gracefully restarts worker child processes to clear memory fragmentation after large memory dump extractions.
 

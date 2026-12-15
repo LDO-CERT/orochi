@@ -419,8 +419,9 @@ Clicking the **Activity** button (at the right end of the top bar; below 640 px 
   - Maintenance & caching tasks (`TaskLog`)
 - **Task Details Inspection**: Click the info icon (`ℹ️`) on any active task to inspect execution runtime duration, assigned worker node, dump OS/index metadata, plugin parameters, and live logs in a formatted inspection modal.
 - **Kill / Cancel Task**: Users can safely cancel their own running tasks (and superusers can cancel any task) by clicking the cancel icon (`🚫`). Orochi aborts the Dask future immediately and marks the database status as cancelled, releasing worker threads.
+- **Prioritize Queued Plugins**: A queued plugin task is shown with a clock badge. Click its upward-arrow action to move it ahead in the Dask queue; this does not interrupt tasks that are already running.
 - **Connected Workers**: View worker hostnames, CPU thread capacity, memory utilization, and busy/idle states.
-- **Task History & Rerun**: Review recent background operations and click **Rerun** to re-submit failed tasks directly.
+- **Task History & Rerun**: Review recent background operations and click **Retry** to re-submit supported failed or completed tasks. Active tasks cannot be submitted again.
 
 ### 2. History Log Tab
 

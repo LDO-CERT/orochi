@@ -235,7 +235,10 @@ $(document).ready(function () {
     if (data.live_tasks && data.live_tasks.length > 0) {
       var lHtml = "";
       data.live_tasks.forEach(function (t) {
-        var stateBadge = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>' + escapeHtml(t.state) + '</span>';
+        var isQueued = String(t.state).toLowerCase() === "queued";
+        var stateBadge = isQueued
+          ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-white"><i class="fas fa-clock mr-1"></i>' + escapeHtml(t.state) + '</span>'
+          : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>' + escapeHtml(t.state) + '</span>';
         var dumpInfo = t.dump_name ? `<span title="Target Dump"><i class="fas fa-box-archive mr-1 text-zinc-400"></i>${escapeHtml(t.dump_name)}</span>` : '';
         var workerInfo = t.worker ? `<span title="Worker node"><i class="fas fa-server mr-1 text-zinc-400"></i>${escapeHtml(t.worker.split('//').pop())}</span>` : '';
         var durationInfo = `<span title="Runtime duration"><i class="fas fa-stopwatch mr-1 text-zinc-400"></i>${formatDuration(t.duration)}</span>`;
@@ -264,6 +267,10 @@ $(document).ready(function () {
                 ${t.can_kill ? `
                 <button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(t.name)}" class="p-1.5 text-xs text-zinc-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer" title="Cancel/Kill task">
                   <i class="fas fa-circle-stop"></i>
+                </button>` : ''}
+                ${t.can_prioritize ? `
+                <button type="button" data-action="prioritizeTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(t.name)}" class="p-1.5 text-xs text-zinc-500 hover:text-amber-600 dark:text-zinc-400 dark:hover:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/50 rounded-lg transition-colors cursor-pointer" title="Prioritize queued task">
+                  <i class="fas fa-arrow-up"></i>
                 </button>` : ''}
               </div>
             </div>
@@ -371,10 +378,12 @@ $(document).ready(function () {
         var rerunBtn = "";
         var killBtn = "";
         if (OROCHI_CONFIG.isSuperuser) {
-        rerunBtn = `<button type="button" data-action="rerunTask" data-task-id="${escapeHtml(t.task_id)}" class="text-[11px] text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="Re-run/Retry this task"><i class="fas fa-redo-alt mr-1"></i>Retry</button>`;
-        if (t.status === "Running" || t.status === "Submitted") {
-          killBtn = `<button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(formatTaskName(t.name))}" class="text-[11px] text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="Kill this task"><i class="fas fa-stop-circle mr-1"></i>Kill</button>`;
-        }
+          if (t.can_retry) {
+            rerunBtn = `<button type="button" data-action="rerunTask" data-task-id="${escapeHtml(t.task_id)}" class="text-[11px] text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="Re-run/Retry this task"><i class="fas fa-redo-alt mr-1"></i>Retry</button>`;
+          }
+          if (t.status === "Running" || t.status === "Submitted") {
+            killBtn = `<button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(formatTaskName(t.name))}" class="text-[11px] text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="Kill this task"><i class="fas fa-stop-circle mr-1"></i>Kill</button>`;
+          }
         }
 
         tHtml += `
@@ -587,6 +596,41 @@ $(document).ready(function () {
               title: "Error",
               text: err
             });
+          }
+        });
+      }
+    });
+  };
+
+  window.prioritizeTask = function (taskId, taskName) {
+    Swal.fire({
+      title: "Prioritize queued task?",
+      text: `Move ${taskName} ahead in the Dask queue?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Prioritize",
+      cancelButtonText: "Cancel",
+      confirmButtonColor: "#d97706"
+    }).then((result) => {
+      if (result.isConfirmed) {
+        $.ajax({
+          url: "/api/tasks/" + encodeURIComponent(taskId) + "/prioritize?priority=100",
+          type: "POST",
+          headers: { "X-CSRFToken": OROCHI_CONFIG.csrfToken },
+          success: function (res) {
+            toast({
+              title: "Task prioritized",
+              content: res.message || "Queued task moved ahead in the queue",
+              type: "success"
+            });
+            refreshTasksDrawer(true);
+          },
+          error: function (xhr) {
+            var err = "Failed to prioritize task";
+            if (xhr.responseJSON && xhr.responseJSON.errors) {
+              err = xhr.responseJSON.errors;
+            }
+            Swal.fire({ icon: "error", title: "Error", text: err });
           }
         });
       }
@@ -892,6 +936,7 @@ $(document).ready(function () {
     pruneTasks: function () { window.pruneTasks(); },
     showTaskInfo: function (el) { window.showTaskInfo(el.dataset.taskId); },
     killLiveTask: function (el) { window.killLiveTask(el.dataset.taskId, el.dataset.taskName || ""); },
+    prioritizeTask: function (el) { window.prioritizeTask(el.dataset.taskId, el.dataset.taskName || ""); },
     rerunTask: function (el) { window.rerunTask(el.dataset.taskId); },
     showAbout: function (el, event) { window.showAbout(event); },
     showChangelog: function (el, event) { window.showChangelog(event); },
