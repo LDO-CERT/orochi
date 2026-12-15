@@ -172,12 +172,16 @@ def ioc_export_misp(request, index):
             {"detail": "No IOCs available to export.", "message": "No IOCs available to export."}, status=400
         )
 
+    from orochi.website.integrity import DumpIntegrityError
+
     try:
         res = _views_pkg().export_iocs_to_misp(dump, iocs, request.user)
         return JsonResponse(res)
     except TLPExportBlocked:
         msg = f"{tlp_label(dump.tlp)} data cannot be sent to MISP."
         return JsonResponse({"detail": msg, "message": msg}, status=403)
+    except DumpIntegrityError as exc:
+        return JsonResponse({"detail": str(exc), "message": str(exc)}, status=409)
     except Exception:
         logger.exception("MISP IOC export failed")
         msg = "MISP IOC export failed, check the server logs for details."
@@ -193,6 +197,14 @@ def ioc_export_file(request, index):
         return forbidden_response(request, "Unauthorized to view this dump.")
 
     fmt = request.GET.get("format", "json").lower()
+    from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+    if fmt != "stix":
+        try:
+            verify_dump_for_use(dump, user=request.user)
+        except DumpIntegrityError as exc:
+            return HttpResponse(str(exc), status=409, content_type="text/plain")
+
     iocs = list(dump.iocs.all())
 
     if fmt == "csv":
@@ -224,7 +236,10 @@ def ioc_export_file(request, index):
         return response
 
     elif fmt == "stix":
-        stix_bundle = export_iocs_to_stix(dump, iocs)
+        try:
+            stix_bundle = export_iocs_to_stix(dump, iocs, user=request.user)
+        except DumpIntegrityError as exc:
+            return HttpResponse(str(exc), status=409, content_type="text/plain")
         response = HttpResponse(json.dumps(stix_bundle, indent=2), content_type="application/json")
         response["Content-Disposition"] = f'attachment; filename="stix2_iocs_{dump.index}.json"'
         return response

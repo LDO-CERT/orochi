@@ -439,6 +439,13 @@ def dump_narrative_export(request, index, narrative_id):
     if not user_can_see_dump(request.user, dump):
         return HttpResponseForbidden("Unauthorized to access this dump.")
 
+    from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+    try:
+        verify_dump_for_use(dump, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(str(exc), status=409, content_type="text/plain")
+
     narrative = get_object_or_404(DumpNarrative, pk=narrative_id, dump=dump)
     content = format_narrative_markdown(dump, narrative)
     filename = f"{slugify(dump.name)}_triage_narrative.md"

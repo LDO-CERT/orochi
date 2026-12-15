@@ -18,6 +18,10 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+class DumpIntegrityError(ValueError):
+    """Raised when one or more dumps fail their required integrity verification."""
+
+
 def sha256_of(path: str | Path, block_size: int = 1024 * 1024) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -66,19 +70,23 @@ def verify_dump(dump, user=None):
         image = ensure_local_dump_path(dump)
         actual = sha256_of(image)
         details.append(f"image {Path(image).name}: {actual}")
-        if dump.sha256 and actual != dump.sha256:
+        if not dump.sha256:
+            problems.append("no reference SHA-256 is recorded for the memory image")
+        elif actual.lower() != dump.sha256.lower():
             problems.append(f"memory image hash {actual} differs from the recorded {dump.sha256}")
     except Exception as exc:
         actual = ""
         problems.append(f"memory image not readable: {exc}")
     if dump.original_path:
-        if Path(dump.original_path).is_file():
+        try:
             original = sha256_of(dump.original_path)
             details.append(f"original {Path(dump.original_path).name}: {original}")
-            if dump.received_sha256 and original != dump.received_sha256:
+            if not dump.received_sha256:
+                problems.append("no reference SHA-256 is recorded for the original upload")
+            elif original.lower() != dump.received_sha256.lower():
                 problems.append(f"original upload hash {original} differs from the one received {dump.received_sha256}")
-        else:
-            problems.append("the original upload kept on receipt is missing")
+        except Exception as exc:
+            problems.append(f"original upload not readable: {exc}")
     check = IntegrityCheck.objects.create(
         dump=dump,
         kind="verify",
@@ -95,6 +103,35 @@ def verify_dump(dump, user=None):
             from orochi.website.notifier import notify_dump_users
 
             notify_dump_users(dump, "INTEGRITY CHECK FAILED: " + "; ".join(problems), kind="dump")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Could not notify users about integrity failure for dump %s: %s", dump.pk, exc)
     return check
+
+
+def verify_dumps(dumps, user=None):
+    """Verify each distinct dump and raise after recording all checks if any fail."""
+    checks = []
+    failures = []
+    seen = set()
+    for dump in dumps:
+        if dump.pk in seen:
+            continue
+        seen.add(dump.pk)
+        check = verify_dump(dump, user=user)
+        checks.append(check)
+        if not check.ok:
+            failures.append(f"{dump.name} ({dump.index}): {check.detail or 'integrity verification failed'}")
+    if failures:
+        raise DumpIntegrityError("Evidence integrity verification failed: " + "; ".join(failures))
+    return checks
+
+
+def verify_dump_for_use(dump, user=None):
+    """Verify one dump before analysis or export and raise on a failed check."""
+    return verify_dumps([dump], user=user)[0]
+
+
+def verify_case_dumps(case, user=None):
+    """Verify every distinct dump attached to a case before exporting its evidence."""
+    evidences = case.evidences.select_related("dump").filter(dump__isnull=False)
+    return verify_dumps((evidence.dump for evidence in evidences), user=user)

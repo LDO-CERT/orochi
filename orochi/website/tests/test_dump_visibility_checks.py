@@ -1,5 +1,6 @@
 """Single-dump visibility checks use ``user_can_see_dump`` (one EXISTS query) with the former semantics."""
 
+import hashlib
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,7 @@ def _dump(owner):
         index=str(uuid4()),
         author=owner,
         upload=SimpleUploadedFile("t.raw", b"x"),
+        sha256=hashlib.sha256(b"x").hexdigest(),
     )
     assign_perm("can_see", owner, dump)
     return dump

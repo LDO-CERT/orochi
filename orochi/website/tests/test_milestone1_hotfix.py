@@ -1,5 +1,6 @@
 """Milestone 1 hotfix: IOC enrichment task, host RBAC, watchlist hits after revocation, playbook access, CSV export."""
 
+import hashlib
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ def _dump(owner, host=None, *, see=()):
         author=owner,
         host=host,
         upload=SimpleUploadedFile("t.raw", b"x"),
+        sha256=hashlib.sha256(b"x").hexdigest(),
     )
     for u in (owner, *see):
         assign_perm("can_see", u, dump)

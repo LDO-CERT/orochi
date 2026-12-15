@@ -1,5 +1,6 @@
 """Regression tests for result storage consistency (#1666) and task lifecycle/reconciliation (#1663, #1564)."""
 
+import hashlib
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -18,6 +19,8 @@ def test_result_rows_are_readable_immediately_when_status_becomes_success(dump, 
     """AC1 (#1666): Value rows must already be persisted when Result transitions to RESULT_STATUS_SUCCESS."""
     fake_file = tmp_path / "sample.raw"
     fake_file.write_bytes(b"\x00" * 64)
+    dump.sha256 = hashlib.sha256(fake_file.read_bytes()).hexdigest()
+    dump.save(update_fields=["sha256"])
     plugin_obj, _ = Plugin.objects.get_or_create(
         name="windows.cmdline.CmdLine",
         defaults={"operating_system": "Windows"},

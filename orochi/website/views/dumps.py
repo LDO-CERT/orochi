@@ -534,6 +534,13 @@ def export_plugin_result(request):
     if allowed_dumps.filter(pk__in=[d.pk for d in dumps]).count() != len(dumps):
         return HttpResponse("Unauthorized", status=403)
 
+    from orochi.website.integrity import DumpIntegrityError, verify_dumps
+
+    try:
+        verify_dumps(dumps, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(str(exc), status=409, content_type="text/plain")
+
     qs = Value.objects.filter(
         result__dump__in=dumps,
         result__plugin=plugin,
@@ -1175,6 +1182,13 @@ def export(request):
         if not user_can_see_dump(request.user, dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
 
+        from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+        try:
+            verify_dump_for_use(dump, user=request.user)
+        except DumpIntegrityError as exc:
+            return JsonResponse({"detail": str(exc), "message": str(exc)}, status=409)
+
         try:
             misp_info = Service.objects.get(name=SERVICE_MISP)
         except Service.DoesNotExist:
@@ -1328,6 +1342,14 @@ def download(request):
     real_path, _dump = resolve_dump_file(request.GET.get("path"), request.user)
     if not real_path:
         raise Http404("404")
+
+    if _dump:
+        from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+        try:
+            verify_dump_for_use(_dump, user=request.user)
+        except DumpIntegrityError as exc:
+            return HttpResponse(str(exc), status=409, content_type="text/plain")
 
     filename = real_path.name.replace('"', "")
     record_semantic_audit(

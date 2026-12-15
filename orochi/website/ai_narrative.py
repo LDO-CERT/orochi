@@ -664,8 +664,10 @@ def generate_dump_narrative(
     High-level coordinator to extract evidence, invoke local Ollama, verify claims,
     and persist the resulting DumpNarrative record.
     """
+    from orochi.website.integrity import verify_dump_for_use
     from orochi.website.tlp import TLP_RED, TLPExportBlocked, tlp_label
 
+    verify_dump_for_use(dump, user=author)
     if dump.tlp == TLP_RED:
         # TLP:RED evidence never leaves the organisation: only a local/private LLM endpoint may see it (G4)
         base_url, _model, _headers = get_local_ollama_config()

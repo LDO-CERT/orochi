@@ -300,7 +300,9 @@ Orochi allows you to organize multiple memory dumps into collapsible folders in 
 
 ![Verify Integrity in the dump menu](images/117_dump_verify_integrity.png)
 
-When a dump is uploaded, Orochi hashes the file exactly as received (before extraction) and, after extraction, the memory image; an uploaded archive is also kept as received in the dump folder. **Verify Integrity** re-hashes the image and the kept original in the background and notifies you of the outcome; a mismatch is notified to everyone who can see the dump. Every check is recorded (`GET /api/dumps/{index}/integrity`, `POST /api/dumps/{index}/verify`) and exported in the case bundle's custody log.
+When a dump is uploaded, Orochi hashes the file exactly as received (before extraction) and, after extraction, the memory image; an uploaded archive is also kept as received in the dump folder. **Verify Integrity** re-hashes the image and the kept original in the background and notifies you of the outcome; a mismatch is notified to everyone who can see the dump.
+
+Orochi also re-verifies the image before plugin analysis, AI narrative generation, external file analysis, and evidence-bearing exports or downloads. Missing reference hashes, unreadable files, or mismatches fail closed: analysis is blocked, exports are not produced, and the failed check is recorded and reported. Every check records its actor (the user or `system`) and time, is available from `GET /api/dumps/{index}/integrity`, and is included in the case bundle's custody log.
 
 ### TLP & PAP marking
 

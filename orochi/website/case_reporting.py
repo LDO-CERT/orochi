@@ -93,13 +93,15 @@ def _collect_artefact_timeline(case: Case, dumps: list, *, include_manual: bool 
     return entries
 
 
-def export_case_to_markdown(case: Case) -> str:
+def export_case_to_markdown(case: Case, user=None) -> str:
     """Generate a structured Markdown incident response and technical report for a Case (Issue #1540)."""
     import volatility3
 
+    from orochi.website.integrity import verify_case_dumps
     from orochi.website.models import DumpIOC, Result, ResultRun
     from orochi.website.tlp import effective_case_pap, effective_case_tlp, pap_label, tlp_label
 
+    verify_case_dumps(case, user=user)
     dumps = _collect_case_dumps(case)
     vol_version = getattr(volatility3, "__version__", "unknown")
     marking = f"{tlp_label(effective_case_tlp(case))} · {pap_label(effective_case_pap(case))}"
@@ -260,9 +262,9 @@ def export_case_to_markdown(case: Case) -> str:
     return "\n".join(lines)
 
 
-def export_case_to_html(case: Case) -> str:
+def export_case_to_html(case: Case, user=None) -> str:
     """Generate a styled HTML document for a Case."""
-    md_content = export_case_to_markdown(case)
+    md_content = export_case_to_markdown(case, user=user)
     html_body = markdown.markdown(md_content, extensions=["tables", "fenced_code"])
 
     from orochi.website.tlp import effective_case_tlp, tlp_label
@@ -333,7 +335,7 @@ def export_case_to_html(case: Case) -> str:
 </html>"""
 
 
-def export_case_to_pdf(case: Case) -> bytes:
+def export_case_to_pdf(case: Case, user=None) -> bytes:
     """Compile Case HTML report into a professional PDF via WeasyPrint."""
     try:
         import weasyprint
@@ -343,14 +345,17 @@ def export_case_to_pdf(case: Case) -> bytes:
             "PDF generation requires WeasyPrint and system libraries (libpango-1.0-0, libglib2.0-0). "
             "Please ensure system dependencies are installed or export as HTML / Markdown."
         ) from exc
-    html_content = export_case_to_html(case)
+    html_content = export_case_to_html(case, user=user)
     return weasyprint.HTML(string=html_content).write_pdf()
 
 
-def export_case_to_stix(case: Case) -> str:
+def export_case_to_stix(case: Case, user=None) -> str:
     """Generate an OASIS STIX 2.1 JSON bundle from Case findings, evidences, and observables."""
     import ipaddress
 
+    from orochi.website.integrity import verify_case_dumps
+
+    verify_case_dumps(case, user=user)
     objects = []
 
     identity = stix2.Identity(

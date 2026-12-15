@@ -15,6 +15,7 @@ from orochi.website.detection.rules import (
     evaluate_unbacked_exec_images,
     evaluate_unexpected_drivers,
 )
+from orochi.website.integrity import sha256_of
 from orochi.website.models import (
     Case,
     DumpIOC,
@@ -85,7 +86,7 @@ def test_case_timeline_api_manual_create_list_delete_and_artefact_separation(cli
 def test_case_report_contains_scope_iocs_appendix_and_artefact_timeline(admin, dump):
     """AC1-AC4 (#1540): Markdown, HTML, and PDF reports contain Scope, IOCs, Appendix, and artefact timestamps."""
     dump.md5 = "d41d8cd98f00b204e9800998ecf8427e"
-    dump.sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    dump.sha256 = sha256_of(dump.upload.path)
     dump.banner = "Windows 10 Build 19045"
     dump.save(update_fields=["md5", "sha256", "banner"])
 

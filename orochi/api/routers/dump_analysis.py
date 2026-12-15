@@ -873,7 +873,7 @@ def enrich_all_dump_iocs_api(request, index: str):
 
 @router.post(
     "/{str:index}/export-misp",
-    response={200: ExportMISPOut, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    response={200: ExportMISPOut, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut, 409: ErrorsOut},
     auth=dual_auth,
     url_name="api_export_misp",
 )
@@ -898,14 +898,25 @@ def api_export_misp(request, index: str, payload: ExportMISPIn):
         if not iocs:
             return Status(400, {"errors": "No matching IOCs found to export."})
 
+        from orochi.website.integrity import DumpIntegrityError
+
         try:
             res = export_iocs_to_misp(dump, iocs, request.user)
             return Status(200, res)
+        except DumpIntegrityError as e:
+            return Status(409, {"errors": str(e)})
         except Exception as e:
             return Status(400, {"errors": str(e)})
 
     # Export file if filepath provided
     if payload.filepath:
+        from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+        try:
+            verify_dump_for_use(dump, user=request.user)
+        except DumpIntegrityError as exc:
+            return Status(409, {"errors": str(exc)})
+
         from pymisp import MISPEvent, PyMISP
         from pymisp.tools import FileObject
 
@@ -970,7 +981,7 @@ def api_export_misp(request, index: str, payload: ExportMISPIn):
 @router.post(
     "/{index}/sandbox/submit",
     auth=dual_auth,
-    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut, 409: ErrorsOut},
     url_name="dump_sandbox_submit",
 )
 @ninja_test_required("is_not_readonly")
@@ -987,9 +998,12 @@ def dump_sandbox_submit(request, index: str, filepath: str, machine: str | None 
         return Status(403, {"errors": "Permission denied"})
 
     from orochi.website.integrations import submit_file_to_sandbox
+    from orochi.website.integrity import DumpIntegrityError
 
     try:
         res = submit_file_to_sandbox(dump, filepath=filepath, machine=machine, tags=tags, user=request.user)
         return Status(200, res)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": str(exc)})
     except Exception as exc:
         return Status(400, {"errors": str(exc)})

@@ -11,7 +11,7 @@ from django.urls import reverse
 from guardian.shortcuts import assign_perm
 
 from orochi.website.defaults import RESULT_STATUS_SUCCESS
-from orochi.website.models import Plugin, Result, Value
+from orochi.website.models import IntegrityCheck, Plugin, Result, Value
 from orochi.website.result_export import _clean_xml_text, export_rows_xml
 
 pytestmark = pytest.mark.django_db
@@ -82,6 +82,24 @@ def test_export_plugin_result_rejects_unauthorized_user(client, user, dump):
     url = reverse("website:export_plugin_result")
     resp = client.get(url, {"indexes[]": [str(dump.index)], "plugin": plugin.name, "format": "csv"})
     assert resp.status_code == 403
+
+
+def test_export_plugin_result_blocks_tampered_dump_and_records_actor(client, admin, dump):
+    client.force_login(admin)
+    assign_perm("website.can_see", admin, dump)
+    plugin, _ = _seed_large_result(dump, row_count=1)
+    with open(dump.upload.path, "ab") as fh:
+        fh.write(b"tampered")
+
+    resp = client.get(
+        reverse("website:export_plugin_result"),
+        {"indexes[]": [str(dump.index)], "plugin": plugin.name, "format": "json"},
+    )
+
+    assert resp.status_code == 409
+    assert b"memory image hash" in resp.content
+    check = IntegrityCheck.objects.get(dump=dump, kind="verify")
+    assert not check.ok and check.user == admin
 
 
 def test_xml_export_removes_xml_10_forbidden_characters_and_preserves_valid_text():

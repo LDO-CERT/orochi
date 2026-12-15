@@ -554,7 +554,12 @@ def case_export(request, pk):
         _accessible_cases_qs(request.user),
         pk=pk,
     )
-    bundle_bytes = export_case_bundle(case)
+    from orochi.website.integrity import DumpIntegrityError
+
+    try:
+        bundle_bytes = export_case_bundle(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(str(exc), status=409, content_type="text/plain")
     record_semantic_audit(
         request.user,
         "case_export",
@@ -572,6 +577,13 @@ def case_mitre_export(request, pk):
     case = get_object_or_404(Case, pk=pk)
     if not _user_can_access_case(case, request.user):
         raise Http404("Not authorized")
+
+    from orochi.website.integrity import DumpIntegrityError, verify_case_dumps
+
+    try:
+        verify_case_dumps(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(str(exc), status=409, content_type="text/plain")
 
     layer_data = generate_navigator_layer(case, case.findings.all())
     json_bytes = json.dumps(layer_data, indent=2).encode("utf-8")
@@ -603,6 +615,13 @@ def case_report(request, pk):
         _accessible_cases_qs(request.user),
         pk=pk,
     )
+    from orochi.website.integrity import DumpIntegrityError, verify_case_dumps
+
+    try:
+        verify_case_dumps(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(str(exc), status=409, content_type="text/plain")
+
     template_id = request.POST.get("template_id")
     use_ai = request.POST.get("use_ai") == "true"
 

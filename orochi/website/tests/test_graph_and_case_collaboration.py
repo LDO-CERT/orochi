@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -7,6 +8,7 @@ from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
 import orochi.website.routing
@@ -230,7 +232,8 @@ def test_case_export_multi_format(client, user):
         name="Dump-Alpha",
         index="export_idx",
         author=user,
-        sha256="abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+        upload=SimpleUploadedFile("alpha.raw", b"alpha"),
+        sha256=hashlib.sha256(b"alpha").hexdigest(),
     )
     ev = Evidence.objects.create(
         case=case,

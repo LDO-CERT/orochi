@@ -478,7 +478,7 @@ def delete_case_note(request, case_id: int, note_id: int):
     "/{int:case_id}/bundle",
     auth=dual_auth,
     url_name="case_export_bundle",
-    response={200: None, 404: ErrorsOut},
+    response={200: None, 404: ErrorsOut, 409: ErrorsOut},
 )
 def export_case_bundle_api(request, case_id: int):
     """Export a portable, SHA-256-verified .orochi.zip Case Bundle (Issue #1539)."""
@@ -487,7 +487,12 @@ def export_case_bundle_api(request, case_id: int):
     case = _get_case_for_user(case_id, request.user)
     if not case:
         return Status(404, {"errors": "Case not found"})
-    bundle_bytes = export_case_bundle(case)
+    from orochi.website.integrity import DumpIntegrityError
+
+    try:
+        bundle_bytes = export_case_bundle(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": str(exc)})
     resp = HttpResponse(bundle_bytes, content_type="application/zip")
     resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}.orochi.zip"'
     return resp
@@ -530,30 +535,48 @@ def export_case_report(request, case_id: int, format: str = "markdown"):
 
     fmt = format.lower().strip()
     if fmt in ("md", "markdown"):
-        content = export_case_to_markdown(case)
+        from orochi.website.integrity import DumpIntegrityError
+
+        try:
+            content = export_case_to_markdown(case, user=request.user)
+        except DumpIntegrityError as exc:
+            return JsonResponse({"errors": str(exc)}, status=409)
         resp = HttpResponse(content, content_type="text/markdown; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_report.md"'
         return resp
     elif fmt == "html":
-        content = export_case_to_html(case)
+        from orochi.website.integrity import DumpIntegrityError
+
+        try:
+            content = export_case_to_html(case, user=request.user)
+        except DumpIntegrityError as exc:
+            return JsonResponse({"errors": str(exc)}, status=409)
         resp = HttpResponse(content, content_type="text/html; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_report.html"'
         return resp
     elif fmt == "pdf":
+        from orochi.website.integrity import DumpIntegrityError
+
         try:
-            pdf_bytes = export_case_to_pdf(case)
+            pdf_bytes = export_case_to_pdf(case, user=request.user)
             resp = HttpResponse(pdf_bytes, content_type="application/pdf")
             resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_report.pdf"'
             return resp
+        except DumpIntegrityError as exc:
+            return JsonResponse({"errors": str(exc)}, status=409)
         except Exception:
             logger.exception("PDF export failed for case %s", case.pk)
             return JsonResponse({"errors": "PDF compilation failed, check the server logs for details."}, status=400)
     elif fmt in ("stix", "stix2"):
+        from orochi.website.integrity import DumpIntegrityError
+
         try:
-            stix_json = export_case_to_stix(case)
+            stix_json = export_case_to_stix(case, user=request.user)
             resp = HttpResponse(stix_json, content_type="application/json; charset=utf-8")
             resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_stix2.json"'
             return resp
+        except DumpIntegrityError as exc:
+            return JsonResponse({"errors": str(exc)}, status=409)
         except Exception:
             logger.exception("STIX export failed for case %s", case.pk)
             return JsonResponse({"errors": "STIX export failed, check the server logs for details."}, status=400)
@@ -571,7 +594,7 @@ def export_case_report(request, case_id: int, format: str = "markdown"):
 @router.post(
     "/{int:case_id}/siem/forward",
     auth=dual_auth,
-    response={200: dict, 400: ErrorsOut, 404: ErrorsOut, 502: ErrorsOut},
+    response={200: dict, 400: ErrorsOut, 404: ErrorsOut, 409: ErrorsOut, 502: ErrorsOut},
     url_name="case_siem_forward",
 )
 @ninja_test_required("is_not_readonly")
@@ -585,9 +608,12 @@ def case_siem_forward(request, case_id: int, provider: str | None = None):
         return Status(404, {"errors": "Case not found"})
 
     from orochi.website.integrations import forward_case_to_siem
+    from orochi.website.integrity import DumpIntegrityError
 
     try:
         res = forward_case_to_siem(case, provider=provider, user=request.user)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": str(exc)})
     except Exception as exc:
         return Status(400, {"errors": str(exc)})
     if not res["success"]:
@@ -598,7 +624,7 @@ def case_siem_forward(request, case_id: int, provider: str | None = None):
 @router.post(
     "/{int:case_id}/export/thehive",
     auth=dual_auth,
-    response={200: dict, 400: ErrorsOut, 404: ErrorsOut},
+    response={200: dict, 400: ErrorsOut, 404: ErrorsOut, 409: ErrorsOut},
     url_name="case_export_thehive",
 )
 @ninja_test_required("is_not_readonly")
@@ -612,10 +638,13 @@ def case_export_thehive(request, case_id: int, push: bool = True):
         return Status(404, {"errors": "Case not found"})
 
     from orochi.website.integrations import export_case_to_thehive
+    from orochi.website.integrity import DumpIntegrityError
 
     try:
         res = export_case_to_thehive(case, push=push, user=request.user)
         return Status(200, res)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": str(exc)})
     except Exception as exc:
         return Status(400, {"errors": str(exc)})
 
@@ -624,7 +653,7 @@ def case_export_thehive(request, case_id: int, push: bool = True):
     "/{int:case_id}/cortex/analyze",
     auth=dual_auth,
     url_name="case_cortex_analyze",
-    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut, 409: ErrorsOut},
 )
 @ninja_test_required("is_not_readonly")
 def case_cortex_analyze(
@@ -639,6 +668,7 @@ def case_cortex_analyze(
     receive the stored key.
     """
     from orochi.website.integrations import run_cortex_analyzer
+    from orochi.website.integrity import DumpIntegrityError
 
     case = _get_case_for_user(case_id, request.user)
     if not case:
@@ -655,5 +685,7 @@ def case_cortex_analyze(
     try:
         res = run_cortex_analyzer(ev.dump, filepath, analyzer_id, user=request.user)
         return Status(200, res)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": str(exc)})
     except Exception as exc:
         return Status(400, {"errors": f"Cortex analysis failed: {exc}"})

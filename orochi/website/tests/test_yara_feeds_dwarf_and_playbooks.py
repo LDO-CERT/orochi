@@ -159,25 +159,31 @@ def test_playbook_version_bump_auto_run_and_per_run_status(client, admin, user, 
 # #1672 — Release Quality Gates (Workflow Verification)
 # =====================================================================
 def test_release_workflow_enforces_tests_sbom_trivy_and_attestation():
-    """Verify push.yml gates builds on tests and the release gates, and signs, scans and attests tag images."""
+    """Verify branch builds wait on quality gates and release candidates are scanned and attested."""
     import yaml
 
     workflows = ROOT / ".github" / "workflows"
     wf = (workflows / "push.yml").read_text(encoding="utf-8")
     jobs = yaml.safe_load(wf)["jobs"]
-    # Images are built only after the tests and the release gates (#1670, #1672)
+    # Branch builds are gated by tests and the operational release checks (#1670, #1672).
     assert jobs["release-gates"]["uses"] == "./.github/workflows/release-gates.yml"
     assert jobs["release-gates"]["needs"] == "tests"
     assert set(jobs["build"]["needs"]) == {"tests", "release-gates"}
-    assert "sbom: true" in wf
-    assert "provenance: true" in wf
-    assert "trivy-action" in wf
-    assert "attest-build-provenance" in wf
+
+    release_wf = (workflows / "release.yml").read_text(encoding="utf-8")
+    release_jobs = yaml.safe_load(release_wf)["jobs"]
+    assert release_jobs["release-gates"]["needs"] == "tests"
+    assert release_jobs["release-preflight"]["needs"] == ["tests", "release-gates"]
+    assert release_jobs["build-and-scan-candidates"]["needs"] == "release-preflight"
+    assert "sbom: true" in release_wf
+    assert "provenance: true" in release_wf
+    assert "trivy-action" in release_wf
+    assert "attest-build-provenance" in release_wf
     # The scan must be able to fail the release, and its report is published
-    assert 'exit-code: "1"' in wf and "upload-sarif" in wf
+    assert 'exit-code: "1"' in release_wf and "upload-sarif" in release_wf
     # Keyless cosign signature of the pushed tag digest
-    assert "sigstore/cosign-installer" in wf
-    assert "cosign sign --yes" in wf and "steps.build_tag.outputs.digest" in wf
+    assert "sigstore/cosign-installer" in release_wf
+    assert "cosign sign --yes" in release_wf and "steps.build_candidate.outputs.digest" in release_wf
 
     gates_text = (workflows / "release-gates.yml").read_text(encoding="utf-8")
     gates = yaml.safe_load(gates_text)

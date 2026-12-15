@@ -1,6 +1,7 @@
 """Result history across re-runs, playbooks and retries (#1674 FR-4, FR-5, FR-8)."""
 
 import gzip
+import hashlib
 import json
 from unittest.mock import MagicMock, patch
 
@@ -25,17 +26,24 @@ def _run(dump, plugin, rows, tmp_path, user_pk=None, params=None):
     """Run ``plugin`` through the real run_plugin with Volatility mocked to return ``rows``."""
     fake_file = tmp_path / "sample.raw"
     fake_file.write_bytes(b"\x00" * 64)
+    original_sha256 = dump.sha256
+    dump.sha256 = hashlib.sha256(fake_file.read_bytes()).hexdigest()
+    dump.save(update_fields=["sha256"])
     isf = tmp_path / "kernel.json.xz"
     isf.write_bytes(b"isf")
     constructed = MagicMock()
     constructed.build_configuration.return_value = {"kernel.symbol_table_name.isf_url": f"file://{isf}"}
-    with (
-        patch("orochi.utils.volatility_dask_elk.close_old_connections"),
-        patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
-        patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", return_value=constructed),
-        patch("orochi.utils.volatility_dask_elk.ReturnJsonRenderer.render", return_value=(rows, None)),
-    ):
-        run_plugin(dump, plugin, params=params, user_pk=user_pk)
+    try:
+        with (
+            patch("orochi.utils.volatility_dask_elk.close_old_connections"),
+            patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
+            patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", return_value=constructed),
+            patch("orochi.utils.volatility_dask_elk.ReturnJsonRenderer.render", return_value=(rows, None)),
+        ):
+            run_plugin(dump, plugin, params=params, user_pk=user_pk)
+    finally:
+        dump.sha256 = original_sha256
+        dump.save(update_fields=["sha256"])
     return Result.objects.get(dump=dump, plugin=plugin)
 
 

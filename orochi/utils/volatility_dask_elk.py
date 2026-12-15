@@ -562,9 +562,25 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
     If success data are sent to stored in value table.
     """
     close_old_connections()
-    _apply_runtime_isf_url()
-
     logging.info(f"[dump {dump_obj.name} - plugin {plugin_obj.name}] start")
+
+    from django.contrib.auth import get_user_model
+
+    from orochi.website.integrity import verify_dump
+
+    user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+    check = verify_dump(dump_obj, user=user)
+    if not check.ok:
+        result, _ = Result.objects.get_or_create(plugin=plugin_obj, dump=dump_obj)
+        save_result_status(
+            result,
+            RESULT_STATUS_ERROR,
+            f"Integrity verification failed: {check.detail}",
+            "Analysis blocked by failed integrity verification",
+        )
+        return 0
+
+    _apply_runtime_isf_url()
 
     result = None
     try:

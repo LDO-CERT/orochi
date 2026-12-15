@@ -1,6 +1,7 @@
 """Regression tests for Issue #1556: Timeliner row parity with Volatility 3 CLI."""
 
 import datetime
+import hashlib
 import io
 import json
 from collections import Counter
@@ -116,6 +117,8 @@ def test_run_plugin_timeliner_does_not_inject_synthetic_plugin_filter_and_stores
     """Regression test (#1556): run_plugin does not inject synthetic plugin_filter and stores PsScan rows."""
     fake_file = tmp_path / "sample.raw"
     fake_file.write_bytes(b"\x00" * 64)
+    dump.sha256 = hashlib.sha256(fake_file.read_bytes()).hexdigest()
+    dump.save(update_fields=["sha256"])
     plugin_obj, _ = Plugin.objects.get_or_create(
         name="timeliner.Timeliner",
         defaults={"operating_system": "Other"},

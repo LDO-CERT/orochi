@@ -722,6 +722,13 @@ def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
         dumps = [dump for dump in Dump.objects.filter(index__in=pks) if dump in dumps_ok]
         if not UserPlugin.objects.filter(plugin=plugin, user=request.user).exists():
             raise Http404("No UserPlugin matches the given query.")
+
+        from orochi.website.integrity import DumpIntegrityError, verify_dumps
+
+        try:
+            verify_dumps(dumps, user=request.user)
+        except DumpIntegrityError as exc:
+            return Status(409, {"errors": str(exc)})
         for dump in dumps:
             result = get_object_or_404(Result, dump=dump, plugin=plugin)
             params = {}
@@ -816,7 +823,7 @@ def list_integrity_checks(request, pk: str):
                 f: getattr(c, f)
                 for f in ("kind", "checked_at", "target", "expected_sha256", "actual_sha256", "ok", "detail")
             },
-            "user": c.user.username if c.user else None,
+            "user": c.user.username if c.user else "system",
         }
         for c in dump.integrity_checks.select_related("user")
     ]
@@ -880,7 +887,7 @@ def list_plugin_runs(request, pk: str, plugin_name: str):
                 )
             },
             "status": run.get_status_display(),
-            "user": run.user.username if run.user else None,
+            "user": run.user.username if run.user else "system",
         }
         for run in result.runs.select_related("user")
     ]
@@ -890,7 +897,7 @@ def list_plugin_runs(request, pk: str, plugin_name: str):
     "/{pk}/plugin/{str:plugin_name}/runs/{int:number}/snapshot",
     url_name="dump_plugin_run_snapshot",
     auth=dual_auth,
-    response={200: None, 404: ErrorsOut},
+    response={200: None, 404: ErrorsOut, 409: ErrorsOut},
 )
 def download_plugin_run_snapshot(request, pk: str, plugin_name: str, number: int):
     """Archived rows of a run as gzipped JSON lines; ``X-Rows-SHA256`` lets the client check them."""
@@ -900,6 +907,13 @@ def download_plugin_run_snapshot(request, pk: str, plugin_name: str, number: int
     run = result.runs.filter(number=number).first() if result else None
     if run is None or not run.has_snapshot or not Path(run.snapshot_path).is_file():
         return Status(404, {"errors": "No archived rows for this run."})
+    from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+    try:
+        verify_dump_for_use(result.dump, user=request.user)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": str(exc)})
+
     response = FileResponse(
         open(run.snapshot_path, "rb"),
         as_attachment=True,

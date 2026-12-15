@@ -556,6 +556,14 @@ def launch_plugins(
     from orochi.website.models import Result
     from orochi.website.result_history import archive_and_clear
 
+    if plugins:
+        from django.contrib.auth import get_user_model
+
+        from orochi.website.integrity import verify_dump_for_use
+
+        user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
+        verify_dump_for_use(dump, user=user)
+
     launched: list[str] = []
     kept: list[str] = []
     running: list[str] = []

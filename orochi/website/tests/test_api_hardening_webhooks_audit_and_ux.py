@@ -1,12 +1,14 @@
 """Tests for Option A (D4 API hardening, C3 HMAC webhooks) & Option C (C2 Audit UI, A3 ResultRun diff, A4/A5 UX)."""
 
 import gzip
+import hashlib
 import json
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 from guardian.shortcuts import assign_perm
@@ -158,7 +160,15 @@ def test_a3_result_run_diff_and_a4_a5_ux_markup(client, admin, tmp_path):
 def test_c2_semantic_audit_wired_on_download_and_case_export(client, admin, tmp_path, settings):
     """C2: Real dump download and case export views record semantic audit events in TaskLog."""
     settings.MEDIA_ROOT = str(tmp_path)
-    dump = Dump.objects.create(name="audit_dump", index="audit-dl-idx", author=admin, operating_system="Windows")
+    image = b"ELF"
+    dump = Dump.objects.create(
+        name="audit_dump",
+        index="audit-dl-idx",
+        author=admin,
+        operating_system="Windows",
+        upload=SimpleUploadedFile("audit.raw", image),
+        sha256=hashlib.sha256(image).hexdigest(),
+    )
     assign_perm("website.can_see", admin, dump)
     dump_dir = tmp_path / str(dump.index)
     dump_dir.mkdir(parents=True, exist_ok=True)
