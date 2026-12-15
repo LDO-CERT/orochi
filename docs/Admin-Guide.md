@@ -301,6 +301,10 @@ View, edit, and remove registered users.
 Self-registration is **disabled by default**: users are created by an administrator (or via LDAP). Set `DJANGO_ACCOUNT_ALLOW_REGISTRATION=True` in `.envs/.local/.django` to open the sign-up page.  
 You can modify permissions or reset passwords directly from this section.
 
+Deleting an account that owns dumps is blocked to protect the images, results, integrity history, and case evidence that reference them. This applies to active dumps and dumps in the Recycle Bin. `DELETE /api/users/{username}` returns HTTP 409 with the protected dumps' names and indexes; Django admin also blocks the deletion and lists the protected dumps.
+
+For offboarding, deactivate the account (`is_active` off) while its evidence is being reviewed. To transfer ownership, edit the dump's **Author** under **Website Management › Dumps**; restore a recycled dump before editing it, then return it to the Recycle Bin if appropriate. Delete the account only after it owns no dumps. Remove evidence through the explicit dump and Recycle Bin actions, never as a side effect of account deletion.
+
 ![admin-users](images/027_admin_users.png)
 ![admin-users-edit](images/028_admin_users_edit.png)
 
