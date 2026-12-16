@@ -1,12 +1,10 @@
 # orochi/website/tasks.py
 import contextlib
-import hashlib
 import logging
 import os
 import shutil
 import tempfile
 import time
-from datetime import UTC, datetime
 from glob import glob
 from pathlib import Path
 from zipfile import ZipFile
@@ -943,100 +941,11 @@ manage_upload = manage_upload_task
 _manage_upload = manage_upload_task
 
 
-def _parse_forensic_timestamp(val):
-    """Parse a plugin timestamp (datetime, ISO 8601 or ``YYYY-MM-DD HH:MM:SS[.f]`` with optional UTC/Z) as aware UTC datetime.
-
-    Unparseable values give ``None``.
-    """
-    if not val:
-        return None
-    if isinstance(val, datetime):
-        return val
-    if isinstance(val, str):
-        val = val.strip()
-        for fmt in (
-            "%Y-%m-%d %H:%M:%S.%f",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%dT%H:%M:%S.%fZ",
-            "%Y-%m-%dT%H:%M:%SZ",
-            "%Y-%m-%dT%H:%M:%S",
-        ):
-            try:
-                clean_val = val.replace(" UTC", "").replace("Z", "").strip()
-                dt = datetime.strptime(clean_val, fmt)
-                return dt.replace(tzinfo=UTC)
-            except Exception:
-                continue
-        with contextlib.suppress(Exception):
-            from django.utils.dateparse import parse_datetime
-
-            return parse_datetime(val)
-    return None
-
-
-def _registry_artefact(row: dict):
-    """Return ``(name, timestamp)`` of a registry plugin row, or None without a usable name and time.
-
-    ``printkey`` gives a key's last-write time on the rows of its values and on the row of the key itself, where
-    ``Key`` is the parent path; ``userassist`` has its own time for each program (``Last Updated``).
-    """
-    updated = _parse_forensic_timestamp(row.get("Last Updated"))
-    if updated and row.get("Name"):
-        name, seen = f"UserAssist: {row['Name']}", updated
-    else:
-        seen = _parse_forensic_timestamp(row.get("Last Write Time"))
-        name = str(row.get("Key") or row.get("Path") or "")
-        if row.get("Key") and row.get("Type") == "Key" and row.get("Name"):
-            name = f"{name}\\{row['Name']}"
-    # Times before 1970 are null or corrupt FILETIMEs
-    return (name, seen) if name and seen and seen.year >= 1970 else None
-
-
-def _add_registry_nodes(case, dump) -> int:
-    """Create one ``registry`` node for each dated registry artefact of a dump; returns how many (#1691)."""
-    from orochi.website.models import ForensicNode, Value
-
-    nodes = {}
-    rows = Value.objects.filter(
-        result__dump=dump, result__result=RESULT_STATUS_SUCCESS, result__plugin__name__icontains="registry."
-    ).values_list("result__plugin__name", "value")
-    for plugin_name, row in rows.iterator(chunk_size=2000):
-        artefact = _registry_artefact(row or {})
-        if artefact is None:
-            continue
-        name, seen = artefact
-        hive = row.get("Hive Offset")
-        digest = hashlib.sha256(f"{hive}|{name}".encode()).hexdigest()
-        canon_id = f"dump:{dump.pk}|registry:{digest}"
-        nodes[canon_id] = ForensicNode(
-            case=case,
-            dump=dump,
-            canonical_id=canon_id,
-            node_type="registry",
-            label=name if len(name) <= 255 else f"...{name[-252:]}",
-            attributes={
-                "key": name,
-                "hive_offset": hive,
-                "plugin": plugin_name,
-                "dump_name": dump.name,
-                "dump_id": dump.pk,
-            },
-            first_seen=seen,
-        )
-    ForensicNode.objects.bulk_create(
-        nodes.values(),
-        batch_size=1000,
-        update_conflicts=True,
-        unique_fields=["case", "canonical_id"],
-        update_fields=["label", "attributes", "first_seen"],
-    )
-    return len(nodes)
-
-
 def _build_case_forensic_graph_impl(case_pk: int):
     """
     Extracts process lineage, network sockets, and injections across all dumps in a case.
     """
+    from orochi.website.case_timeline import parse_forensic_timestamp, save_registry_nodes
     from orochi.website.models import Case, Dump, ForensicEdge, ForensicNode, Result, Value
 
     case = Case.objects.get(pk=int(case_pk))
@@ -1064,7 +973,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
                 ppid = val.get("PPID") or val.get("ppid")
                 image = val.get("ImageFileName") or val.get("Image") or val.get("Process") or f"PID {pid}"
                 canon_id = f"dump:{dump.pk}|pid:{pid}"
-                first_seen = _parse_forensic_timestamp(val.get("CreateTime") or val.get("Created"))
+                first_seen = parse_forensic_timestamp(val.get("CreateTime") or val.get("Created"))
 
                 node, _ = ForensicNode.objects.update_or_create(
                     case=case,
@@ -1111,7 +1020,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
                 local_port = val.get("LocalPort")
                 pid = val.get("PID") or val.get("pid")
                 state = val.get("State") or "UNKNOWN"
-                created = _parse_forensic_timestamp(val.get("Created") or val.get("CreateTime"))
+                created = parse_forensic_timestamp(val.get("Created") or val.get("CreateTime"))
 
                 if foreign_addr and foreign_addr not in ("0.0.0.0", "::", "*", "-", ""):
                     sock_canon = f"socket:{foreign_addr}:{foreign_port}"
@@ -1187,7 +1096,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
                         edges_count += 1
 
         # 4. Registry artefacts with a time (printkey, userassist)
-        nodes_count += _add_registry_nodes(case, dump)
+        nodes_count += save_registry_nodes(case, dump)
 
     logger.info("Forensic graph generated for case %s: %s nodes, %s edges", case_pk, nodes_count, edges_count)
     return {"nodes": nodes_count, "edges": edges_count}

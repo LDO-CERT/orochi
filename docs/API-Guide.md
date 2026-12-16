@@ -508,6 +508,8 @@ Content-Type: application/json
 #### Forensic Timeline Stream API
 Retrieve structured chronological events, activity velocity histogram buckets, and category aggregates for Timesketch-like incident timeline navigation.
 
+Next to the Timeliner events, the feed has the manual and artefact events of the cases the dump belongs to. `source` is `timeliner`, `manual` or `artefact`; case events also have `case_id` and `case_name`. A case's events are returned only to users who can open it, and an artefact only to users who can see its dump. `limit` keeps the case events ahead of the Timeliner ones.
+
 **Query Timeline Feed:**
 ```http
 GET /api/dumps/win10_compromised_host/timeline?limit=5000 HTTP/1.1

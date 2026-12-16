@@ -29,6 +29,7 @@ from orochi.api.routers.dumps import router
 from orochi.api.security import dual_auth
 from orochi.utils.timeliner import build_timeline_feed, extract_timeline_entries
 from orochi.website.ai_narrative import generate_dump_narrative
+from orochi.website.case_timeline import super_timeline_entries
 from orochi.website.defaults import (
     RESULT_STATUS_SUCCESS,
 )
@@ -553,6 +554,8 @@ def triage_bulk_api(request, index: str, payload: TriageBulkIn):
 def get_dump_timeline(request, index: str, limit: int = 5000):
     """
     Get structured forensic timeline feed, activity histogram, and category metrics for a memory dump.
+
+    Next to the Timeliner events there are the manual and artefact events of the dump's cases the user can open.
     """
     dump = get_object_or_404(Dump, index=index)
     if not user_can_see_dump(request.user, dump):
@@ -578,6 +581,7 @@ def get_dump_timeline(request, index: str, limit: int = 5000):
                 dump_color=dump.color or "#3b82f6",
             )
 
+    timeline_entries += super_timeline_entries(request.user, [dump])
     triage_findings = list(dump.triage_findings.all())
     dump_secrets = list(dump.secrets.all())
     feed = build_timeline_feed(

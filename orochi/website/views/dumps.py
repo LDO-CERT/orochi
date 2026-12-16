@@ -31,6 +31,7 @@ from orochi.utils.timeliner import (
     extract_timeline_entries,
 )
 from orochi.utils.volatility_dask_elk import get_parameters
+from orochi.website.case_timeline import super_timeline_entries
 from orochi.website.defaults import (
     RESULT_STATUS_DISABLED,
     RESULT_STATUS_EMPTY,
@@ -737,6 +738,8 @@ def analysis(request):
                         "categories": sorted(summary_counts.items(), key=lambda x: x[1], reverse=True),
                     }
 
+                # Manual and artefact events of the cases of these dumps; the table and the charts stay Timeliner only
+                timeline_entries += super_timeline_entries(request.user, dumps)
                 if timeline_entries:
                     active_dumps = list({r.dump for r in results.filter(result=RESULT_STATUS_SUCCESS)})
                     triage_findings = list(TriageFinding.objects.filter(dump__in=active_dumps))
