@@ -27,7 +27,11 @@
   * **Exercise categories**: the instructor groups the objectives by category, and the student's result and the leaderboard also show the score of each one. Totals do not change.
   * The admin page of the objectives lists every field again: since 2.8.3 an objective could not be created there.
 
+  ### Case report
+  * Word reports keep `<` and `&`: text of findings and descriptions next to them could disappear.
+
   ### Security
+  * Word report templates are rendered in Jinja's sandbox: a template file can no longer run code on the server or change data.
   * Text of the timeline event cards is escaped for JavaScript in their inline handlers.
 
   ### Release & Dependencies (#1672)

@@ -120,6 +120,8 @@ Click **Generate Report** in the case header (`POST /case_report/<pk>`) to rende
 2. Optionally toggle **Generate AI Summary with Ollama** (when the **Ollama** service is configured under **Admin -> Services**).
 3. Orochi compiles the case metadata, evidence, findings, MITRE techniques, and optional local LLM executive summary (`{{ ai_summary }}` / `{{ ai_summary_html }}`) without sending data to any external cloud.
 
+DOCX templates use Jinja placeholders and run in a sandbox: they can read the case data, but not call methods that change it or reach Python internals. A template that tries is refused with an error, and the reason is in the server log. Values are escaped automatically.
+
 ![Generate Case Report Modal](images/085_case_report_modal.png)
 
 ### Multi-Format Export (Case Bundle, PDF, Markdown, HTML, STIX 2.1)
