@@ -264,5 +264,6 @@ jobs:
       - name: Create the tag and release only after every gate and image scan passed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }} # this job has no checkout for gh to read the repository from
           VERSION: ${{ inputs.version }}
         run: gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
