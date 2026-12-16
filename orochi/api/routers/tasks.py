@@ -32,7 +32,7 @@ from orochi.website.defaults import (
 )
 from orochi.website.models import Dump, Result, TaskLog
 from orochi.website.result_history import cancel_results
-from orochi.website.roles import ROLE_ADMIN, is_platform_admin, is_role_admin
+from orochi.website.roles import ROLE_ADMIN, allowed_priority, is_platform_admin, is_role_admin
 from orochi.website.views.common import pk_param, user_can_see_dump
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,8 @@ def reprioritize_queued(client, priority: int, *, key: str | None = None, prefix
             return 0
         # The queue is a heap ordered when a task is added: rebuild it around the change
         queue = getattr(dask_scheduler, "queued", None)
-        queued = list(queue) if queue is not None else []
+        # sorted(), or the tasks with the same priority would lose their order of arrival
+        queued = list(queue.sorted()) if queue is not None else []
         if queue is not None:
             queue.clear()
         for ts in targets:
@@ -662,6 +663,7 @@ def retry_task(request, task_id: str, priority: int = 0):
     is_admin = is_role_admin(request)
     if not is_superuser and request.user.groups.filter(name="ReadOnly").exists():
         return Status(403, {"errors": "Read-only users cannot retry tasks"})
+    priority = allowed_priority(request, priority)
 
     # Case 1: Dump task
     if task_id.startswith("dump_"):
@@ -714,7 +716,7 @@ def retry_task(request, task_id: str, priority: int = 0):
 
             client = Client(settings.DASK_SCHEDULER_URL, timeout="2s")
             # run_plugin takes the Dump and Plugin objects; a fresh key avoids reusing a finished future (#1564)
-            submit_kwargs = {"key": plugin_task_key(res.pk)}
+            submit_kwargs = {"key": plugin_task_key(res.pk, request.user.pk)}
             if priority:
                 submit_kwargs["priority"] = int(priority)
             future = client.submit(
@@ -790,13 +792,16 @@ def prioritize_task(request, task_id: str, priority: int = 10):
     Explanation:
     Moves a queued task ahead on the scheduler, in place: nothing is cancelled or submitted again, so the
     tasks that depend on it (`finalize_dump`) are kept. Accepts a plugin task (`result_<pk>`) or a raw Dask
-    key, only while queued.
+    key, only while queued. A user who is not an administrator gets at most `PLUGIN_MAX_USER_PRIORITY`.
     """
     if not is_platform_admin(request) and request.user.groups.filter(name="ReadOnly").exists():
         return Status(403, {"errors": "Read-only users cannot reprioritize tasks"})
 
     if not 1 <= priority <= 100:
         return Status(400, {"errors": "Priority must be between 1 and 100."})
+    priority = allowed_priority(request, priority)
+    if not priority:
+        return Status(403, {"errors": "Only administrators can reprioritize tasks on this server."})
 
     if task_id.startswith("result_"):
         try:

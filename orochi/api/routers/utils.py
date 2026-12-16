@@ -32,7 +32,7 @@ from orochi.website.defaults import (
 )
 from orochi.website.models import Dump, Result, TaskLog
 from orochi.website.result_history import cancel_results
-from orochi.website.roles import is_platform_admin
+from orochi.website.roles import allowed_priority, is_platform_admin
 from orochi.website.views.common import user_can_see_dump
 
 logger = logging.getLogger(__name__)
@@ -227,7 +227,7 @@ def dask_status(request):
                 started_at=res.updated_at.strftime("%H:%M:%S (%b %d)"),
                 description=f"Executing plugin {res.plugin.name} on dump '{res.dump.name}'",
                 can_kill=not is_readonly,
-                can_prioritize=not is_readonly and is_queued,
+                can_prioritize=not is_readonly and is_queued and allowed_priority(request, 1) > 0,
             )
         )
 

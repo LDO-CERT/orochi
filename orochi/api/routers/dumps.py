@@ -65,6 +65,7 @@ from orochi.website.roles import (
     ROLE_ANALYST,
     ROLE_HIERARCHY,
     ROLE_READONLY,
+    allowed_priority,
     can_execute_plugin,
     get_user_role,
     has_role,
@@ -102,7 +103,7 @@ def plugin_f_and_f(dump, plugin, params, user_pk=None, priority: int = 0, dask_c
     submit_kwargs = {"priority": int(priority)} if priority else {}
     # The key names the result, so the task can be found again to show, prioritize or cancel it (#1564)
     if result_pk := Result.objects.filter(dump=dump, plugin=plugin).values_list("pk", flat=True).first():
-        submit_kwargs["key"] = plugin_task_key(result_pk)
+        submit_kwargs["key"] = plugin_task_key(result_pk, user_pk)
     future = client.submit(run_plugin, dump, plugin, params, user_pk, pure=False, **submit_kwargs)
     fire_and_forget(future)
     # Fire-and-forget futures are lost when the submitting process exits before the scheduler has them
@@ -797,6 +798,7 @@ def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
                 result.save()
 
             priority = int(payload.get("priority", 0)) if isinstance(payload, dict) and "priority" in payload else 0
+            priority = allowed_priority(request, priority)
             if priority:
                 plugin_f_and_f(dump, plugin, params, request.user.pk, priority=priority)
             else:

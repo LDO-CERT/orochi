@@ -520,6 +520,7 @@ def dump_process_dossier(request, index, pid: int):
         return forbidden_response(request, "Unauthorized to view this dump.")
 
     from orochi.website.process_dossier import build_process_dossier
+    from orochi.website.roles import allowed_priority
 
     enqueued_plugins: list[str] = []
     if request.method == "POST":
@@ -557,7 +558,7 @@ def dump_process_dossier(request, index, pid: int):
                         plugin_obj,
                         {},
                         user_pk=request.user.pk,
-                        priority=5,
+                        priority=allowed_priority(request, 5),
                         dask_client=shared_dask_client,
                     )
                 except Exception:

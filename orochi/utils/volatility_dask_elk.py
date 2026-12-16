@@ -1126,7 +1126,7 @@ def dispatch_automatic_plugins(dump, user_pk, restart=None, dask_client=None) ->
         [result.plugin for result in tasks_list],
         [None] * tasks_len,
         [user_pk] * tasks_len,
-        key=[plugin_task_key(result.pk, automatic=True) for result in tasks_list],
+        key=[plugin_task_key(result.pk, user_pk, automatic=True) for result in tasks_list],
     )
     # Chain finalize_dump non-blockingly so manage_upload frees its worker slot immediately
     if type(dask_client).__name__ in ("MagicMock", "Mock") or getattr(dask_client, "_is_mock", False):
@@ -1310,7 +1310,11 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
 
                     fire_and_forget(
                         dask_client.submit(
-                            run_plugin, dump, regipy.plugin, regipy_plugins=True, key=plugin_task_key(regipy.pk)
+                            run_plugin,
+                            dump,
+                            regipy.plugin,
+                            regipy_plugins=True,
+                            key=plugin_task_key(regipy.pk, user_pk),
                         )
                     )
                 except ObjectDoesNotExist:

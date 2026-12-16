@@ -542,3 +542,167 @@ def test_retry_reports_when_the_scheduler_does_not_receive_it(client, admin, dum
     ):
         resp = client.post(f"/api/tasks/result_{res.pk}/retry")
     assert resp.status_code == 400 and "did not receive" in resp.json()["errors"]
+
+
+@pytest.fixture
+def shared_queue(tmp_path):
+    """Build a real cluster where each plugin run waits for its own gate: ``run(owner)`` queues one and returns it."""
+    from contextlib import contextmanager
+
+    from distributed import Client, Event, LocalCluster
+
+    from orochi.backends.dask_client import plugin_task_key
+    from orochi.backends.dask_queue import PluginQueue
+
+    @contextmanager
+    def build(threads, limit=0):
+        with (
+            LocalCluster(n_workers=1, threads_per_worker=threads, processes=False, dashboard_address=None) as cluster,
+            Client(cluster, set_as_default=False) as client,
+        ):
+            client.register_plugin(PluginQueue(max_running_per_user=limit))
+            futures = {}
+
+            def run(name, user_pk, priority=0, automatic=False):
+                key = plugin_task_key(len(futures) + 1, user_pk, automatic=automatic)
+                futures[name] = client.submit(
+                    lambda gate: Event(gate).wait(30), f"gate-{name}", key=key, priority=priority
+                )
+                _wait_until(lambda: key in client.run_on_scheduler(_states))
+
+            def running():
+                states = client.run_on_scheduler(_states)
+                return {name for name, future in futures.items() if states.get(future.key) == "processing"}
+
+            def finish(name):
+                Event(f"gate-{name}", client=client).set()
+                futures[name].result(timeout=15)
+
+            def set_limit(value):
+                with patch("orochi.backends.dask_queue.read_user_limit", return_value=value):
+                    client.run_on_scheduler(_refresh_limit)
+
+            yield SimpleNamespace(
+                run=run, running=running, finish=finish, set_limit=set_limit, client=client, futures=futures
+            )
+            for name in futures:
+                Event(f"gate-{name}", client=client).set()
+
+    return build
+
+
+def _states(dask_scheduler):
+    return {str(key): ts.state for key, ts in dask_scheduler.tasks.items()}
+
+
+async def _refresh_limit(dask_scheduler):
+    await dask_scheduler.plugins["orochi-plugin-queue"].refresh_limit(dask_scheduler)
+
+
+def _wait_until(check, timeout=15):
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.02)
+
+
+def test_users_take_turns_on_a_single_worker(shared_queue):
+    """#1564: whoever queues many plugins first does not keep the others waiting until the last one."""
+    with shared_queue(threads=1) as queue:
+        for name in ("a1", "a2", "a3"):
+            queue.run(name, user_pk=1, automatic=True)
+        queue.run("b1", user_pk=2)
+        order = []
+        for _ in range(4):
+            _wait_until(queue.running)
+            (name,) = queue.running()
+            order.append(name)
+            queue.finish(name)
+        assert order == ["a1", "b1", "a2", "a3"]
+
+
+def test_prioritizing_a_plugin_keeps_the_order_of_the_others(shared_queue):
+    from orochi.api.routers.tasks import reprioritize_queued
+
+    names = [f"a{i}" for i in range(1, 9)]
+    with shared_queue(threads=1) as queue:
+        for name in names:
+            queue.run(name, user_pk=1)
+        with patch("orochi.api.routers.tasks._safe_close_client"):
+            assert reprioritize_queued(queue.client, 50, key=queue.futures["a8"].key) == 1
+        order = []
+        for _ in names:
+            _wait_until(queue.running)
+            (name,) = queue.running()
+            order.append(name)
+            queue.finish(name)
+        assert order == ["a1", "a8", *names[1:-1]]
+
+
+def test_free_worker_goes_to_the_user_with_fewer_running_plugins_unless_priority_says_otherwise(shared_queue):
+    with shared_queue(threads=3) as queue:
+        for name in ("a1", "a2", "b1", "a3"):
+            queue.run(name, user_pk=1 if name[0] == "a" else 2)
+        queue.run("b2", user_pk=2)
+        queue.run("a-urgent", user_pk=1, priority=10)
+        assert queue.running() == {"a1", "a2", "b1"}
+        queue.finish("a1")
+        _wait_until(lambda: len(queue.running()) == 3)
+        assert queue.running() == {"a2", "b1", "a-urgent"}
+        queue.finish("b1")
+        _wait_until(lambda: len(queue.running()) == 3)
+        assert queue.running() == {"a2", "a-urgent", "b2"}
+
+
+def test_user_limit_holds_with_free_workers_and_can_be_raised(shared_queue):
+    with shared_queue(threads=4, limit=1) as queue:
+        for name in ("a1", "a2", "a3", "a4"):
+            queue.run(name, user_pk=1)
+        queue.run("b1", user_pk=2)
+        queue.run("system", user_pk=None)
+        time.sleep(0.3)  # anything over the limit would have started by now
+        assert queue.running() == {"a1", "b1", "system"}
+        queue.finish("a1")
+        _wait_until(lambda: "a2" in queue.running())
+        assert queue.running() == {"a2", "b1", "system"}
+        queue.set_limit(2)
+        _wait_until(lambda: len(queue.running()) == 4)
+        assert queue.running() == {"a2", "a3", "b1", "system"}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_user_limit_is_read_from_the_extra_settings():
+    from extra_settings.models import Setting
+
+    from orochi.backends.dask_queue import read_user_limit
+
+    Setting.objects.filter(name="PLUGIN_MAX_RUNNING_PER_USER").delete()
+    assert read_user_limit() == 0
+    Setting.objects.create(name="PLUGIN_MAX_RUNNING_PER_USER", value_type=Setting.TYPE_INT, value=3)
+    assert read_user_limit() == 3
+
+
+@pytest.mark.parametrize(("limit", "status", "applied"), [(100, 200, -100), (20, 200, -20), (0, 403, 0)])
+def test_user_priority_is_capped(client, admin, analyst_user, sample_tasks, limit, status, applied):
+    """#1564: PLUGIN_MAX_USER_PRIORITY applies to analysts, not to administrators."""
+    from guardian.shortcuts import assign_perm
+
+    result = sample_tasks["result"]
+    assign_perm("website.can_see", analyst_user, result.dump)
+    queued = SimpleNamespace(state="queued", priority=(0, 0))
+    fake = MagicMock()
+    fake.run_on_scheduler.side_effect = lambda callback: callback(
+        SimpleNamespace(tasks={f"run_plugin-{result.pk}-queued": queued})
+    )
+    url = f"/api/tasks/result_{result.pk}/prioritize?priority=100"
+    with (
+        patch("orochi.website.runtime_settings._get", return_value=limit),
+        patch("orochi.api.routers.tasks._get_dask_client", return_value=fake),
+        patch("orochi.api.routers.tasks._safe_close_client"),
+    ):
+        client.force_login(analyst_user)
+        assert client.post(url).status_code == status
+        assert queued.priority[0] == applied
+        client.force_login(admin)
+        assert client.post(url).status_code == 200
+        assert queued.priority[0] == -100
