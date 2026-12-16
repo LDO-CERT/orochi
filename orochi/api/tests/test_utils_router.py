@@ -56,11 +56,11 @@ def test_vt_report_refuses_traversal_other_users_and_short_paths(client, analyst
 def test_rerun_task(client, admin):
     client.force_login(admin)
     assert client.post("/api/utils/tasks/rerun/missing").status_code == 404
-    TaskLog.objects.create(task_id="t-unsupported", name="something_else")
+    TaskLog.objects.create(task_id="t-unsupported", name="something_else", status="Failed")
     res = client.post("/api/utils/tasks/rerun/t-unsupported")
     assert res.status_code == 400 and "unsupported" in res.json()["errors"]
 
-    TaskLog.objects.create(task_id="t-sync", name="sync_volatility_plugins")
+    TaskLog.objects.create(task_id="t-sync", name="sync_volatility_plugins", status="Failed")
     with patch("orochi.website.tasks.sync_volatility_plugins") as task:
         task.enqueue.return_value = MagicMock(id="new-id")
         res = client.post("/api/utils/tasks/rerun/t-sync")
@@ -74,7 +74,7 @@ def test_rerun_task(client, admin):
 
 @pytest.mark.django_db
 def test_rerun_task_is_superuser_only(client, analyst_user):
-    TaskLog.objects.create(task_id="t-sync", name="sync_volatility_plugins")
+    TaskLog.objects.create(task_id="t-sync", name="sync_volatility_plugins", status="Failed")
     client.force_login(analyst_user)
     assert client.post("/api/utils/tasks/rerun/t-sync").status_code == 403
 

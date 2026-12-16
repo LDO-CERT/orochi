@@ -1,0 +1,268 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to create after all candidate checks pass (for example v.2.8.4)
+        required: true
+        type: string
+      previous_tag:
+        description: Previous release to upgrade from (defaults to latest published v* image)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  OWNER_LC: ldo-cert
+  REPO_LC: orochi
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release-gates:
+    needs: tests
+    uses: ./.github/workflows/release-gates.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      previous_tag: ${{ inputs.previous_tag }}
+
+  release-preflight:
+    name: release-preflight
+    needs: [tests, release-gates]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release branch, version, and unused tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/release/* ]] || {
+            echo "::error::release workflow must run from a release/* branch"
+            exit 1
+          }
+          [[ "$VERSION" =~ ^v\.?[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::invalid release version: $VERSION"
+            exit 1
+          }
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" \
+              "refs/tags/$VERSION" "refs/tags/$VERSION^{}" >/dev/null; then
+            echo "::error::tag $VERSION already exists; release tags must be created by this green workflow"
+            exit 1
+          else
+            result=$?
+            if [ "$result" -ne 2 ]; then
+              echo "::error::could not verify whether tag $VERSION already exists (git ls-remote exited $result)"
+              exit "$result"
+            fi
+          fi
+
+  build-and-scan-candidates:
+    name: build-and-scan-${{ matrix.image_suffix }}
+    needs: release-preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dockerfile_path: ./compose/local/django/Dockerfile
+            image_suffix: django
+          - dockerfile_path: ./compose/local/dask/Dockerfile
+            image_suffix: worker
+          - dockerfile_path: ./compose/local/nginx/Dockerfile
+            image_suffix: nginx
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push an unpromoted candidate
+        id: build_candidate
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.dockerfile_path }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: true
+          no-cache: true
+          pull: true
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Resolve candidate platform digests
+        id: platforms
+        env:
+          DIGEST: ${{ steps.build_candidate.outputs.digest }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}
+        run: |
+          manifest="$(docker buildx imagetools inspect --raw "${IMAGE}@${DIGEST}")"
+          for arch in amd64 arm64; do
+            child="$(printf '%s' "$manifest" | jq -r --arg arch "$arch" \
+              '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' | head -n 1)"
+            [[ "$child" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+              echo "::error::candidate index has no valid linux/$arch manifest"
+              exit 1
+            }
+            echo "$arch=$child" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Scan the linux/amd64 candidate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}@${{ steps.platforms.outputs.amd64 }}
+          format: sarif
+          output: trivy-${{ matrix.image_suffix }}-amd64.sarif
+          severity: CRITICAL
+          limit-severities-for-sarif: true
+          scanners: vuln
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Scan the linux/arm64 candidate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}@${{ steps.platforms.outputs.arm64 }}
+          format: sarif
+          output: trivy-${{ matrix.image_suffix }}-arm64.sarif
+          severity: CRITICAL
+          limit-severities-for-sarif: true
+          scanners: vuln
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Print Trivy findings on failure
+        if: failure()
+        shell: bash
+        run: |
+          for SARIF in trivy-${{ matrix.image_suffix }}-{amd64,arm64}.sarif; do
+            if [ -f "$SARIF" ]; then
+              jq -r '.runs[].results[]? | "[\(.ruleId)] (\(.level)) \(.locations[0].physicalLocation.artifactLocation.uri // "-"): \(.message.text | gsub("\n"; " | "))"' "$SARIF"
+            fi
+          done
+
+      - name: Upload linux/amd64 Trivy report
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-${{ matrix.image_suffix }}-amd64.sarif
+          category: trivy-release-${{ matrix.image_suffix }}-amd64
+
+      - name: Upload linux/arm64 Trivy report
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-${{ matrix.image_suffix }}-arm64.sarif
+          category: trivy-release-${{ matrix.image_suffix }}-arm64
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign the scanned candidate digest
+        env:
+          DIGEST: ${{ steps.build_candidate.outputs.digest }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Attest the scanned candidate digest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}
+          subject-digest: ${{ steps.build_candidate.outputs.digest }}
+          push-to-registry: true
+
+      - name: Save candidate digest for promotion
+        env:
+          DIGEST: ${{ steps.build_candidate.outputs.digest }}
+        run: printf '%s\n' "$DIGEST" > image.digest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-digest-${{ matrix.image_suffix }}
+          path: image.digest
+          retention-days: 1
+          if-no-files-found: error
+
+  promote-release-images:
+    name: promote-${{ matrix.image_suffix }}
+    needs: build-and-scan-candidates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image_suffix: [django, worker, nginx]
+    steps:
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-digest-${{ matrix.image_suffix }}
+          path: candidate
+
+      - name: Promote only the scanned and attested digest
+        env:
+          DIGEST_FILE: candidate/image.digest
+          IMAGE: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          digest="$(cat "$DIGEST_FILE")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::invalid candidate digest: $digest"
+            exit 1
+          }
+          source="${IMAGE}@${digest}"
+          for tag in "$VERSION" "$GITHUB_SHA" latest; do
+            docker buildx imagetools create --tag "${IMAGE}:${tag}" "$source"
+            promoted="$(docker buildx imagetools inspect --raw "${IMAGE}:${tag}" | sha256sum | cut -d' ' -f1)"
+            [[ "$promoted" == "${digest#sha256:}" ]] || {
+              echo "::error::promoted ${IMAGE}:${tag} does not match scanned digest $digest"
+              exit 1
+            }
+          done
+
+  create-github-release:
+    name: create-github-release
+    needs: promote-release-images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the tag and release only after every gate and image scan passed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes

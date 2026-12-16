@@ -1,6 +1,5 @@
 import contextlib
 import logging
-import uuid
 from datetime import timedelta
 
 from distributed import Client, fire_and_forget
@@ -23,14 +22,16 @@ from orochi.api.models import (
 )
 from orochi.api.permissions import ninja_role_required
 from orochi.api.security import dual_auth
+from orochi.backends.dask_client import cancel_plugin_tasks, is_plugin_task_key
 from orochi.website.defaults import (
+    CANCELLED_BY_ADMIN,
     DUMP_STATUS_CREATED,
     DUMP_STATUS_ERROR,
     DUMP_STATUS_UNZIPPING,
-    RESULT_STATUS_ERROR,
     RESULT_STATUS_RUNNING,
 )
 from orochi.website.models import Dump, Result, TaskLog
+from orochi.website.result_history import cancel_results
 from orochi.website.roles import ROLE_ADMIN, is_platform_admin, is_role_admin
 from orochi.website.views.common import pk_param, user_can_see_dump
 
@@ -79,8 +80,9 @@ def get_dask_cluster_state() -> tuple[list[WorkerInfo], dict[str, str], dict[str
             dask_running_count += executing
             workers_data.append(
                 WorkerInfo(
-                    name=w_info.get("name", w_addr.split("//")[-1]),
+                    name=str(w_info.get("name", w_addr.split("//")[-1])),
                     address=w_addr,
+                    status=str(w_info.get("status", "unknown")).lower(),
                     nthreads=w_info.get("nthreads", 1),
                     memory_limit=w_info.get("memory_limit", 0),
                     executing=executing,
@@ -126,6 +128,36 @@ def cancel_dask_keys(key_or_keys):
         _safe_close_client(client)
     except Exception as e:
         logger.error(f"Failed to cancel tasks in Dask: {e}")
+
+
+def reprioritize_queued(client, priority: int, *, key: str | None = None, prefix: str | None = None) -> int:
+    """Set the priority of the queued Dask tasks named ``key`` or starting with ``prefix``; returns how many."""
+
+    # Sent to the scheduler by value: it must not use anything from this module
+    def _apply(dask_scheduler, key=key, prefix=prefix, priority=int(priority)):
+        targets = [
+            ts
+            for k, ts in dask_scheduler.tasks.items()
+            if (str(k) == key or (prefix and str(k).startswith(prefix)))
+            and ts.state in ("queued", "waiting", "no-worker")
+        ]
+        if not targets:
+            return 0
+        # The queue is a heap ordered when a task is added: rebuild it around the change
+        queue = getattr(dask_scheduler, "queued", None)
+        queued = list(queue) if queue is not None else []
+        if queue is not None:
+            queue.clear()
+        for ts in targets:
+            ts.priority = (-priority, *tuple(ts.priority)[1:])
+        for ts in queued:
+            queue.add(ts)
+        return len(targets)
+
+    try:
+        return client.run_on_scheduler(_apply)
+    finally:
+        _safe_close_client(client)
 
 
 def reconcile_stale_tasks(
@@ -257,7 +289,7 @@ def list_tasks(request, filters: Query[TaskFilterQuery] = None):
     for res in active_results:
         worker = None
         for k, w_addr in task_to_worker.items():
-            if f"run_plugin_{res.pk}" in k or "run_plugin" in k:
+            if is_plugin_task_key(k, res.pk):
                 worker = w_addr
                 break
         duration = max(0.0, (now - res.updated_at).total_seconds())
@@ -458,10 +490,18 @@ def bulk_kill_tasks(request, payload: BulkTaskKillIn):
 
         running_results = dump.result_set.filter(result=RESULT_STATUS_RUNNING)
         if running_results.exists():
-            keys = [f"run_plugin_{r.pk}" for r in running_results]
-            cancel_dask_keys(keys)
-            running_results.update(result=RESULT_STATUS_ERROR, description="Bulk cancelled by administrator")
-            cancelled_count += running_results.count()
+            try:
+                client = _get_dask_client(timeout="2s")
+                cancel_plugin_tasks(
+                    client,
+                    running_results.values_list("pk", flat=True),
+                    whole_batch=True,
+                    extra_keys=(f"finalize_dump_{dump.pk}",),
+                )
+                _safe_close_client(client)
+            except Exception as e:
+                logger.error(f"Failed to cancel the plugins of dump {dump.pk} in Dask: {e}")
+            cancelled_count += cancel_results(dump.result_set.all(), CANCELLED_BY_ADMIN)
 
     # 3. Kill all running tasks
     if payload.all_running:
@@ -482,9 +522,7 @@ def bulk_kill_tasks(request, payload: BulkTaskKillIn):
         dumps_updated = Dump.objects.filter(status__in=[DUMP_STATUS_CREATED, DUMP_STATUS_UNZIPPING]).update(
             status=DUMP_STATUS_ERROR, comment="Bulk cancelled by administrator"
         )
-        results_updated = Result.objects.filter(result=RESULT_STATUS_RUNNING).update(
-            result=RESULT_STATUS_ERROR, description="Bulk cancelled by administrator"
-        )
+        results_updated = cancel_results(Result.objects.all(), CANCELLED_BY_ADMIN)
         logs_updated = TaskLog.objects.filter(status="Running").update(
             status="Failed", error="Bulk cancelled by administrator"
         )
@@ -622,6 +660,8 @@ def retry_task(request, task_id: str, priority: int = 0):
     """
     is_superuser = is_platform_admin(request)
     is_admin = is_role_admin(request)
+    if not is_superuser and request.user.groups.filter(name="ReadOnly").exists():
+        return Status(403, {"errors": "Read-only users cannot retry tasks"})
 
     # Case 1: Dump task
     if task_id.startswith("dump_"):
@@ -634,6 +674,9 @@ def retry_task(request, task_id: str, priority: int = 0):
 
         if not is_superuser and not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Permission denied"})
+
+        if dump.status in (DUMP_STATUS_CREATED, DUMP_STATUS_UNZIPPING):
+            return Status(400, {"errors": "Cannot retry a dump that is already queued or processing."})
 
         try:
             from orochi.website.tasks import manage_upload
@@ -657,6 +700,9 @@ def retry_task(request, task_id: str, priority: int = 0):
         if not is_superuser and not user_can_see_dump(request.user, res.dump):
             return Status(403, {"errors": "Permission denied"})
 
+        if res.result == RESULT_STATUS_RUNNING:
+            return Status(400, {"errors": "Cannot retry a plugin that is already queued or running."})
+
         try:
             from orochi.utils.volatility_dask_elk import run_plugin
 
@@ -664,11 +710,11 @@ def retry_task(request, task_id: str, priority: int = 0):
             res.description = "Retried by user"
             res.save()
 
-            from orochi.backends.dask_client import wait_for_scheduler
+            from orochi.backends.dask_client import plugin_task_key, wait_for_scheduler
 
             client = Client(settings.DASK_SCHEDULER_URL, timeout="2s")
             # run_plugin takes the Dump and Plugin objects; a fresh key avoids reusing a finished future (#1564)
-            submit_kwargs = {"key": f"run_plugin_{res.pk}-{uuid.uuid4().hex[:8]}"}
+            submit_kwargs = {"key": plugin_task_key(res.pk)}
             if priority:
                 submit_kwargs["priority"] = int(priority)
             future = client.submit(
@@ -696,6 +742,9 @@ def retry_task(request, task_id: str, priority: int = 0):
 
     if not is_admin:
         return Status(403, {"errors": "Administrator role required to retry system tasks"})
+
+    if task_log.status not in ("Failed", "Completed"):
+        return Status(400, {"errors": f"Cannot retry task while it is {task_log.status.lower()}."})
 
     name = task_log.name
     task_obj = None
@@ -730,7 +779,7 @@ def retry_task(request, task_id: str, priority: int = 0):
 @router.post(
     "/{task_id}/prioritize",
     auth=dual_auth,
-    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut, 409: ErrorsOut},
     url_name="prioritize_task",
 )
 def prioritize_task(request, task_id: str, priority: int = 10):
@@ -739,24 +788,38 @@ def prioritize_task(request, task_id: str, priority: int = 10):
     Boost or adjust the Dask scheduler priority of a task (Issue #1564).
 
     Explanation:
-    For plugin tasks (`result_<pk>`), cancels any queued lower-priority future and re-submits
-    with the specified `priority` weight. For raw Dask task keys, updates `ts.priority` on the scheduler.
+    Moves a queued task ahead on the scheduler, in place: nothing is cancelled or submitted again, so the
+    tasks that depend on it (`finalize_dump`) are kept. Accepts a plugin task (`result_<pk>`) or a raw Dask
+    key, only while queued.
     """
+    if not is_platform_admin(request) and request.user.groups.filter(name="ReadOnly").exists():
+        return Status(403, {"errors": "Read-only users cannot reprioritize tasks"})
+
+    if not 1 <= priority <= 100:
+        return Status(400, {"errors": "Priority must be between 1 and 100."})
+
     if task_id.startswith("result_"):
-        prefix = f"run_plugin_{task_id.replace('result_', '')}"
-        with contextlib.suppress(Exception):
+        try:
+            result_pk = int(task_id.removeprefix("result_"))
+            result = Result.objects.select_related("dump").get(pk=result_pk)
+        except (ValueError, Result.DoesNotExist):
+            return Status(404, {"errors": "Plugin task not found"})
+
+        if not is_platform_admin(request) and not user_can_see_dump(request.user, result.dump):
+            return Status(403, {"errors": "Permission denied"})
+
+        if result.result != RESULT_STATUS_RUNNING:
+            return Status(409, {"errors": "Plugin task is no longer active and cannot be reprioritized."})
+
+        try:
             client = _get_dask_client(timeout="2s")
-            queued = client.run_on_scheduler(
-                lambda dask_scheduler, p=prefix: [
-                    k
-                    for k, t in dask_scheduler.tasks.items()
-                    if str(k).startswith(p) and t.state in ("queued", "waiting", "no-worker")
-                ]
-            )
-            _safe_close_client(client)
-            if queued:
-                cancel_dask_keys(queued)
-        return retry_task(request, task_id=task_id, priority=priority)
+            updated = reprioritize_queued(client, priority, prefix=f"run_plugin-{result.pk}-")
+        except Exception as exc:
+            logger.exception("Failed to prioritize plugin task %s", result.pk)
+            return Status(400, {"errors": f"Failed to prioritize plugin task: {exc}"})
+        if not updated:
+            return Status(409, {"errors": "Plugin task is no longer queued and cannot be reprioritized."})
+        return Status(200, {"message": f"Queued plugin task reprioritized to {priority}."})
 
     is_admin = is_role_admin(request)
     if not is_admin:
@@ -764,18 +827,10 @@ def prioritize_task(request, task_id: str, priority: int = 10):
 
     try:
         client = _get_dask_client(timeout="2s")
-
-        def _set_prio(dask_scheduler, key=task_id, prio=int(priority)):
-            ts = dask_scheduler.tasks.get(key)
-            if not ts:
-                return False
-            ts.priority = (-prio, 0)
-            return True
-
-        updated = client.run_on_scheduler(_set_prio)
-        _safe_close_client(client)
+        updated = reprioritize_queued(client, priority, key=task_id)
         if not updated:
-            return Status(404, {"errors": f"Task '{task_id}' not found in Dask scheduler"})
+            return Status(409, {"errors": f"Task '{task_id}' is no longer queued and cannot be reprioritized."})
         return Status(200, {"message": f"Task '{task_id}' priority updated to {priority}"})
     except Exception as exc:
+        logger.exception("Failed to prioritize Dask task %s", task_id)
         return Status(400, {"errors": f"Failed to prioritize task: {exc}"})

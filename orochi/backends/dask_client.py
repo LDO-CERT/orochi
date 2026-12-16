@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+import uuid
 
 from dask.distributed import Client
 from django.conf import settings
@@ -13,6 +14,59 @@ _global_client: Client | None = None
 # every page polls the scheduler status, and with Dask down each poll would hold a web worker for the whole timeout.
 CONNECT_BACKOFF_SECONDS = 15.0
 _last_connect_failure: float | None = None
+
+
+def plugin_task_key(result_pk: int, *, automatic: bool = False) -> str:
+    """Dask key of one execution of the plugin ``Result`` ``result_pk`` (#1564).
+
+    ``orochi.backends.dask_queue`` recognizes the ``run_plugin-`` prefix and keeps these tasks in the scheduler queue,
+    where they can be reprioritized. ``automatic`` marks the plugins ``finalize_dump`` depends on: cancelling one of
+    them in Dask would cancel the whole batch.
+    """
+    return f"run_plugin-{result_pk}-{'auto-' if automatic else ''}{uuid.uuid4().hex}"
+
+
+def is_plugin_task_key(key, result_pk: int) -> bool:
+    """True when the Dask ``key`` is an execution of the plugin ``Result`` ``result_pk``."""
+    return str(key).startswith(f"run_plugin-{result_pk}-")
+
+
+def is_automatic_plugin_key(key) -> bool:
+    """True for a plugin submitted in the batch ``finalize_dump`` depends on."""
+    parts = str(key).split("-")
+    return parts[0] == "run_plugin" and len(parts) > 3 and parts[2] == "auto"
+
+
+def cancel_plugin_tasks(client, result_pks, *, whole_batch: bool = False, extra_keys=()) -> list[str]:
+    """Cancel in Dask the queued and running executions of ``result_pks``; returns the cancelled keys.
+
+    Automatic plugins are skipped unless ``whole_batch``: Dask would cancel ``finalize_dump`` and their siblings too.
+    They stop by themselves instead, because ``run_plugin`` checks whether its result was cancelled.
+    """
+    wanted = {str(pk) for pk in result_pks}
+    extra = {str(key) for key in extra_keys}
+
+    # One step on the scheduler: Client.cancel only queues a message, and a worker that becomes free before it arrives
+    # starts the plugin. Sent by value: it must not use anything from this module.
+    def _cancel(dask_scheduler, wanted=wanted, extra=extra, whole_batch=whole_batch, client_id=client.id):
+        keys = [
+            key
+            for key in map(str, dask_scheduler.tasks)
+            if key in extra
+            or (
+                key.startswith("run_plugin-")
+                and key.split("-")[1] in wanted
+                and (whole_batch or not key.split("-")[2].startswith("auto"))
+            )
+        ]
+        # Dependents first: releasing finalize_dump also releases the plugins that only it wants
+        for key in sorted(keys, key=lambda k: k not in extra):
+            ts = dask_scheduler.tasks.get(key)
+            if ts is not None and ts.who_wants:
+                dask_scheduler.stimulus_cancel([key], client_id, force=True, reason="cancelled", msg=None)
+        return keys
+
+    return client.run_on_scheduler(_cancel)
 
 
 def _is_usable(client: Client | None) -> bool:

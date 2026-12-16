@@ -1,5 +1,7 @@
 """ARC-3: Private OpenAPI/docs, atomic rate limiter, per-route CSP enforce ratchet, UpdatesMiddleware skip."""
 
+import time
+
 import pytest
 from django.core.cache import cache
 from django.test import override_settings
@@ -34,7 +36,8 @@ def test_openapi_accepts_bearer_token(client, admin_user):
         assert resp.status_code == 200
 
 
-def test_rate_limiter_is_atomic_and_respects_trusted_proxy(client):
+def test_rate_limiter_is_atomic_and_respects_trusted_proxy(client, monkeypatch):
+    monkeypatch.setattr(time, "time", lambda: 1_800_000_000)
     cache.clear()
     with override_settings(API_RATE_LIMIT_PER_MINUTE=2, API_RATE_LIMIT_TRUSTED_PROXY=True, API_PUBLIC_SCHEMA=True):
         r1 = client.get("/api/openapi.json", HTTP_X_FORWARDED_FOR="203.0.113.10, 10.0.0.1")

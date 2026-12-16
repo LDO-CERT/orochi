@@ -1,6 +1,7 @@
 """Workflow playbooks: validation, block execution as plugins finish, compatibility and API (audit B3)."""
 
 import copy
+import hashlib
 import json
 from unittest.mock import patch
 from uuid import uuid4
@@ -37,6 +38,7 @@ def dump(admin, plugins):
         index=str(uuid4()),
         author=admin,
         upload=SimpleUploadedFile("t.raw", b"x"),
+        sha256=hashlib.sha256(b"x").hexdigest(),
     )
     assign_perm("can_see", admin, d)
     return d

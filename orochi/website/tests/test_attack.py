@@ -196,3 +196,21 @@ def test_matrix_columns_generation(admin):
     undetected_in_all = [t for t in exec_col["all_techniques"] if not t["is_detected"]]
     assert len(detected_in_all) >= 1
     assert len(undetected_in_all) > 0
+
+
+@pytest.mark.django_db
+def test_mixed_case_exports_one_navigator_layer_per_domain(client, admin):
+    """#1667: an Enterprise technique in the case must not hide the ICS ones."""
+    case = Case.objects.create(name="IT and OT", user=admin)
+    for technique in ("T0843", "T1055"):
+        Finding.objects.create(case=case, severity="High", mitre_attack_technique=technique)
+    client.force_login(admin)
+    url = reverse("website:case_mitre_export", kwargs={"pk": case.pk})
+
+    for domain, technique in (("ics-attack", "T0843"), ("enterprise-attack", "T1055")):
+        layer = client.get(url, {"domain": domain}).json()
+        assert layer["domain"] == domain
+        assert [t["techniqueID"] for t in layer["techniques"]] == [technique]
+        page = client.get(reverse("website:case_detail", kwargs={"pk": case.pk})).content.decode()
+        assert f"{url}?domain={domain}" in page
+    assert client.get(url, {"domain": "mobile"}).status_code == 400

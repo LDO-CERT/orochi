@@ -13,13 +13,13 @@ from typing import IO, Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
-_ILLEGAL_XML_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
+_ILLEGAL_XML_RE = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _SAFE_XML_TAG_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
 def _clean_xml_text(value: Any) -> str:
-    """Convert any cell value to a string free of illegal XML 1.0 control characters."""
+    """Convert any cell value to text containing only characters allowed by XML 1.0."""
     if value is None:
         return ""
     if isinstance(value, (dict, list)):

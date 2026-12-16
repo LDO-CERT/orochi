@@ -20,9 +20,11 @@ from guardian.shortcuts import get_objects_for_user
 
 from orochi.ctf import services as ctf
 from orochi.website.attack import (
+    NAVIGATOR_DOMAINS,
     generate_navigator_layer,
     get_all_technique_choices,
     get_case_attack_coverage,
+    navigator_domains,
 )
 from orochi.website.case_sharing import share_case_dumps_with_collaborators
 from orochi.website.defaults import (
@@ -505,6 +507,8 @@ def case_detail(request, pk):
         "related_dumps": related_dumps,
         "report_templates": templates,
         "attack_coverage": get_case_attack_coverage(case.findings.all()),
+        # More than one only when the case has both Enterprise and ICS techniques: one layer each (#1667)
+        "navigator_domains": navigator_domains(case.findings.values_list("mitre_attack_technique", flat=True)),
         "configured_integrations": set(
             Service.objects.filter(name__in=[SERVICE_SIEM, SERVICE_THEHIVE, SERVICE_CORTEX, SERVICE_CAPE])
             .exclude(url__isnull=True)
@@ -554,7 +558,12 @@ def case_export(request, pk):
         _accessible_cases_qs(request.user),
         pk=pk,
     )
-    bundle_bytes = export_case_bundle(case)
+    from orochi.website.integrity import DumpIntegrityError
+
+    try:
+        bundle_bytes = export_case_bundle(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
     record_semantic_audit(
         request.user,
         "case_export",
@@ -573,12 +582,24 @@ def case_mitre_export(request, pk):
     if not _user_can_access_case(case, request.user):
         raise Http404("Not authorized")
 
-    layer_data = generate_navigator_layer(case, case.findings.all())
+    domain = request.GET.get("domain") or None
+    if domain is not None and domain not in NAVIGATOR_DOMAINS:
+        return HttpResponse("Unknown ATT&CK domain", status=400, content_type="text/plain")
+
+    from orochi.website.integrity import DumpIntegrityError, verify_case_dumps
+
+    try:
+        verify_case_dumps(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
+
+    layer_data = generate_navigator_layer(case, case.findings.all(), domain=domain)
     json_bytes = json.dumps(layer_data, indent=2).encode("utf-8")
 
     response = HttpResponse(json_bytes, content_type="application/json")
     safe_name = slugify(case.name) or f"case_{case.pk}"
-    response["Content-Disposition"] = f'attachment; filename="case_{safe_name}_mitre_layer.json"'
+    suffix = f"_{domain}" if domain else ""
+    response["Content-Disposition"] = f'attachment; filename="case_{safe_name}_mitre_layer{suffix}.json"'
     return response
 
 
@@ -603,6 +624,13 @@ def case_report(request, pk):
         _accessible_cases_qs(request.user),
         pk=pk,
     )
+    from orochi.website.integrity import DumpIntegrityError, verify_case_dumps
+
+    try:
+        verify_case_dumps(case, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
+
     template_id = request.POST.get("template_id")
     use_ai = request.POST.get("use_ai") == "true"
 

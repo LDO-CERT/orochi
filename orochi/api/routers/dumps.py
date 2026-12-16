@@ -96,10 +96,13 @@ def plugin_f_and_f(dump, plugin, params, user_pk=None, priority: int = 0, dask_c
     Returns:
     - None
     """
-    from orochi.backends.dask_client import wait_for_scheduler
+    from orochi.backends.dask_client import plugin_task_key, wait_for_scheduler
 
     client = dask_client or get_dask_client()
     submit_kwargs = {"priority": int(priority)} if priority else {}
+    # The key names the result, so the task can be found again to show, prioritize or cancel it (#1564)
+    if result_pk := Result.objects.filter(dump=dump, plugin=plugin).values_list("pk", flat=True).first():
+        submit_kwargs["key"] = plugin_task_key(result_pk)
     future = client.submit(run_plugin, dump, plugin, params, user_pk, pure=False, **submit_kwargs)
     fire_and_forget(future)
     # Fire-and-forget futures are lost when the submitting process exits before the scheduler has them
@@ -706,7 +709,7 @@ def get_dump_plugins(request, pks: list[str], filters: Query[DumpFilters] = None
 @router.post(
     "/{idxs:pks}/plugin/{str:plugin_name}/execute",
     url_name="dumps_plugin_execute",
-    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 403: ErrorsOut, 409: ErrorsOut},
     auth=dual_auth,
 )
 def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
@@ -722,6 +725,13 @@ def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
         dumps = [dump for dump in Dump.objects.filter(index__in=pks) if dump in dumps_ok]
         if not UserPlugin.objects.filter(plugin=plugin, user=request.user).exists():
             raise Http404("No UserPlugin matches the given query.")
+
+        from orochi.website.integrity import DumpIntegrityError, verify_dumps
+
+        try:
+            verify_dumps(dumps, user=request.user)
+        except DumpIntegrityError as exc:
+            return Status(409, {"errors": exc.public_message})
         for dump in dumps:
             result = get_object_or_404(Result, dump=dump, plugin=plugin)
             params = {}
@@ -769,14 +779,22 @@ def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
                 filepath = handle_uploaded_file(dump.index, plugin.name, request.FILES.get(filename))
                 params[filename] = f"file:{pathname2url(filepath)}"
 
-            # Previous rows are archived as a snapshot of their run, then removed (#1674)
-            from orochi.website.result_history import archive_and_clear
+            with transaction.atomic():
+                result = Result.objects.select_for_update().get(pk=result.pk)
+                if result.result == RESULT_STATUS_RUNNING:
+                    return Status(
+                        409,
+                        {"errors": f"Plugin {plugin.name} is already running on dump {dump.name}."},
+                    )
 
-            archive_and_clear(result, user_pk=request.user.pk, reason="re-run")
-            result.result = RESULT_STATUS_RUNNING
-            result.description = None
-            result.parameter = params
-            result.save()
+                # Previous rows are archived as a snapshot of their run, then removed (#1674)
+                from orochi.website.result_history import archive_and_clear
+
+                archive_and_clear(result, user_pk=request.user.pk, reason="re-run")
+                result.result = RESULT_STATUS_RUNNING
+                result.description = None
+                result.parameter = params
+                result.save()
 
             priority = int(payload.get("priority", 0)) if isinstance(payload, dict) and "priority" in payload else 0
             if priority:
@@ -808,7 +826,7 @@ def list_integrity_checks(request, pk: str):
                 f: getattr(c, f)
                 for f in ("kind", "checked_at", "target", "expected_sha256", "actual_sha256", "ok", "detail")
             },
-            "user": c.user.username if c.user else None,
+            "user": c.user.username if c.user else "system",
         }
         for c in dump.integrity_checks.select_related("user")
     ]
@@ -872,7 +890,7 @@ def list_plugin_runs(request, pk: str, plugin_name: str):
                 )
             },
             "status": run.get_status_display(),
-            "user": run.user.username if run.user else None,
+            "user": run.user.username if run.user else "system",
         }
         for run in result.runs.select_related("user")
     ]
@@ -882,7 +900,7 @@ def list_plugin_runs(request, pk: str, plugin_name: str):
     "/{pk}/plugin/{str:plugin_name}/runs/{int:number}/snapshot",
     url_name="dump_plugin_run_snapshot",
     auth=dual_auth,
-    response={200: None, 404: ErrorsOut},
+    response={200: None, 404: ErrorsOut, 409: ErrorsOut},
 )
 def download_plugin_run_snapshot(request, pk: str, plugin_name: str, number: int):
     """Archived rows of a run as gzipped JSON lines; ``X-Rows-SHA256`` lets the client check them."""
@@ -892,6 +910,13 @@ def download_plugin_run_snapshot(request, pk: str, plugin_name: str, number: int
     run = result.runs.filter(number=number).first() if result else None
     if run is None or not run.has_snapshot or not Path(run.snapshot_path).is_file():
         return Status(404, {"errors": "No archived rows for this run."})
+    from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+    try:
+        verify_dump_for_use(result.dump, user=request.user)
+    except DumpIntegrityError as exc:
+        return Status(409, {"errors": exc.public_message})
+
     response = FileResponse(
         open(run.snapshot_path, "rb"),
         as_attachment=True,

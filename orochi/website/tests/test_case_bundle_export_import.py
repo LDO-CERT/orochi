@@ -135,7 +135,9 @@ def test_bundle_carries_a_custody_log(admin, dump, tmp_path, settings):
         rows_sha256="ab" * 32,
         row_count=3,
     )
+    ResultRun.objects.create(result=res, number=2, status=RESULT_STATUS_SUCCESS)
     IntegrityCheck.objects.create(dump=dump, kind="received", actual_sha256="cd" * 32, ok=True, user=admin)
+    IntegrityCheck.objects.create(dump=dump, kind="verify", actual_sha256="cd" * 32, ok=True)
     Evidence.objects.create(case=case, dump=dump, plugin=p.name, name="row")
     TimelineEvent.objects.create(
         case=case,
@@ -148,7 +150,11 @@ def test_bundle_carries_a_custody_log(admin, dump, tmp_path, settings):
     manifest, files = verify_case_bundle(export_case_bundle(case))
     custody = json.loads(files["custody.json"])
     assert "custody.json" in manifest["members"]
-    assert custody["runs"][0]["user"] == admin.username and custody["runs"][0]["volatility_version"] == "2.28.3"
+    run_by_number = {run["run"]: run for run in custody["runs"]}
+    assert run_by_number[1]["user"] == admin.username and run_by_number[1]["volatility_version"] == "2.28.3"
+    assert run_by_number[2]["user"] == "system"
     assert custody["integrity"][0]["kind"] == "received"
+    assert custody["integrity"][1]["user"] == "system"
     timeline = json.loads(files["timeline.json"])
     assert any(t["created_by"] == admin.username for t in timeline)
+    assert any(t["created_by"] == "system" for t in timeline)

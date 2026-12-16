@@ -1,6 +1,7 @@
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
+from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from ninja import Query, Router, Status
 from ninja.pagination import paginate
@@ -91,29 +92,52 @@ def me(request):
 @router.delete(
     "/{str:username}",
     auth=dual_auth_superuser,
-    response={200: SuccessResponse, 400: ErrorsOut},
+    response={200: SuccessResponse, 400: ErrorsOut, 409: ErrorsOut},
 )
 def delete_user(request, username: str):
     """
     Summary:
-    Delete a user by username with error handling.
+    Delete a user by username without allowing evidence to be removed implicitly.
 
     Explanation:
-    Attempts to delete the user with the specified username from the system. Returns a success message if the deletion is successful, or an error response with details if an exception occurs during deletion.
+    Deletion is refused while the user owns memory images. Otherwise, a success
+    message is returned; protected relations produce a conflict response.
 
     Args:
     - request: The request object.
     - username: The username of the user to delete.
 
     Returns:
-    - If successful, returns HTTP status code 200 and a success message dictionary. If an exception occurs, returns HTTP status code 400 and an ErrorsOut object with the exception details.
+    - If successful, returns HTTP status code 200 and a success message dictionary.
+    - If owned memory images prevent deletion, returns HTTP status code 409 and their names.
     """
     user = get_object_or_404(get_user_model(), username=username)
+    from orochi.website.models import Dump
+
+    owned_dumps = Dump.all_objects.filter(author_id=user.pk).order_by("name", "index")
+    if owned_dumps.exists():
+        names = ", ".join(f"{dump.name} ({dump.index})" for dump in owned_dumps)
+        return Status(
+            409,
+            {"errors": f"Cannot delete user {username}: owned memory images must be removed explicitly first: {names}"},
+        )
+
     try:
         user.delete()
         return Status(200, {"message": f"User {username} deleted"})
-    except Exception as excp:
-        return Status(400, {"errors": str(excp)})
+    except ProtectedError:
+        owned_dumps = Dump.all_objects.filter(author_id=user.pk).order_by("name", "index")
+        names = ", ".join(f"{dump.name} ({dump.index})" for dump in owned_dumps)
+        if names:
+            return Status(
+                409,
+                {
+                    "errors": (
+                        f"Cannot delete user {username}: owned memory images must be removed explicitly first: {names}"
+                    )
+                },
+            )
+        return Status(409, {"errors": f"Cannot delete user {username}: related records still protect the account."})
 
 
 @router.post(

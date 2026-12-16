@@ -410,7 +410,7 @@ class Dump(models.Model):
     description = models.TextField(blank=True, null=True)
     name = models.CharField(max_length=250)
     index = models.CharField(max_length=250, unique=True)
-    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     color = ColorField(default=random_color, samples=COLOR_PALETTE, format="hex")
     status = models.PositiveSmallIntegerField(choices=STATUS, default=1)

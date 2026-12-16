@@ -120,13 +120,17 @@ def test_c1_periodic_jobs_and_operations_dashboard(client, admin, django_user_mo
     client.force_login(admin)
     from orochi.api.models import WorkerInfo
 
-    worker = WorkerInfo(name="w1", address="tcp://10.0.0.2:4000")
+    worker = WorkerInfo(name="w1", address="tcp://10.0.0.2:4000", status="paused")
     with patch("orochi.api.routers.tasks.get_dask_cluster_state", return_value=([worker], {}, {}, 0)):
         resp = client.get(reverse("website:operations"))
     assert resp.status_code == 200
     page = resp.content.decode("utf-8")
     assert "Operations &amp; Periodic Maintenance" in page
-    assert "1 Active" in page and "Disconnected" not in page
+    assert "1 Connected" in page
+    assert "0 running / 1 paused / 0 other" in page
+    assert "w1: Paused" in page
+    assert "Paused workers do not accept new tasks." in page
+    assert "Disconnected" not in page
 
     # Force-run recycle_bin job via POST
     resp_post = client.post(reverse("website:operations"), {"job": "recycle_bin"})

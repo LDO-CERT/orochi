@@ -2,6 +2,7 @@
 FileResponse dump download and the capped plugin diff."""
 
 import csv
+import hashlib
 import io
 import json
 from uuid import uuid4
@@ -253,6 +254,7 @@ def test_export_streams_union_of_columns_in_first_seen_order(client, admin, dump
         author=admin,
         folder=folder,
         upload=SimpleUploadedFile("t3.raw", b"x"),
+        sha256=hashlib.sha256(b"x").hexdigest(),
     )
     assign_perm("website.can_see", admin, dump2)
     _seed(dump, plugin, [{"PID": 1, "Name": "=cmd|' /C calc'!A0", "down_path": "/x", "__children": []}])

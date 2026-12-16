@@ -267,7 +267,7 @@ def _evaluate_dump_triage(dump: Dump) -> dict[str, Any]:
 
     # 2. Run rule evaluations
     if pslist_rows:
-        all_detections.extend(evaluate_parent_child_incoherence(pslist_rows))
+        all_detections.extend(evaluate_parent_child_incoherence(pslist_rows, psscan_rows))
         all_detections.extend(evaluate_process_masquerading(pslist_rows, cmdline_rows))
 
     # Without the active process list (not run yet, or being re-run) every scanned process would look unlinked

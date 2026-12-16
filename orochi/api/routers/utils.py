@@ -22,14 +22,16 @@ from orochi.api.models import (
     WorkerInfo,
 )
 from orochi.api.security import dual_auth, dual_auth_superuser
+from orochi.backends.dask_client import cancel_plugin_tasks, is_plugin_task_key
 from orochi.website.defaults import (
+    CANCELLED_BY_USER,
     DUMP_STATUS_CREATED,
     DUMP_STATUS_ERROR,
     DUMP_STATUS_UNZIPPING,
-    RESULT_STATUS_ERROR,
     RESULT_STATUS_RUNNING,
 )
 from orochi.website.models import Dump, Result, TaskLog
+from orochi.website.result_history import cancel_results
 from orochi.website.roles import is_platform_admin
 from orochi.website.views.common import user_can_see_dump
 
@@ -107,7 +109,7 @@ def dask_status(request):
             dask_running += executing
             workers_data.append(
                 WorkerInfo(
-                    name=w_info.get("name", w_addr.split("//")[-1]),
+                    name=str(w_info.get("name", w_addr.split("//")[-1])),
                     address=w_addr,
                     nthreads=w_info.get("nthreads", 1),
                     memory_limit=w_info.get("memory_limit", 0),
@@ -118,7 +120,7 @@ def dask_status(request):
         def get_scheduler_tasks(dask_scheduler):
             tasks = {}
             for k, ts in dask_scheduler.tasks.items():
-                if ts.state in ("processing", "queued", "waiting"):
+                if ts.state in ("processing", "queued", "waiting", "no-worker"):
                     tasks[k] = {
                         "state": ts.state,
                         "processing_on": (ts.processing_on.address if ts.processing_on else None),
@@ -145,6 +147,7 @@ def dask_status(request):
 
     # 1. Active Dumps (Created or Unzipping)
     is_superuser = is_platform_admin(request)
+    is_readonly = not is_superuser and request.user.groups.filter(name="ReadOnly").exists()
     if is_superuser:
         active_dumps = Dump.objects.filter(status__in=[DUMP_STATUS_CREATED, DUMP_STATUS_UNZIPPING]).order_by(
             "-created_at"
@@ -184,7 +187,7 @@ def dask_status(request):
                 duration=round(duration, 1),
                 started_at=dump.created_at.strftime("%H:%M:%S (%b %d)"),
                 description=desc,
-                can_kill=True,
+                can_kill=not is_readonly,
             )
         )
 
@@ -202,10 +205,12 @@ def dask_status(request):
 
     for res in active_results:
         worker = None
+        result_tasks = {key: info for key, info in scheduler_tasks.items() if is_plugin_task_key(key, res.pk)}
         for k, w_addr in task_to_worker.items():
-            if "run_plugin" in k:
+            if is_plugin_task_key(k, res.pk):
                 worker = w_addr
                 break
+        is_queued = any(info.get("state") in ("queued", "waiting", "no-worker") for info in result_tasks.values())
         duration = max(0.0, (now - res.updated_at).total_seconds())
         live_tasks.append(
             LiveDaskTask(
@@ -217,11 +222,12 @@ def dask_status(request):
                 dump_index=res.dump.index,
                 plugin_name=res.plugin.name,
                 worker=worker,
-                state="Running",
+                state="Queued" if is_queued else "Running",
                 duration=round(duration, 1),
                 started_at=res.updated_at.strftime("%H:%M:%S (%b %d)"),
                 description=f"Executing plugin {res.plugin.name} on dump '{res.dump.name}'",
-                can_kill=True,
+                can_kill=not is_readonly,
+                can_prioritize=not is_readonly and is_queued,
             )
         )
 
@@ -268,8 +274,14 @@ def dask_status(request):
                     )
                 )
 
-    db_queued = TaskLog.objects.filter(status="Submitted").count()
-    total_running = max(dask_running, len(live_tasks))
+    queued_task_ids = {
+        str(key) for key, info in scheduler_tasks.items() if info.get("state") in ("queued", "waiting", "no-worker")
+    }
+    queued_task_ids.update(TaskLog.objects.filter(status="Submitted").values_list("task_id", flat=True))
+    db_queued = len(queued_task_ids)
+    queued_states = {"queued", "submitted", "waiting", "no-worker"}
+    live_running_count = sum(task.state.lower() not in queued_states for task in live_tasks)
+    total_running = max(dask_running, live_running_count)
 
     recent_logs = TaskLog.objects.all().order_by("-created_at")[:15]
     task_items = [
@@ -281,6 +293,7 @@ def dask_status(request):
             updated_at=log.updated_at.strftime("%H:%M:%S (%b %d)"),
             result=log.result,
             error=log.error,
+            can_retry=log.status in ("Failed", "Completed"),
         )
         for log in recent_logs
     ]
@@ -307,6 +320,9 @@ def rerun_task(request, task_id: str):
         task_log = TaskLog.objects.get(task_id=task_id)
     except TaskLog.DoesNotExist:
         return Status(404, {"errors": "Task not found"})
+
+    if task_log.status not in ("Failed", "Completed"):
+        return Status(400, {"errors": f"Cannot re-run task while it is {task_log.status.lower()}."})
 
     name = task_log.name
     task_obj = None
@@ -358,6 +374,7 @@ def task_info(request, task_id: str):
         except (ValueError, Dump.DoesNotExist):
             return Status(404, {"errors": "Dump task not found"})
 
+        is_readonly = not is_platform_admin(request) and request.user.groups.filter(name="ReadOnly").exists()
         if not is_platform_admin(request) and not user_can_see_dump(request.user, dump):
             return Status(403, {"errors": "Permission denied"})
 
@@ -382,7 +399,7 @@ def task_info(request, task_id: str):
                     if is_unzip
                     else f"Indexing & processing memory dump '{dump.name}' ({dump.operating_system})"
                 ),
-                can_kill=True,
+                can_kill=not is_readonly,
                 extra={
                     "size": dump.size,
                     "md5": dump.md5,
@@ -400,6 +417,7 @@ def task_info(request, task_id: str):
         except (ValueError, Result.DoesNotExist):
             return Status(404, {"errors": "Plugin task not found"})
 
+        is_readonly = not is_platform_admin(request) and request.user.groups.filter(name="ReadOnly").exists()
         if not is_platform_admin(request) and not user_can_see_dump(request.user, result.dump):
             return Status(403, {"errors": "Permission denied"})
 
@@ -420,7 +438,7 @@ def task_info(request, task_id: str):
                 plugin_name=result.plugin.name,
                 plugin_params=result.parameter,
                 description=f"Running volatility plugin '{result.plugin.name}' on dump '{result.dump.name}'",
-                can_kill=True,
+                can_kill=not is_readonly,
                 result=result.description,
                 extra={
                     "plugin_description": result.plugin.comment,
@@ -533,6 +551,12 @@ def kill_task(request, task_id: str):
             if keys_to_cancel:
                 futures = [Future(k, client=client) for k in keys_to_cancel]
                 client.cancel(futures, force=True)
+            cancel_plugin_tasks(
+                client,
+                dump.result_set.filter(result=RESULT_STATUS_RUNNING).values_list("pk", flat=True),
+                whole_batch=True,
+                extra_keys=(f"finalize_dump_{dump.pk}",),
+            )
             _safe_close_client(client)
         except Exception as e:
             logger.error(f"Error querying Dask during dump kill: {e}")
@@ -540,9 +564,7 @@ def kill_task(request, task_id: str):
         dump.status = DUMP_STATUS_ERROR
         dump.comment = "Cancelled by user"
         dump.save()
-        dump.result_set.filter(result=RESULT_STATUS_RUNNING).update(
-            result=RESULT_STATUS_ERROR, description="Cancelled by user"
-        )
+        cancel_results(dump.result_set.all(), CANCELLED_BY_USER)
         return Status(
             200,
             {"message": f"Dump '{dump.name}' processing was cancelled successfully"},
@@ -561,23 +583,12 @@ def kill_task(request, task_id: str):
 
         try:
             client = _get_dask_client(timeout="2s")
-            proc_info = client.processing()
-            keys_to_cancel = [
-                k
-                for keys in proc_info.values()
-                for k in keys
-                if (f"run_plugin_{result_pk}" in k or f"run_plugin-{result_pk}" in k or f"result_{result_pk}" in k)
-            ]
-            if keys_to_cancel:
-                futures = [Future(k, client=client) for k in keys_to_cancel]
-                client.cancel(futures, force=True)
+            cancel_plugin_tasks(client, [result.pk])
             _safe_close_client(client)
         except Exception as e:
             logger.error(f"Error querying Dask during plugin kill: {e}")
 
-        result.result = RESULT_STATUS_ERROR
-        result.description = "Cancelled by user"
-        result.save()
+        cancel_results(Result.objects.filter(pk=result.pk), CANCELLED_BY_USER)
         return Status(
             200,
             {"message": f"Plugin task '{result.plugin.name}' cancelled successfully"},

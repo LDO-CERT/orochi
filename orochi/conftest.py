@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import zipfile
@@ -65,13 +66,15 @@ def folder(db, admin):
 
 @pytest.fixture
 def dump(db, admin, folder):
+    content = b"file_content"
     dump = Dump.objects.create(
         operating_system="Linux",
         name="test_dump",
         index=str(uuid4()),
         author=admin,
         folder=folder,
-        upload=SimpleUploadedFile("test.raw", b"file_content"),
+        upload=SimpleUploadedFile("test.raw", content),
+        sha256=hashlib.sha256(content).hexdigest(),
     )
     assign_perm("can_see", admin, dump)
     return dump

@@ -1,6 +1,7 @@
 """Result history across re-runs, playbooks and retries (#1674 FR-4, FR-5, FR-8)."""
 
 import gzip
+import hashlib
 import json
 from unittest.mock import MagicMock, patch
 
@@ -8,9 +9,15 @@ import pytest
 from django.urls import reverse
 
 from orochi.utils.volatility_dask_elk import run_plugin
-from orochi.website.defaults import RESULT_STATUS_SUCCESS
+from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
 from orochi.website.models import Plugin, Result, ResultRun, Value
-from orochi.website.result_history import archive_and_clear, canonical_rows_hash, read_snapshot
+from orochi.website.result_history import (
+    archive_and_clear,
+    canonical_rows_hash,
+    read_snapshot,
+    start_run,
+    store_rows,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -19,17 +26,24 @@ def _run(dump, plugin, rows, tmp_path, user_pk=None, params=None):
     """Run ``plugin`` through the real run_plugin with Volatility mocked to return ``rows``."""
     fake_file = tmp_path / "sample.raw"
     fake_file.write_bytes(b"\x00" * 64)
+    original_sha256 = dump.sha256
+    dump.sha256 = hashlib.sha256(fake_file.read_bytes()).hexdigest()
+    dump.save(update_fields=["sha256"])
     isf = tmp_path / "kernel.json.xz"
     isf.write_bytes(b"isf")
     constructed = MagicMock()
     constructed.build_configuration.return_value = {"kernel.symbol_table_name.isf_url": f"file://{isf}"}
-    with (
-        patch("orochi.utils.volatility_dask_elk.close_old_connections"),
-        patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
-        patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", return_value=constructed),
-        patch("orochi.utils.volatility_dask_elk.ReturnJsonRenderer.render", return_value=(rows, None)),
-    ):
-        run_plugin(dump, plugin, params=params, user_pk=user_pk)
+    try:
+        with (
+            patch("orochi.utils.volatility_dask_elk.close_old_connections"),
+            patch("orochi.website.storage.ensure_local_dump_path", return_value=str(fake_file)),
+            patch("orochi.utils.volatility_dask_elk.plugins.construct_plugin", return_value=constructed),
+            patch("orochi.utils.volatility_dask_elk.ReturnJsonRenderer.render", return_value=(rows, None)),
+        ):
+            run_plugin(dump, plugin, params=params, user_pk=user_pk)
+    finally:
+        dump.sha256 = original_sha256
+        dump.save(update_fields=["sha256"])
     return Result.objects.get(dump=dump, plugin=plugin)
 
 
@@ -67,6 +81,89 @@ def test_rows_from_before_history_are_archived_too(dump, cmdline, tmp_path, sett
     run = archive_and_clear(result, reason="re-run")
     assert run.reason == "before history" and run.row_count == 1 and run.has_snapshot
     assert not Value.objects.filter(result=result).exists()
+
+
+def test_only_the_latest_overlapping_run_stores_rows(dump, admin, cmdline, tmp_path, settings):
+    """#1685: two runs of the same result overlap; the result holds the rows of the latest one only."""
+    from orochi.utils.volatility_dask_elk import save_result_status
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    first = start_run(result, user_pk=admin.pk)
+    second = start_run(result, user_pk=admin.pk)
+
+    assert store_rows(result, second, [{"PID": 2}])
+    assert not store_rows(result, first, [{"PID": 1}])
+    assert list(Value.objects.filter(result=result).values_list("value", flat=True)) == [{"PID": 2}]
+
+    # The late end of the superseded run does not change the result of the latest one either
+    stale = Result.objects.get(pk=result.pk)
+    stale._run = first
+    save_result_status(stale, RESULT_STATUS_ERROR, "late failure", "Error")
+    result.refresh_from_db()
+    assert result.result == RESULT_STATUS_RUNNING
+    assert list(result.runs.order_by("number").values_list("status", flat=True)) == [
+        RESULT_STATUS_ERROR,
+        RESULT_STATUS_RUNNING,
+    ]
+
+
+@pytest.mark.parametrize("reconciled", [False, True])
+def test_a_run_lost_with_its_worker_does_not_block_the_next_one(dump, admin, cmdline, tmp_path, settings, reconciled):
+    """A lost run stays open: both a Dask redelivery and a re-run after ``stalled_results`` must complete."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from orochi.website.operations import fail_stalled_results
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    lost = start_run(result, user_pk=admin.pk)
+    if reconciled:
+        Result.objects.filter(pk=result.pk).update(updated_at=timezone.now() - timedelta(days=1))
+        assert fail_stalled_results() == 1
+
+    result = _run(dump, cmdline, [{"PID": 1, "__children": []}], tmp_path, user_pk=admin.pk)
+
+    assert result.result == RESULT_STATUS_SUCCESS
+    assert result.value_set.count() == 1
+    lost.refresh_from_db()
+    assert lost.status == RESULT_STATUS_ERROR and lost.finished_at is not None
+    assert result.runs.get(number=2).row_count == 1
+
+
+def test_a_cancelled_run_neither_starts_nor_stores_rows(dump, admin, cmdline, tmp_path, settings):
+    from orochi.utils.volatility_dask_elk import CancellableProgress, RunCancelledError
+    from orochi.website.defaults import CANCELLED_BY_USER
+    from orochi.website.result_history import cancel_results
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    run = start_run(result, user_pk=admin.pk)
+    progress = CancellableProgress(run)
+    progress.CHECK_SECONDS = progress._next_check = 0
+    progress(10, "still active")
+
+    assert cancel_results(Result.objects.filter(pk=result.pk), CANCELLED_BY_USER) == 1
+
+    with pytest.raises(RunCancelledError):
+        progress(20, "cancelled")
+    assert not store_rows(result, run, [{"PID": 1}])
+
+    # Still queued in Dask when it was cancelled: the task must not start
+    result = _run(dump, cmdline, [{"PID": 1, "__children": []}], tmp_path, user_pk=admin.pk)
+    assert (result.result, result.description) == (RESULT_STATUS_ERROR, CANCELLED_BY_USER)
+    assert result.runs.count() == 1 and not result.value_set.exists()
+
+
+def test_cancelling_leaves_a_finished_result_alone(dump, cmdline):
+    from orochi.website.result_history import cancel_results
+
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_SUCCESS)
+    assert cancel_results(Result.objects.filter(pk=result.pk), "Cancelled by user") == 0
+    result.refresh_from_db()
+    assert result.result == RESULT_STATUS_SUCCESS
 
 
 def test_playbook_keeps_completed_results_unless_forced(dump, admin, tmp_path, settings):
@@ -151,6 +248,31 @@ def test_reexecute_api_archives_instead_of_deleting(client, admin, dump, cmdline
         )
     assert resp.status_code == 200, resp.content
     assert ResultRun.objects.get(number=1).has_snapshot
+
+
+def test_reexecute_api_rejects_an_active_result_without_archiving_rows(
+    client, admin, dump, cmdline, tmp_path, settings
+):
+    from orochi.website.models import UserPlugin
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    value = Value.objects.create(result=result, value={"PID": 1, "__children": []})
+    UserPlugin.objects.get_or_create(user=admin, plugin=cmdline)
+    client.force_login(admin)
+
+    with patch("orochi.api.routers.dumps.plugin_f_and_f") as launch:
+        response = client.post(
+            f"/api/dumps/{dump.index}/plugin/{cmdline.name}/execute",
+            data="{}",
+            content_type="application/json",
+        )
+
+    assert response.status_code == 409
+    assert "already running" in response.json()["errors"]
+    launch.assert_not_called()
+    assert Value.objects.filter(pk=value.pk).exists()
+    assert not result.runs.exists()
 
 
 def test_report_appendix_lists_the_last_run_tools_and_symbols(admin, dump, cmdline, tmp_path, settings):

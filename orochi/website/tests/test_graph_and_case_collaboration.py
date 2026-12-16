@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -7,6 +8,7 @@ from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
 import orochi.website.routing
@@ -230,9 +232,16 @@ def test_case_export_multi_format(client, user):
         name="Dump-Alpha",
         index="export_idx",
         author=user,
-        sha256="abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+        upload=SimpleUploadedFile("alpha.raw", b"alpha"),
+        sha256=hashlib.sha256(b"alpha").hexdigest(),
     )
-    ev = Evidence.objects.create(case=case, dump=dump, name="Primary RAM")
+    ev = Evidence.objects.create(
+        case=case,
+        dump=dump,
+        name="Primary RAM",
+        plugin="windows.cmdline.CmdLine",
+        result_row={"Args": "powershell.exe https://cobalt.example.com/stage"},
+    )
     Finding.objects.create(
         case=case,
         evidence=ev,
@@ -271,7 +280,12 @@ def test_case_export_multi_format(client, user):
     stix_data = json.loads(res_stix.content)
     assert stix_data["type"] == "bundle"
     assert any(obj["type"] == "report" for obj in stix_data["objects"])
-    assert any(obj["type"] == "indicator" for obj in stix_data["objects"])
+    indicators = [obj for obj in stix_data["objects"] if obj["type"] == "indicator"]
+    assert any(obj["pattern"] == "[domain-name:value = 'cobalt.example.com']" for obj in indicators)
+    assert all("T1055" not in obj["pattern"] for obj in indicators)
+    attack_pattern = next(obj for obj in stix_data["objects"] if obj["type"] == "attack-pattern")
+    finding_note = next(obj for obj in stix_data["objects"] if obj["type"] == "note")
+    assert attack_pattern["id"] in finding_note["object_refs"]
 
 
 @pytest.mark.django_db(transaction=True)

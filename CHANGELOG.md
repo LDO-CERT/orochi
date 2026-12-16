@@ -1,5 +1,34 @@
 ## Changelog
 <details open>
+  <summary><b>OROCHI 2.8.4</b></summary>
+
+  ### Forensic integrity
+  * **Evidence verified before use (#1674)**: the memory image and the kept original are verified before every analysis, export, download and external transfer. A mismatch, an unreadable file or a missing reference hash blocks the operation (HTTP `409`) and is recorded and notified. A successful verification is reused for `INTEGRITY_REUSE_MINUTES` (default 60) while the files are unchanged.
+  * **Deleting a user never deletes evidence (#1692)**: the deletion is refused while the account owns dumps, recycled ones included, in the API (`409` with their names) and in the Django admin.
+  * **One run, one set of rows (#1685)**: launching a plugin that is already running answers `409`. When two runs overlap, only the latest stores its rows; a run lost with its worker no longer blocks the next one.
+  * **Valid exports (#1686, #1559)**: the case STIX bundle has indicators only for real observables, and the XML export is well-formed for any value.
+
+  ### Task queue (#1564, #1687)
+  * **Priority for every queued plugin**, whether launched by hand, by a playbook or at upload. The task is moved ahead in place.
+  * **Waiting plugins stay in the scheduler queue** and are handed only to a free worker that is not paused.
+  * **Cancelling works for queued and upload plugins, one by one or per dump**, without losing the rest of the batch; the rows of a cancelled run are discarded.
+  * **Operations** shows running and paused workers.
+
+  ### Detection
+  * **`T1014` no longer attributed from a memory offset alone (#1662)**: unlinked processes are reported as `T1564`.
+  * **Orphan system processes (#1543)**: new rule `PROC_ORPHAN_SYSTEM_PROCESS`; a reused parent PID is recognized. The genuine `iexplore.exe` is no longer a typosquat.
+  * **Navigator layers for mixed cases (#1667)**: a case with Enterprise and ICS techniques offers one layer per domain.
+
+  ### Release (#1672)
+  * Tags and images are published by the **release** workflow only after tests, release gates and image scans pass. See the [Release Guide](docs/Release-Guide.md).
+
+  ### Upgrade Notes
+  * **Migration** `website 0115`. Rebuild the worker image and restart the Dask scheduler: the plugin queue is loaded by its preload file.
+  * Dumps without a recorded SHA-256 can no longer be analysed or exported.
+
+</details>
+
+<details>
   <summary><b>OROCHI 2.8.3</b></summary>
 
   ### Highlights

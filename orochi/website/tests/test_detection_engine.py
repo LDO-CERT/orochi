@@ -567,3 +567,42 @@ def test_risk_score_never_exceeds_worst_finding_level():
     assert capped == 74
     assert get_risk_level(capped) == "High"
     assert get_risk_level(SEVERITY_SCORE_CAP[SEVERITY_RANK["Medium"]]) == "Medium"
+
+
+def test_unlinked_process_is_not_t1014_without_unlinking_evidence():
+    """#1662: psscan gives an offset for every row; it locates the task, it does not show list manipulation."""
+    pslist = [{"PID": 1, "TID": 1, "COMM": "init", "OFFSET (P)": "0x1000"}]
+    psscan = pslist + [{"PID": 400, "TID": 400, "COMM": "hidden", "EXIT_STATE": "0", "OFFSET (P)": "0x2000"}]
+    (finding,) = evaluate_dkom_unlinked(pslist, psscan)
+    assert finding.entity == "hidden (PID 400)"
+    assert finding.mitre_technique.startswith("T1564")
+
+
+def test_orphan_system_processes():
+    """#1543: a missing parent counts only where the parent never exits, and only if psscan misses it too."""
+    orphan = {"PID": 700, "PPID": 9999, "ImageFileName": "svchost.exe", "CreateTime": "2026-01-01T10:00:00+00:00"}
+
+    (low,) = evaluate_parent_child_incoherence([orphan])
+    (medium,) = evaluate_parent_child_incoherence([orphan], [orphan])
+    assert low.rule_id == medium.rule_id == "PROC_ORPHAN_SYSTEM_PROCESS"
+    assert (low.severity, medium.severity) == ("Low", "Medium") and low.score < medium.score
+
+    # Exited or missed by pslist, but found by the scan: weak evidence, no finding
+    exited = {"PID": 9999, "ImageFileName": "services.exe", "CreateTime": "2026-01-01T09:00:00+00:00"}
+    assert evaluate_parent_child_incoherence([orphan], [orphan, exited]) == []
+
+    # The PID was reused by a younger, unrelated process: an orphan, not a child of notepad.exe
+    reused = {"PID": 9999, "ImageFileName": "notepad.exe", "CreateTime": "2026-01-01T12:00:00+00:00"}
+    assert [f.rule_id for f in evaluate_parent_child_incoherence([orphan, reused], [orphan, reused])] == [
+        "PROC_ORPHAN_SYSTEM_PROCESS"
+    ]
+
+    # Their parent exits during a normal boot or logon
+    for name in ("explorer.exe", "csrss.exe", "wininit.exe", "winlogon.exe"):
+        assert evaluate_parent_child_incoherence([dict(orphan, ImageFileName=name)]) == []
+
+
+def test_genuine_internet_explorer_is_not_a_typosquat():
+    rows = [{"PID": 1, "ImageFileName": "iexplore.exe"}, {"PID": 2, "ImageFileName": "scvhost.exe"}]
+    cmdlines = [{"PID": 1, "Args": r"C:\Program Files\Internet Explorer\iexplore.exe"}]
+    assert [f.entity for f in evaluate_process_masquerading(rows, cmdlines)] == ["scvhost.exe (PID 2)"]

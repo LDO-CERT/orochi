@@ -87,7 +87,7 @@ def build_custody_log(case: Case, evidences: list, dumps: list) -> dict[str, Any
                 "action": ev.get_event_type_display(),
                 "object": f"{model.__name__}:{ev.object_id}",
                 "repr": ev.object_repr,
-                "user": ev.user.username if ev.user else (ev.user_pk_as_string or None),
+                "user": ev.user.username if ev.user else (ev.user_pk_as_string or "system"),
                 "changed_fields": ev.changed_fields,
             }
             for ev in events
@@ -99,7 +99,7 @@ def build_custody_log(case: Case, evidences: list, dumps: list) -> dict[str, Any
             "dump_index": str(c.dump.index),
             "kind": c.kind,
             "at": c.checked_at.isoformat(),
-            "user": c.user.username if c.user else None,
+            "user": c.user.username if c.user else "system",
             "target": c.target,
             "expected_sha256": c.expected_sha256,
             "actual_sha256": c.actual_sha256,
@@ -123,7 +123,7 @@ def build_custody_log(case: Case, evidences: list, dumps: list) -> dict[str, Any
                 "run": run.number,
                 "reason": run.reason,
                 "status": run.get_status_display(),
-                "user": run.user.username if run.user else None,
+                "user": run.user.username if run.user else "system",
                 "started_at": run.started_at.isoformat() if run.started_at else None,
                 "finished_at": run.finished_at.isoformat() if run.finished_at else None,
                 "volatility_version": run.volatility_version,
@@ -138,8 +138,11 @@ def build_custody_log(case: Case, evidences: list, dumps: list) -> dict[str, Any
     return {"case_id": case.pk, "audit": audit, "integrity": integrity, "runs": runs}
 
 
-def export_case_bundle(case: Case) -> bytes:
+def export_case_bundle(case: Case, user=None) -> bytes:
     """Serialize a Case into a portable, SHA-256-manifested .orochi.zip archive (#1539)."""
+    from orochi.website.integrity import verify_case_dumps
+
+    verify_case_dumps(case, user=user)
     members: dict[str, bytes] = {}
 
     evidences = list(case.evidences.select_related("dump").order_by("pk"))
@@ -253,7 +256,7 @@ def export_case_bundle(case: Case) -> bytes:
                 "event_type": te.event_type,
                 "description": te.description,
                 "source_evidence_original_id": te.source_evidence_id,
-                "created_by": te.created_by.username if te.created_by_id else None,
+                "created_by": te.created_by.username if te.created_by_id else "system",
             }
             for te in timeline_events
         ]

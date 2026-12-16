@@ -1,7 +1,9 @@
+import hashlib
 from unittest.mock import MagicMock, patch
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from guardian.shortcuts import assign_perm
 
@@ -42,12 +44,15 @@ def readonly_user():
 
 @pytest.fixture
 def forensic_dump(admin):
+    evidence = b"forensic narrative test evidence"
     dump = Dump.objects.create(
         index="test_dump_ai_123",
         name="incident_alpha.raw",
         author=admin,
         operating_system="Windows",
         color="#3b82f6",
+        upload=SimpleUploadedFile("incident_alpha.raw", evidence),
+        sha256=hashlib.sha256(evidence).hexdigest(),
     )
     assign_perm("website.can_see", admin, dump)
 

@@ -110,6 +110,7 @@ class WorkerInfo(Schema):
 
     name: str
     address: str
+    status: str = "unknown"
     nthreads: int = 1
     memory_limit: int = 0
     executing: int = 0
@@ -125,6 +126,7 @@ class TaskLogItem(Schema):
     updated_at: str
     result: str | None = None
     error: str | None = None
+    can_retry: bool = False
 
 
 class LiveDaskTask(Schema):
@@ -143,6 +145,7 @@ class LiveDaskTask(Schema):
     started_at: str | None = None
     description: str | None = None
     can_kill: bool = True
+    can_prioritize: bool = False
 
 
 class TaskInfoOut(Schema):

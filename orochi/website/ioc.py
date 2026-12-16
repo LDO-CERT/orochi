@@ -1306,6 +1306,9 @@ def enrich_iocs(iocs, enrich=None) -> dict[str, Any]:
 
 def export_iocs_to_misp(dump: Dump, iocs: list[DumpIOC], author: Any = None) -> dict[str, Any]:
     """Export a collection of DumpIOC objects to a MISP instance."""
+    from orochi.website.integrity import verify_dump_for_use
+
+    verify_dump_for_use(dump, user=author)
     try:
         misp_info = Service.objects.get(name=SERVICE_MISP)
     except Service.DoesNotExist:
@@ -1389,12 +1392,15 @@ def _escape_stix_pattern_value(value: str) -> str:
     return str(value).replace("\\", "\\\\").replace("'", "\\'")
 
 
-def export_iocs_to_stix(dump: Dump, iocs: list[DumpIOC]) -> dict[str, Any]:
+def export_iocs_to_stix(dump: Dump, iocs: list[DumpIOC], user=None) -> dict[str, Any]:
     """Export DumpIOC records to a strict OASIS STIX 2.1 JSON bundle (allow_custom=False)."""
     import json
 
     import stix2
 
+    from orochi.website.integrity import verify_dump_for_use
+
+    verify_dump_for_use(dump, user=user)
     identity = stix2.Identity(
         id="identity--e1a2f3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b",
         name="Orochi Collaborative Forensics Platform",

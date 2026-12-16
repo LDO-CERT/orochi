@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from orochi.website.defaults import RESULT_STATUS_SUCCESS
 from orochi.website.models import Bookmark, Case, Folder, Host
 
 pytestmark = pytest.mark.django_db
@@ -207,7 +208,7 @@ def test_dumps_plugin_execute(client, admin, dump, plugin, monkeypatch):
     from orochi.website.models import Result, UserPlugin
 
     monkeypatch.setattr("orochi.api.routers.dumps.plugin_f_and_f", lambda *args, **kwargs: None)
-    Result.objects.create(dump=dump, plugin=plugin, result=1)
+    Result.objects.create(dump=dump, plugin=plugin, result=RESULT_STATUS_SUCCESS)
     UserPlugin.objects.create(plugin=plugin, user=admin)
     client.force_login(admin)
     url = f"/api/dumps/{dump.index}/plugin/{plugin.name}/execute"
@@ -371,7 +372,11 @@ def test_dumps_plugin_execute_with_file_and_json_params(client, admin, dump, plu
         ],
     )
 
-    Result.objects.get_or_create(dump=dump, plugin=plugin, defaults={"result": 1})
+    result, _ = Result.objects.get_or_create(
+        dump=dump,
+        plugin=plugin,
+        defaults={"result": RESULT_STATUS_SUCCESS},
+    )
     UserPlugin.objects.get_or_create(plugin=plugin, user=admin)
     client.force_login(admin)
     url = f"/api/dumps/{dump.index}/plugin/{plugin.name}/execute"
@@ -389,6 +394,8 @@ def test_dumps_plugin_execute_with_file_and_json_params(client, admin, dump, plu
     assert params["yara-file"].endswith("custom.yar")
 
     # 2. Direct application/json body with native JSON list/bool/int types
+    result.result = RESULT_STATUS_SUCCESS
+    result.save(update_fields=["result"])
     captured_calls.clear()
     json_body = {"pid": [300, 400], "dump": False, "offset": 32}
     res2 = client.post(url, data=json.dumps(json_body), content_type="application/json")

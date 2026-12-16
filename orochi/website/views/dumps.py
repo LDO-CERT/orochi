@@ -429,6 +429,12 @@ def result_run_snapshot(request, run_id):
     run = _visible_run(request, run_id)
     if not run.has_snapshot or not Path(run.snapshot_path).is_file():
         raise Http404("No archived rows for this run")
+    from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+    try:
+        verify_dump_for_use(run.result.dump, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
     name = f"{run.result.dump.name}_{run.result.plugin.name}_run{run.number}.jsonl.gz"
     response = FileResponse(open(run.snapshot_path, "rb"), as_attachment=True, filename=name)
     response["X-Rows-SHA256"] = run.rows_sha256
@@ -533,6 +539,13 @@ def export_plugin_result(request):
         return HttpResponseNotFound("Dump not found.")
     if allowed_dumps.filter(pk__in=[d.pk for d in dumps]).count() != len(dumps):
         return HttpResponse("Unauthorized", status=403)
+
+    from orochi.website.integrity import DumpIntegrityError, verify_dumps
+
+    try:
+        verify_dumps(dumps, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     qs = Value.objects.filter(
         result__dump__in=dumps,
@@ -1175,6 +1188,13 @@ def export(request):
         if not user_can_see_dump(request.user, dump):
             return HttpResponseForbidden("Unauthorized to access this dump.")
 
+        from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+        try:
+            verify_dump_for_use(dump, user=request.user)
+        except DumpIntegrityError as exc:
+            return JsonResponse({"detail": exc.public_message, "message": exc.public_message}, status=409)
+
         try:
             misp_info = Service.objects.get(name=SERVICE_MISP)
         except Service.DoesNotExist:
@@ -1328,6 +1348,14 @@ def download(request):
     real_path, _dump = resolve_dump_file(request.GET.get("path"), request.user)
     if not real_path:
         raise Http404("404")
+
+    if _dump:
+        from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+        try:
+            verify_dump_for_use(_dump, user=request.user)
+        except DumpIntegrityError as exc:
+            return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     filename = real_path.name.replace('"', "")
     record_semantic_audit(

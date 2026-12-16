@@ -118,8 +118,10 @@ def forward_to_siem(
 
 def forward_case_to_siem(case: Case, provider: str | None = None, user=None) -> dict[str, Any]:
     """Package a Case's findings, timeline events, and IOCs and forward them to the SIEM."""
+    from orochi.website.integrity import verify_case_dumps
     from orochi.website.tlp import effective_case_pap, effective_case_tlp, guard_external_export
 
+    verify_case_dumps(case, user=user)
     tlp = effective_case_tlp(case)
     guard_external_export(tlp, "SIEM", user=user, target=f"case:{case.pk}")
     from orochi.website.case_sharing import case_dump_ids
@@ -182,12 +184,14 @@ IOC_TYPE_TO_THEHIVE = {
 }
 
 
-def build_thehive_case_payload(case: Case) -> dict[str, Any]:
+def build_thehive_case_payload(case: Case, user=None) -> dict[str, Any]:
     """
     Build a TheHive v4/v5 compatible Case & Observables payload from an Orochi Case (#1550).
     """
+    from orochi.website.integrity import verify_case_dumps
     from orochi.website.tlp import THEHIVE_PAP, THEHIVE_TLP, effective_case_pap, effective_case_tlp
 
+    verify_case_dumps(case, user=user)
     tlp, pap = effective_case_tlp(case), effective_case_pap(case)
     findings = list(case.findings.all())
     max_sev = 2
@@ -243,7 +247,7 @@ def export_case_to_thehive(case: Case, push: bool = True, user=None) -> dict[str
     Export an Orochi Case to a configured TheHive instance (#1550).
     If `push=False`, returns the constructed TheHive payload without making network requests.
     """
-    payload = build_thehive_case_payload(case)
+    payload = build_thehive_case_payload(case, user=user)
     if not push:
         return {"success": True, "pushed": False, "thehive_payload": payload}
     from orochi.website.tlp import effective_case_tlp, guard_external_export
@@ -321,8 +325,10 @@ def submit_file_to_sandbox(
     """
     Submit an extracted artifact/PE from a memory dump to CAPE or Cuckoo Sandbox (#1551).
     """
+    from orochi.website.integrity import verify_dump_for_use
     from orochi.website.tlp import guard_external_export
 
+    verify_dump_for_use(dump, user=user)
     guard_external_export(dump.tlp, "sandbox", user=user, target=f"dump:{dump.index}", file=os.path.basename(filepath))
     svc = Service.objects.filter(name=SERVICE_CAPE).first()
     if not svc or not svc.url:
@@ -450,8 +456,10 @@ def run_cortex_analyzer(
     user=None,
 ) -> dict[str, Any]:
     """Submit an extracted dump file to a Cortex analyzer (Issue #1550)."""
+    from orochi.website.integrity import verify_dump_for_use
     from orochi.website.tlp import THEHIVE_TLP, guard_external_export
 
+    verify_dump_for_use(dump, user=user)
     guard_external_export(dump.tlp, "Cortex", user=user, target=f"dump:{dump.index}", analyzer=analyzer_id)
     if tlp is None:
         tlp = THEHIVE_TLP.get(dump.tlp, 2)

@@ -13,9 +13,21 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+class DumpIntegrityError(ValueError):
+    """Raised when one or more dumps fail their required integrity verification.
+
+    ``public_message`` is the text for API and UI responses: it names dumps and hashes, never server paths.
+    """
+
+    def __init__(self, public_message: str):
+        super().__init__(public_message)
+        self.public_message = public_message
 
 
 def sha256_of(path: str | Path, block_size: int = 1024 * 1024) -> str:
@@ -56,29 +68,101 @@ def record_image(dump, user_pk=None) -> None:
     )
 
 
-def verify_dump(dump, user=None):
-    """Re-hash the memory image and the kept original upload; record and return the check."""
+def reuse_seconds() -> int:
+    """How long a successful verification may be reused for unchanged files; 0 hashes every time."""
+    from orochi.website.runtime_settings import _get
+
+    try:
+        return max(0, int(_get("INTEGRITY_REUSE_MINUTES", 60))) * 60
+    except (TypeError, ValueError):
+        return 3600
+
+
+def _file_state(path: str | Path) -> list:
+    """What changes when a file is written or replaced; ``ctime`` also reveals a ``touch`` that restores ``mtime``."""
+    st = os.stat(path)
+    return [str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def _evidence_state(dump, image: str) -> list:
+    """State of the files of ``dump`` and their reference hashes: a verification holds while it does not change."""
+    state = [dump.sha256, dump.received_sha256, _file_state(image)]
+    if dump.original_path:
+        state.append(_file_state(dump.original_path))
+    return state
+
+
+def _reusable_check(dump, user):
+    """Record a check based on the last full verification, or ``None`` when the files must be hashed again."""
+    from django.core.cache import cache
+
     from orochi.website.models import IntegrityCheck
     from orochi.website.storage import ensure_local_dump_path
 
+    if not dump.sha256 or not reuse_seconds():
+        return None
+    try:
+        known = cache.get(f"integrity-verified:{dump.pk}")
+        if not known or known["state"] != _evidence_state(dump, ensure_local_dump_path(dump)):
+            return None
+    except Exception as exc:  # hashing again is always a correct answer
+        logger.debug("No reusable verification for dump %s: %s", dump.pk, exc)
+        return None
+    full = IntegrityCheck.objects.filter(pk=known["check"], dump=dump, kind="verify", ok=True).first()
+    if full is None or full.actual_sha256.lower() != dump.sha256.lower():
+        return None
+    return IntegrityCheck.objects.create(
+        dump=dump,
+        kind="verify",
+        user=user,
+        target=full.target,
+        expected_sha256=dump.sha256,
+        actual_sha256=full.actual_sha256,
+        ok=True,
+        detail=f"files unchanged since the full verification #{full.pk} of {full.checked_at.isoformat()}",
+    )
+
+
+def verify_dump(dump, user=None, *, reuse: bool = False):
+    """Re-hash the memory image and the kept original upload; record and return the check.
+
+    With ``reuse`` (analysis and exports) a full verification of the last ``INTEGRITY_REUSE_MINUTES`` is enough while
+    the files have not been touched: a batch of plugins would otherwise read a multi-gigabyte image once per plugin.
+    """
+    from django.core.cache import cache
+
+    from orochi.website.models import IntegrityCheck
+    from orochi.website.storage import ensure_local_dump_path
+
+    if reuse and (check := _reusable_check(dump, user)) is not None:
+        return check
+
     problems, details = [], []
+    state = None
     try:
         image = ensure_local_dump_path(dump)
+        state = _evidence_state(dump, image)  # before hashing: a change during the read is noticed next time
         actual = sha256_of(image)
         details.append(f"image {Path(image).name}: {actual}")
-        if dump.sha256 and actual != dump.sha256:
+        if not dump.sha256:
+            problems.append("no reference SHA-256 is recorded for the memory image")
+        elif actual.lower() != dump.sha256.lower():
             problems.append(f"memory image hash {actual} differs from the recorded {dump.sha256}")
     except Exception as exc:
         actual = ""
-        problems.append(f"memory image not readable: {exc}")
+        logger.error("Memory image of dump %s not readable: %s", dump.pk, exc)
+        problems.append("memory image not readable")
     if dump.original_path:
-        if Path(dump.original_path).is_file():
+        try:
             original = sha256_of(dump.original_path)
             details.append(f"original {Path(dump.original_path).name}: {original}")
-            if dump.received_sha256 and original != dump.received_sha256:
+            if not dump.received_sha256:
+                problems.append("no reference SHA-256 is recorded for the original upload")
+            elif original.lower() != dump.received_sha256.lower():
                 problems.append(f"original upload hash {original} differs from the one received {dump.received_sha256}")
-        else:
-            problems.append("the original upload kept on receipt is missing")
+        except Exception as exc:
+            logger.error("Original upload of dump %s not readable: %s", dump.pk, exc)
+            problems.append("original upload not readable")
     check = IntegrityCheck.objects.create(
         dump=dump,
         kind="verify",
@@ -89,12 +173,43 @@ def verify_dump(dump, user=None):
         ok=not problems,
         detail="\n".join(problems or details),
     )
+    if not problems and state and reuse_seconds():
+        cache.set(f"integrity-verified:{dump.pk}", {"check": check.pk, "state": state}, reuse_seconds())
     if problems:
         logger.error("Integrity check failed for dump %s: %s", dump.pk, "; ".join(problems))
         try:
             from orochi.website.notifier import notify_dump_users
 
             notify_dump_users(dump, "INTEGRITY CHECK FAILED: " + "; ".join(problems), kind="dump")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Could not notify users about integrity failure for dump %s: %s", dump.pk, exc)
     return check
+
+
+def verify_dumps(dumps, user=None):
+    """Verify each distinct dump and raise after recording all checks if any fail."""
+    checks = []
+    failures = []
+    seen = set()
+    for dump in dumps:
+        if dump.pk in seen:
+            continue
+        seen.add(dump.pk)
+        check = verify_dump(dump, user=user, reuse=True)
+        checks.append(check)
+        if not check.ok:
+            failures.append(f"{dump.name} ({dump.index}): {check.detail or 'integrity verification failed'}")
+    if failures:
+        raise DumpIntegrityError("Evidence integrity verification failed: " + "; ".join(failures))
+    return checks
+
+
+def verify_dump_for_use(dump, user=None):
+    """Verify one dump before analysis or export and raise on a failed check."""
+    return verify_dumps([dump], user=user)[0]
+
+
+def verify_case_dumps(case, user=None):
+    """Verify every distinct dump attached to a case before exporting its evidence."""
+    evidences = case.evidences.select_related("dump").filter(dump__isnull=False)
+    return verify_dumps((evidence.dump for evidence in evidences), user=user)

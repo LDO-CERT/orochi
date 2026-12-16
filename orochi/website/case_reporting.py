@@ -93,13 +93,15 @@ def _collect_artefact_timeline(case: Case, dumps: list, *, include_manual: bool 
     return entries
 
 
-def export_case_to_markdown(case: Case) -> str:
+def export_case_to_markdown(case: Case, user=None) -> str:
     """Generate a structured Markdown incident response and technical report for a Case (Issue #1540)."""
     import volatility3
 
+    from orochi.website.integrity import verify_case_dumps
     from orochi.website.models import DumpIOC, Result, ResultRun
     from orochi.website.tlp import effective_case_pap, effective_case_tlp, pap_label, tlp_label
 
+    verify_case_dumps(case, user=user)
     dumps = _collect_case_dumps(case)
     vol_version = getattr(volatility3, "__version__", "unknown")
     marking = f"{tlp_label(effective_case_tlp(case))} · {pap_label(effective_case_pap(case))}"
@@ -260,9 +262,9 @@ def export_case_to_markdown(case: Case) -> str:
     return "\n".join(lines)
 
 
-def export_case_to_html(case: Case) -> str:
+def export_case_to_html(case: Case, user=None) -> str:
     """Generate a styled HTML document for a Case."""
-    md_content = export_case_to_markdown(case)
+    md_content = export_case_to_markdown(case, user=user)
     html_body = markdown.markdown(md_content, extensions=["tables", "fenced_code"])
 
     from orochi.website.tlp import effective_case_tlp, tlp_label
@@ -333,7 +335,7 @@ def export_case_to_html(case: Case) -> str:
 </html>"""
 
 
-def export_case_to_pdf(case: Case) -> bytes:
+def export_case_to_pdf(case: Case, user=None) -> bytes:
     """Compile Case HTML report into a professional PDF via WeasyPrint."""
     try:
         import weasyprint
@@ -343,12 +345,17 @@ def export_case_to_pdf(case: Case) -> bytes:
             "PDF generation requires WeasyPrint and system libraries (libpango-1.0-0, libglib2.0-0). "
             "Please ensure system dependencies are installed or export as HTML / Markdown."
         ) from exc
-    html_content = export_case_to_html(case)
+    html_content = export_case_to_html(case, user=user)
     return weasyprint.HTML(string=html_content).write_pdf()
 
 
-def export_case_to_stix(case: Case) -> str:
+def export_case_to_stix(case: Case, user=None) -> str:
     """Generate an OASIS STIX 2.1 JSON bundle from Case findings, evidences, and observables."""
+    import ipaddress
+
+    from orochi.website.integrity import verify_case_dumps
+
+    verify_case_dumps(case, user=user)
     objects = []
 
     identity = stix2.Identity(
@@ -359,6 +366,7 @@ def export_case_to_stix(case: Case) -> str:
     objects.append(identity)
 
     report_refs = [identity.id]
+    evidence_refs = {}
 
     # Map Evidence and IOCs
     for evidence in case.evidences.all():
@@ -374,6 +382,7 @@ def export_case_to_stix(case: Case) -> str:
             )
             objects.append(file_obj)
             report_refs.append(file_obj.id)
+            evidence_refs[evidence.pk] = file_obj.id
         elif dump.md5:
             file_obj = stix2.File(
                 hashes={"MD5": dump.md5},
@@ -381,20 +390,50 @@ def export_case_to_stix(case: Case) -> str:
             )
             objects.append(file_obj)
             report_refs.append(file_obj.id)
+            evidence_refs[evidence.pk] = file_obj.id
 
-    # Map Findings to STIX Indicators / Attack Patterns
-    for finding in case.findings.all():
-        indicator = stix2.Indicator(
-            name=f"Finding #{finding.pk}: {finding.severity} Severity",
-            description=finding.note or f"Forensic finding in case {case.name}",
-            pattern="[file:hashes.'SHA-256' = '0000000000000000000000000000000000000000000000000000000000000000']"
-            if not finding.mitre_attack_technique
-            else f"[process:name = '{finding.mitre_attack_technique}']",
-            pattern_type="stix",
-            created_by_ref=identity.id,
-        )
-        objects.append(indicator)
-        report_refs.append(indicator.id)
+    # Map Findings to actual evidence observables and ATT&CK patterns.
+    from orochi.website.ioc import _escape_stix_pattern_value, _iocs_from_row
+
+    pattern_paths = {
+        "hash_sha256": "file:hashes.'SHA-256'",
+        "hash_md5": "file:hashes.'MD5'",
+        "domain": "domain-name:value",
+        "url": "url:value",
+    }
+
+    for finding in case.findings.select_related("evidence").all():
+        related_refs = []
+        finding_indicators = []
+        if finding.evidence_id in evidence_refs:
+            related_refs.append(evidence_refs[finding.evidence_id])
+
+        evidence = finding.evidence
+        row = evidence.result_row if evidence and isinstance(evidence.result_row, dict) else {}
+        row_iocs = _iocs_from_row(evidence.plugin or "", row) if evidence else []
+        for ioc_type, raw_value, _ in row_iocs:
+            if ioc_type == "ip":
+                try:
+                    ip_version = ipaddress.ip_address(raw_value).version
+                except ValueError:
+                    continue
+                pattern_path = "ipv6-addr:value" if ip_version == 6 else "ipv4-addr:value"
+            else:
+                pattern_path = pattern_paths.get(ioc_type)
+            if pattern_path is None:
+                continue
+
+            indicator = stix2.Indicator(
+                name=f"Finding #{finding.pk} observable: {raw_value}",
+                description=finding.note or f"Observable from evidence in case {case.name}",
+                pattern=f"[{pattern_path} = '{_escape_stix_pattern_value(raw_value)}']",
+                pattern_type="stix",
+                created_by_ref=identity.id,
+            )
+            objects.append(indicator)
+            report_refs.append(indicator.id)
+            related_refs.append(indicator.id)
+            finding_indicators.append(indicator)
 
         if finding.mitre_attack_technique:
             attack_pattern = stix2.AttackPattern(
@@ -409,14 +448,26 @@ def export_case_to_stix(case: Case) -> str:
             )
             objects.append(attack_pattern)
             report_refs.append(attack_pattern.id)
+            related_refs.append(attack_pattern.id)
 
-            relationship = stix2.Relationship(
-                relationship_type="indicates",
-                source_ref=indicator.id,
-                target_ref=attack_pattern.id,
+            for indicator in finding_indicators:
+                relationship = stix2.Relationship(
+                    relationship_type="indicates",
+                    source_ref=indicator.id,
+                    target_ref=attack_pattern.id,
+                )
+                objects.append(relationship)
+                report_refs.append(relationship.id)
+
+        if related_refs:
+            finding_note = stix2.Note(
+                abstract=f"Case Finding #{finding.pk}",
+                content=f"{finding.severity}: {finding.note or f'Forensic finding in case {case.name}'}",
+                created_by_ref=identity.id,
+                object_refs=list(dict.fromkeys(related_refs)),
             )
-            objects.append(relationship)
-            report_refs.append(relationship.id)
+            objects.append(finding_note)
+            report_refs.append(finding_note.id)
 
     # Map Forensic Nodes (from Feature 2)
     for node in case.graph_nodes.filter(is_malicious=True)[:100]:

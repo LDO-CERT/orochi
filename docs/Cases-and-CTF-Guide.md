@@ -6,29 +6,36 @@ _End-to-End Investigation Management, External IR Integrations, and Graded CTF T
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Case Management Workflow](#case-management-workflow)
-  - [1. Creating, Editing & Changing Case Status](#1-creating-editing--changing-case-status)
-  - [2. Collaboration & Access Control](#2-collaboration--access-control)
-  - [3. Collecting Evidence & Promoting Findings](#3-collecting-evidence--promoting-findings)
-  - [4. MITRE ATT&CK Coverage Matrix & Navigator Export](#4-mitre-attck-coverage-matrix--navigator-export)
-  - [5. Multi-Host Graph, Timeline & Real-Time Presence](#5-multi-host-graph-timeline--real-time-presence)
-- [Case Reporting & External Integrations](#case-reporting--external-integrations)
-  - [Interactive Case Report Modal & AI Summaries](#interactive-case-report-modal--ai-summaries)
-  - [Multi-Format Export (Case Bundle, PDF, Markdown, HTML, STIX 2.1)](#multi-format-export-case-bundle-pdf-markdown-html-stix-21)
-  - [TheHive 5 & SIEM Forwarding](#thehive-5--siem-forwarding)
-  - [CAPE / Cuckoo Sandbox Submission](#cape--cuckoo-sandbox-submission)
-- [CTF Challenge Mode (Graded Training Exercises)](#ctf-challenge-mode-graded-training-exercises)
-  - [Roles & Permissions in CTF Mode](#roles--permissions-in-ctf-mode)
-  - [Instructor Walkthrough (Case Owner / Superuser)](#instructor-walkthrough-case-owner--superuser)
-  - [Forensic Discovery Mode (Ground Truth vs. Discovery)](#forensic-discovery-mode-ground-truth-vs-discovery)
-  - [Published Challenges & Private Participant Cases](#published-challenges--private-participant-cases)
-  - [Solver Walkthrough (Students & Collaborators)](#solver-walkthrough-students--collaborators)
-  - [Scoring, IR Metrics, Hints & Anti-Brute-Force Rules](#scoring-ir-metrics-hints--anti-brute-force-rules)
-  - [YAML / JSON Scenario Import & Export](#yaml--json-scenario-import--export)
-  - [Real-Time WebSocket Leaderboard](#real-time-websocket-leaderboard)
-  - [Scoreboard Page & ATT&CK Progress](#scoreboard-page--attck-progress)
-  - [Managing CTF Challenges via Django Admin & REST API](#managing-ctf-challenges-via-django-admin--rest-api)
+- [Orochi Cases \& CTF Mode Guide](#orochi-cases--ctf-mode-guide)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+  - [Case Management Workflow](#case-management-workflow)
+    - [1. Creating, Editing \& Changing Case Status](#1-creating-editing--changing-case-status)
+    - [2. Collaboration \& Access Control](#2-collaboration--access-control)
+    - [3. Collecting Evidence \& Promoting Findings](#3-collecting-evidence--promoting-findings)
+    - [4. MITRE ATT\&CK Coverage Matrix \& Navigator Export](#4-mitre-attck-coverage-matrix--navigator-export)
+    - [5. Multi-Host Graph, Timeline \& Real-Time Presence](#5-multi-host-graph-timeline--real-time-presence)
+  - [Case Reporting \& External Integrations](#case-reporting--external-integrations)
+    - [Interactive Case Report Modal \& AI Summaries](#interactive-case-report-modal--ai-summaries)
+    - [Multi-Format Export (Case Bundle, PDF, Markdown, HTML, STIX 2.1)](#multi-format-export-case-bundle-pdf-markdown-html-stix-21)
+    - [Case Bundle (`.orochi.zip`) Export \& Import](#case-bundle-orochizip-export--import)
+    - [Investigation Timeline](#investigation-timeline)
+    - [Cortex Analyzers on Extracted Files](#cortex-analyzers-on-extracted-files)
+    - [TheHive 5 \& SIEM Forwarding](#thehive-5--siem-forwarding)
+    - [CAPE / Cuckoo Sandbox Submission](#cape--cuckoo-sandbox-submission)
+  - [CTF Challenge Mode (Graded Training Exercises)](#ctf-challenge-mode-graded-training-exercises)
+    - [Roles \& Permissions in CTF Mode](#roles--permissions-in-ctf-mode)
+    - [Instructor Walkthrough (Case Owner / Superuser)](#instructor-walkthrough-case-owner--superuser)
+    - [Forensic Discovery Mode (Ground Truth vs. Discovery)](#forensic-discovery-mode-ground-truth-vs-discovery)
+      - [Limits on regex criteria](#limits-on-regex-criteria)
+      - [Authoring Ground Truth via Golden Case](#authoring-ground-truth-via-golden-case)
+    - [Published Challenges \& Private Participant Cases](#published-challenges--private-participant-cases)
+    - [Solver Walkthrough (Students \& Collaborators)](#solver-walkthrough-students--collaborators)
+    - [Scoring, IR Metrics, Hints \& Anti-Brute-Force Rules](#scoring-ir-metrics-hints--anti-brute-force-rules)
+    - [YAML / JSON Scenario Import \& Export](#yaml--json-scenario-import--export)
+    - [Real-Time WebSocket Leaderboard](#real-time-websocket-leaderboard)
+    - [Scoreboard Page \& ATT\&CK Progress](#scoreboard-page--attck-progress)
+    - [Managing CTF Challenges via Django Admin \& REST API](#managing-ctf-challenges-via-django-admin--rest-api)
 
 ---
 
@@ -116,7 +123,7 @@ Click **Generate Report** in the case header (`POST /case_report/<pk>`) to rende
 
 ### Multi-Format Export (Case Bundle, PDF, Markdown, HTML, STIX 2.1)
 
-The **MITRE ATT&CK Navigator layer** (`/case_mitre_export/<pk>`) uses the `ics-attack` domain when the case's techniques are all ATT&CK for ICS (`T08xx`), `enterprise-attack` otherwise.
+The **MITRE ATT&CK Navigator layer** (`/case_mitre_export/<pk>`) uses the `ics-attack` domain when the case's techniques are all ATT&CK for ICS (`T08xx`), `enterprise-attack` otherwise. A layer has a single domain: a case with techniques of both shows two downloads, one per domain (`?domain=enterprise-attack` and `?domain=ics-attack`).
 
 Reports (PDF, Markdown, HTML) contain the executive summary, a **Scope** table (dump names, OS, MD5/SHA-256, banner), the findings, the **IOCs** extracted from the case's dumps, a **Forensic Timeline** in artefact time (process creation, connections, manual entries) and a **Technical Appendix** (plugins run with status and parameters, Volatility version). The REST API exports them:
 
@@ -233,12 +240,12 @@ Every key of the criteria must match (logical AND), so a regex can be combined w
 
 A regex is matched case-insensitively with the Python `regex` module, with Python `re` syntax and a per-search timeout (`OROCHI_REGEX_TIMEOUT_MS`, default 50 ms; a pattern that times out 3 times is disabled in that worker). To keep a badly written pattern from hanging the matcher, Orochi checks it when the objective is saved:
 
-| Rule | Example refused | Example accepted |
-| :--- | :--- | :--- |
-| At most **256 characters**. | a 300-character pattern | — |
-| It must compile. | `(` | `flag\{[a-z0-9_]+\}` |
-| No unbounded quantifier (`+`, `*`, `{n,}`) inside another quantifier. | `^(a+)+$`, `(\w+\s)+x`, `(a*)*`, `(\d{1,3}\.)+` | `(evil\|bad)+\.exe`, `.*mimikatz.*` |
-| Nested bounded quantifiers: the product of their maximum counts must not exceed **1000**. | `(a{1,100}){1,100}` (10,000) | `(\d{1,3}\.){3}\d{1,3}` (3 × 3), `([0-9a-f]{2}:){5}[0-9a-f]{2}` |
+| Rule                                                                                      | Example refused                                 | Example accepted                                                |
+| :---------------------------------------------------------------------------------------- | :---------------------------------------------- | :-------------------------------------------------------------- |
+| At most **256 characters**.                                                               | a 300-character pattern                         | —                                                               |
+| It must compile.                                                                          | `(`                                             | `flag\{[a-z0-9_]+\}`                                            |
+| No unbounded quantifier (`+`, `*`, `{n,}`) inside another quantifier.                     | `^(a+)+$`, `(\w+\s)+x`, `(a*)*`, `(\d{1,3}\.)+` | `(evil\|bad)+\.exe`, `.*mimikatz.*`                             |
+| Nested bounded quantifiers: the product of their maximum counts must not exceed **1000**. | `(a{1,100}){1,100}` (10,000)                    | `(\d{1,3}\.){3}\d{1,3}` (3 × 3), `([0-9a-f]{2}:){5}[0-9a-f]{2}` |
 
 A pattern that breaks a rule is refused with a message that says why ("The regex nests quantifiers (e.g. (a+)+) ..."):
 
@@ -318,27 +325,27 @@ Connected analysts receive live leaderboard updates over WebSockets at `wss://<h
 - **Django Admin**: Superusers can manage questions, hints, discovery objectives, and audit read-only submissions under **CTF -> CTF questions / CTF objectives / CTF submissions / CTF discovery submissions** (served by the dedicated `orochi.ctf` app, which can be toggled via `ENABLE_CTF_APP` in settings/environment).
 - **REST API** (supports both Session auth and `Authorization: Bearer oro_...`):
 
-| Method   | Endpoint                                             | Who               | Description                                                                                         |
-| :------- | :--------------------------------------------------- | :---------------- | :-------------------------------------------------------------------------------------------------- |
-| `GET`    | `/api/cases/{id}/ctf/questions`                      | Case members      | List questions, solve state, and hints (`hint_text` is `null` until unlocked unless manager).       |
-| `POST`   | `/api/cases/{id}/ctf/questions`                      | Owner / Superuser | Create a question (with optional `hints`) and enable `is_ctf=True`. Returns `403` for non-managers. |
-| `DELETE` | `/api/cases/{id}/ctf/questions/{question_id}`        | Owner / Superuser | Delete a question. Returns `403` for non-managers.                                                  |
-| `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit` | Case members      | Submit an answer (`{"answer": "..."}`). Returns `429` if throttled.                                 |
-| `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`         | Case members      | Unlock a hint and reveal `hint_text`.                                                               |
-| `GET`    | `/api/cases/{id}/ctf/objectives`                     | Case members      | List discovery objectives (`criteria` is `null` for non-managers).                                  |
-| `POST`   | `/api/cases/{id}/ctf/objectives`                     | Owner / Superuser | Create a ground-truth discovery objective. `400` for an unknown `entity_type` or an unsafe regex ([limits](#limits-on-regex-criteria)). |
-| `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`      | Owner / Superuser | Delete a discovery objective.                                                                       |
-| `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`      | Owner / Superuser | Golden Case: promote existing Case Evidences & linked MITRE Findings into discovery objectives.     |
-| `POST`   | `/api/cases/{id}/ctf/discoveries/submit`             | Case members      | Submit a Volatility plugin row or `evidence_id` (plus optional `submitted_mitre`) for evaluation.   |
-| `GET`    | `/api/cases/{id}/ctf/metrics`                        | Case members      | Retrieve the caller's IR quality metrics (`tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`).     |
-| `PATCH`  | `/api/cases/{id}/ctf/settings`                       | Owner / Superuser | Update `ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring` and `ctf_published`. |
-| `GET`    | `/api/cases/{id}/ctf/scenario/export`                | Owner / Superuser | Export CTF scenario (`?format=yaml\|json`).                                                         |
-| `POST`   | `/api/cases/{id}/ctf/scenario/import`                | Owner / Superuser | Import a YAML or JSON CTF scenario (all or nothing; `400` with the reason when an item is invalid). |
-| `GET`    | `/api/cases/{id}/ctf/leaderboard`                    | Case members      | Retrieve ranked combined leaderboard (including Precision, Recall, F1, and First Blood counts).     |
-| `POST`   | `/api/cases/{id}/ctf/objective-hints/{hint_id}/unlock` | Case members and participants | Unlock a discovery objective hint; its cost is deducted when the objective is discovered. |
-| `GET`    | `/api/cases/{id}/ctf/attack-progress`                | Case members and participants | ATT&CK progress (`{"blind": true}` in Competition mode for non-managers).               |
-| `GET`    | `/api/cases/ctf/challenges`                          | Authenticated users | Published challenges, with `private_case_id` when already started.                                |
-| `POST`   | `/api/cases/ctf/challenges/{id}/start`               | Authenticated users | Create (or return) the private participant case and share the challenge dumps.                    |
+| Method   | Endpoint                                               | Who                           | Description                                                                                                                             |
+| :------- | :----------------------------------------------------- | :---------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/cases/{id}/ctf/questions`                        | Case members                  | List questions, solve state, and hints (`hint_text` is `null` until unlocked unless manager).                                           |
+| `POST`   | `/api/cases/{id}/ctf/questions`                        | Owner / Superuser             | Create a question (with optional `hints`) and enable `is_ctf=True`. Returns `403` for non-managers.                                     |
+| `DELETE` | `/api/cases/{id}/ctf/questions/{question_id}`          | Owner / Superuser             | Delete a question. Returns `403` for non-managers.                                                                                      |
+| `POST`   | `/api/cases/{id}/ctf/questions/{question_id}/submit`   | Case members                  | Submit an answer (`{"answer": "..."}`). Returns `429` if throttled.                                                                     |
+| `POST`   | `/api/cases/{id}/ctf/hints/{hint_id}/unlock`           | Case members                  | Unlock a hint and reveal `hint_text`.                                                                                                   |
+| `GET`    | `/api/cases/{id}/ctf/objectives`                       | Case members                  | List discovery objectives (`criteria` is `null` for non-managers).                                                                      |
+| `POST`   | `/api/cases/{id}/ctf/objectives`                       | Owner / Superuser             | Create a ground-truth discovery objective. `400` for an unknown `entity_type` or an unsafe regex ([limits](#limits-on-regex-criteria)). |
+| `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`        | Owner / Superuser             | Delete a discovery objective.                                                                                                           |
+| `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`        | Owner / Superuser             | Golden Case: promote existing Case Evidences & linked MITRE Findings into discovery objectives.                                         |
+| `POST`   | `/api/cases/{id}/ctf/discoveries/submit`               | Case members                  | Submit a Volatility plugin row or `evidence_id` (plus optional `submitted_mitre`) for evaluation.                                       |
+| `GET`    | `/api/cases/{id}/ctf/metrics`                          | Case members                  | Retrieve the caller's IR quality metrics (`tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`).                                         |
+| `PATCH`  | `/api/cases/{id}/ctf/settings`                         | Owner / Superuser             | Update `ctf_mode`, `ctf_fp_penalty`, `ctf_first_blood_bonus`, `ctf_dynamic_scoring` and `ctf_published`.                                |
+| `GET`    | `/api/cases/{id}/ctf/scenario/export`                  | Owner / Superuser             | Export CTF scenario (`?format=yaml\|json`).                                                                                             |
+| `POST`   | `/api/cases/{id}/ctf/scenario/import`                  | Owner / Superuser             | Import a YAML or JSON CTF scenario (all or nothing; `400` with the reason when an item is invalid).                                     |
+| `GET`    | `/api/cases/{id}/ctf/leaderboard`                      | Case members                  | Retrieve ranked combined leaderboard (including Precision, Recall, F1, and First Blood counts).                                         |
+| `POST`   | `/api/cases/{id}/ctf/objective-hints/{hint_id}/unlock` | Case members and participants | Unlock a discovery objective hint; its cost is deducted when the objective is discovered.                                               |
+| `GET`    | `/api/cases/{id}/ctf/attack-progress`                  | Case members and participants | ATT&CK progress (`{"blind": true}` in Competition mode for non-managers).                                                               |
+| `GET`    | `/api/cases/ctf/challenges`                            | Authenticated users           | Published challenges, with `private_case_id` when already started.                                                                      |
+| `POST`   | `/api/cases/ctf/challenges/{id}/start`                 | Authenticated users           | Create (or return) the private participant case and share the challenge dumps.                                                          |
 
 See [API Guide — Graded Exercise / CTF Mode](API-Guide.md#graded-exercise--ctf-mode) for full JSON request and response examples.
 

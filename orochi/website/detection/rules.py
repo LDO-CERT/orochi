@@ -49,11 +49,41 @@ class DetectionResult:
 # =====================================================================
 # 1. Parent-Process Incoherence Rule
 # =====================================================================
+def _orphan_finding(p: dict[str, Any], name: str, expected: str, scanned: bool) -> DetectionResult:
+    """Finding for a system process whose parent, fixed and long-lived, is in no process list."""
+    pid, ppid = p.get("PID"), p.get("PPID")
+    where = "pslist nor in psscan" if scanned else "pslist (psscan has not been run)"
+    return DetectionResult(
+        rule_id="PROC_ORPHAN_SYSTEM_PROCESS",
+        rule_name="System Process Without Its Expected Parent",
+        category="Process Tree",
+        severity="Medium" if scanned else "Low",
+        score=20 if scanned else 10,
+        mitre_technique="T1036.005 - Masquerading: Match Legitimate Name",
+        description=(
+            f"{name} (PID {pid}) should be a child of {expected}, which runs as long as the system does, "
+            f"but its parent (PID {ppid}) is not in {where}."
+        ),
+        evidence_snippet=f"Process: {name} (PID {pid}) | Missing parent PPID {ppid} | Expected: {expected}",
+        entity=f"{name} (PID {pid})",
+        raw_data=p,
+    )
+
+
+def _started_after(parent: dict[str, Any], child: dict[str, Any]) -> bool:
+    """True when ``parent`` is younger than ``child``: its PID was reused, it is not the parent."""
+    parent_time, child_time = _parse_create_time(parent.get("CreateTime")), _parse_create_time(child.get("CreateTime"))
+    return bool(parent_time and child_time and parent_time > child_time)
+
+
 def evaluate_parent_child_incoherence(
-    processes: list[dict[str, Any]],
+    processes: list[dict[str, Any]], scanned: list[dict[str, Any]] | None = None
 ) -> list[DetectionResult]:
     """
     Validates Windows process lineage constraints (svchost, lsass, services, smss).
+
+    ``scanned`` are the psscan rows, if any: a parent found only there has exited or was missed by pslist, which is
+    too weak to report.
     """
     findings = []
     # Windows XP / 2003 have no wininit.exe: lsass.exe and services.exe are started by winlogon.exe there
@@ -71,6 +101,21 @@ def evaluate_parent_child_incoherence(
         pid = p.get("PID")
         ppid = p.get("PPID")
         parent = proc_by_pid.get(ppid)
+        if parent and _started_after(parent, p):
+            parent = None
+
+        # Only processes whose parent never exits: explorer.exe, csrss.exe or wininit.exe are normally orphans
+        expected = {
+            "svchost.exe": "services.exe",
+            "services.exe": " or ".join(sorted(session_parents)),
+            "lsass.exe": " or ".join(sorted(session_parents)),
+        }.get(name)
+        # PID 0 (Idle) and 4 (System) always exist, listed or not
+        if expected and ppid not in (None, 0, 4) and not parent and not _is_terminated_process(p):
+            if not any(s.get("PID") == ppid and not _started_after(s, p) for s in scanned or []):
+                findings.append(_orphan_finding(p, name, expected, bool(scanned)))
+            continue
+
         parent_name = (
             (parent.get("ImageFileName") or parent.get("Process") or "Unknown").lower()
             if parent
@@ -195,7 +240,6 @@ TYPOSQUAT_NAMES = {
     "csrsss.exe",
     "explorerr.exe",
     "taskmngr.exe",
-    "iexplore.exe",
 }
 
 
@@ -314,15 +358,6 @@ def _is_non_leader_thread(row: dict[str, Any]) -> bool:
         return str(tid).strip() != str(pid).strip()
 
 
-def _has_kernel_object_evidence(row: dict[str, Any]) -> bool:
-    """Return True only when the row carries explicit kernel-object linkage/offset evidence."""
-    for key in ("Offset", "Offset(V)", "Offset(P)", "OFFSET (P)", "OFFSET (V)"):
-        val = row.get(key)
-        if val is not None and str(val).strip() not in {"", "-", "N/A", "None", "0", "0x0"}:
-            return True
-    return False
-
-
 def evaluate_dkom_unlinked(pslist: list[dict[str, Any]], psscan: list[dict[str, Any]]) -> list[DetectionResult]:
     """
     Identifies hidden / unlinked processes discovered in memory pool scan (psscan) but missing from pslist.
@@ -347,11 +382,6 @@ def evaluate_dkom_unlinked(pslist: list[dict[str, Any]], psscan: list[dict[str, 
             continue
 
         name = p.get("ImageFileName") or p.get("COMM") or p.get("Comm") or p.get("Process") or "Unknown"
-        mitre = (
-            "T1014 - Rootkit: Direct Kernel Object Manipulation"
-            if _has_kernel_object_evidence(p)
-            else "T1564 - Hide Artifacts"
-        )
         offset_display = p.get("Offset") or p.get("Offset(V)") or p.get("Offset(P)") or p.get("OFFSET (P)") or "-"
         findings.append(
             DetectionResult(
@@ -360,7 +390,9 @@ def evaluate_dkom_unlinked(pslist: list[dict[str, Any]], psscan: list[dict[str, 
                 category="Stealth / DKOM",
                 severity="Critical",
                 score=50,
-                mitre_technique=mitre,
+                # Not T1014: a scan row only locates the process. It does not show that its list entry was unlinked
+                # (smear or an interrupted list walk look the same) (#1662)
+                mitre_technique="T1564 - Hide Artifacts",
                 description=(
                     f"Process '{name}' (PID {pid}) was found by physical memory scan (psscan) "
                     "while alive, but is absent from the active process list (pslist)."
