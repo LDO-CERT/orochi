@@ -63,6 +63,7 @@ from volatility3.framework.configuration.requirements import (
 from volatility3.framework.symbols import intermed
 
 from orochi.utils.symbol_sources import get_path_from_banner  # noqa: F401  (re-exported)
+from orochi.utils.volatility_memory import releases_volatility_memory
 from orochi.website.defaults import (
     CANCELLED_BY_ADMIN,
     CANCELLED_BY_USER,
@@ -583,6 +584,7 @@ class CancellableProgress(cli.MuteProgress):
             raise RunCancelledError(f"run {self._run.number} cancelled or superseded")
 
 
+@releases_volatility_memory
 def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=False):
     """
     Execute a single plugin on a dump with optional params.

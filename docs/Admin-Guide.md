@@ -592,6 +592,8 @@ docker compose run --rm django_wsgi python manage.py symbols_sync
 
 After a sync the new symbols are indexed once, in a separate process that saves its progress; a full Windows set takes several minutes. Analyses started in the meantime wait for the index, and the workers stay connected.
 
+Each worker process releases the memory of an analysis (memory layers and symbol tables) when the plugin ends, so its memory does not grow with the number of plugins run. A single plugin can still need a lot of memory on a large image.
+
 Dask pauses a worker that uses more than 80% of its `--memory-limit`. A paused worker receives no analysis and, if it stays idle and paused for about two minutes, the scheduler restarts it. Raise `--memory-limit` in the compose file if this happens often (**Operations** shows the paused workers).
 
 ![admin-update-plugins](images/042_admin_update_symbols.png)
