@@ -22,6 +22,7 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
   - [Upload Dump \& Folder Organization](#upload-dump--folder-organization)
     - [Folder Organization \& Autocomplete](#folder-organization--autocomplete)
     - [Evidence Integrity](#evidence-integrity)
+    - [TLP \& PAP marking](#tlp--pap-marking)
     - [Dump Lifecycle \& Available Actions](#dump-lifecycle--available-actions)
       - [Recycle Bin](#recycle-bin)
     - [Supported Formats](#supported-formats)
@@ -96,6 +97,7 @@ _Collaborative Memory Forensics and Threat Intelligence Platform_
     - [YARA Forensic Toolkit (Live Hunt, Artifact Scanning, MITRE Correlation \& Rule Generator)](#yara-forensic-toolkit-live-hunt-artifact-scanning-mitre-correlation--rule-generator)
   - [HEX Viewer](#hex-viewer)
   - [Interactive JSON Viewer](#interactive-json-viewer)
+  - [Detection Rules Hub (`/rules-hub/`)](#detection-rules-hub-rules-hub)
   - [Version Information](#version-information)
 
 
@@ -177,11 +179,11 @@ If none are selected, plugins can be executed manually later.
 ### Granular Roles and Execution Permissions
 Orochi enforces role-based execution boundaries (`Admin`, `Analyst`, `Reviewer`, and `ReadOnly`):
 
-| Role                                                 | Can do                                                                                                                                                                                                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Admin** (superuser/staff or `Admin` group)         | Everything, including the Django Admin, Symbols, plugin install and admin API endpoints.                                                                                                                                                    |
-| **Analyst** (default for users without a role group) | Upload, edit and delete the dumps they can see, run plugins whose minimum role is Analyst, work on cases.                                                                                                                                   |
-| **Reviewer**                                         | Open the dumps shared with them, create folders and cases, add evidence, findings and annotations; no upload, edit or delete of dumps and no plugin runs unless a plugin's minimum role is Reviewer or an Admin grants an override.         |
+| Role                                                 | Can do                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Admin** (superuser/staff or `Admin` group)         | Everything, including the Django Admin, Symbols, plugin install and admin API endpoints.                                                                                                                                                                      |
+| **Analyst** (default for users without a role group) | Upload, edit and delete the dumps they can see, run plugins whose minimum role is Analyst, work on cases.                                                                                                                                                     |
+| **Reviewer**                                         | Open the dumps shared with them, create folders and cases, add evidence, findings and annotations; no upload, edit or delete of dumps and no plugin runs unless a plugin's minimum role is Reviewer or an Admin grants an override.                           |
 | **ReadOnly**                                         | Browse shared dumps and the cases they collaborate on, and view `/playbooks` and `/watchlists` in Read-Only Mode; every create, edit, delete, or run action (including YARA Rules management at `/users/<username>/rules/`) is hidden and refused (HTTP 403). |
 
 - **Role Hierarchy**: Users assigned the **Analyst** role can execute standard analysis plugins (`PsList`, `NetScan`, `Malfind`, `Bash`, etc.). Intensive dumping plugins (such as `windows.dumpfiles.DumpFiles` and `windows.vadyarascan.VadYaraScan`) require **Admin** role or an explicit user override.
@@ -302,7 +304,7 @@ Orochi allows you to organize multiple memory dumps into collapsible folders in 
 
 When a dump is uploaded, Orochi hashes the file exactly as received (before extraction) and, after extraction, the memory image; an uploaded archive is also kept as received in the dump folder. **Verify Integrity** re-hashes the image and the kept original in the background and notifies you of the outcome; a mismatch is notified to everyone who can see the dump.
 
-Orochi also re-verifies the image before plugin analysis, AI narrative generation, external file analysis, and evidence-bearing exports or downloads. Missing reference hashes, unreadable files, or mismatches fail closed: analysis is blocked, exports are not produced, and the failed check is recorded and reported. Every check records its actor (the user or `system`) and time, is available from `GET /api/dumps/{index}/integrity`, and is included in the case bundle's custody log.
+Orochi also re-verifies the image before plugin analysis, AI narrative generation, external file analysis, and evidence-bearing exports or downloads. Missing reference hashes, unreadable files, or mismatches fail closed: analysis is blocked, exports are not produced, and the failed check is recorded and reported. A successful check is reused for up to 60 minutes (`INTEGRITY_REUSE_MINUTES`) while the files are unchanged, and the reuse is recorded too; **Verify Integrity** always hashes the files. Every check records its actor (the user or `system`) and time, is available from `GET /api/dumps/{index}/integrity`, and is included in the case bundle's custody log.
 
 ### TLP & PAP marking
 
@@ -418,7 +420,7 @@ Clicking the **Activity** button (at the right end of the top bar; below 640 px 
   - Volatility plugin analysis (`run_plugin`)
   - Maintenance & caching tasks (`TaskLog`)
 - **Task Details Inspection**: Click the info icon (`ℹ️`) on any active task to inspect execution runtime duration, assigned worker node, dump OS/index metadata, plugin parameters, and live logs in a formatted inspection modal.
-- **Kill / Cancel Task**: Users can safely cancel their own running tasks (and superusers can cancel any task) by clicking the cancel icon (`🚫`). Orochi aborts the Dask future immediately and marks the database status as cancelled, releasing worker threads.
+- **Kill / Cancel Task**: Users can safely cancel their own running tasks (and superusers can cancel any task) by clicking the cancel icon (`🚫`). The database status becomes cancelled at once and a queued plugin does not start. A plugin that is already computing stops at its next progress step; if it reports none, it runs to the end and its rows are discarded.
 - **Prioritize Queued Plugins**: A queued plugin task is shown with a clock badge. Click its upward-arrow action to move it ahead in the Dask queue; this does not interrupt tasks that are already running.
 - **Connected Workers**: View worker hostnames, CPU thread capacity, memory utilization, and busy/idle states.
 - **Task History & Rerun**: Review recent background operations and click **Retry** to re-submit supported failed or completed tasks. Active tasks cannot be submitted again.
@@ -739,14 +741,14 @@ Non-ReadOnly users can create, edit, and delete their own custom playbooks from 
 ### Workflow Playbooks
 A playbook can also be a **workflow**: a graph of blocks that runs on the dump while its plugins finish, so a later step can depend on what an earlier plugin found. Open the editor with **New Workflow** on `/playbooks`, or with the **Workflow** / **Graph** button of a playbook card (a plain playbook opens as *Start → Run plugins*, ready to be extended).
 
-| Block | What it does |
-| --- | --- |
-| **Start** | Where the workflow begins when the playbook is launched (or auto-run on upload) |
-| **Run plugins** | Queues the selected plugins; the next blocks run when all of them have finished. *Parameter from filtered values* passes the values kept by an earlier **Filter rows** block as a plugin parameter (e.g. `pid`) |
-| **Has result** | *yes* when the plugin stored at least N rows, otherwise *no* |
-| **Filter rows** | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks. A `regex` follows the same limits as Sigma `\|re` (checked by **Validate**) |
-| **If** | Compares the dump's risk score, its High/Critical triage findings, its malicious IOCs or its OS with a value |
-| **Run triage** · **Enrich IOCs** · **Notify** | Re-evaluate triage, enrich the dump's indicators, send you a notification (toast, plus e-mail / webhook / Slack per your preferences) |
+| Block                                         | What it does                                                                                                                                                                                                                                                      |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Start**                                     | Where the workflow begins when the playbook is launched (or auto-run on upload)                                                                                                                                                                                   |
+| **Run plugins**                               | Queues the selected plugins; the next blocks run when all of them have finished. *Parameter from filtered values* passes the values kept by an earlier **Filter rows** block as a plugin parameter (e.g. `pid`)                                                   |
+| **Has result**                                | *yes* when the plugin stored at least N rows, otherwise *no*                                                                                                                                                                                                      |
+| **Filter rows**                               | *yes* when at least one row of the plugin matches the condition on a column (`equals`, `contains`, `regex`, `greater than`, ...); its distinct values (max 20) go to the next blocks. A `regex` follows the same limits as Sigma `\|re` (checked by **Validate**) |
+| **If**                                        | Compares the dump's risk score, its High/Critical triage findings, its malicious IOCs or its OS with a value                                                                                                                                                      |
+| **Run triage** · **Enrich IOCs** · **Notify** | Re-evaluate triage, enrich the dump's indicators, send you a notification (toast, plus e-mail / webhook / Slack per your preferences)                                                                                                                             |
 
 Drag blocks from the left (or click them), connect an output to the input of the next block — conditions have a green **yes** and a red **no** output — and configure the selected block on the right. **Validate** checks the graph (one Start, installed plugins, no loops); **Save** stores it. Built-in workflows open read-only: **Duplicate to edit** saves a copy as your own playbook.
 

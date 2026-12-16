@@ -12,7 +12,8 @@ _Comprehensive REST API and Developer Integration Reference_
   - [Authentication](#authentication)
     - [Session Authentication](#session-authentication)
     - [Personal API Tokens (Bearer)](#personal-api-tokens-bearer)
-    - [Error Status Codes & Rate Limiting](#error-status-codes--rate-limiting)
+      - [Token Scopes \& Expiration (`APIToken`)](#token-scopes--expiration-apitoken)
+    - [Error Status Codes \& Rate Limiting](#error-status-codes--rate-limiting)
   - [Interactive API Documentation (Swagger \& ReDoc)](#interactive-api-documentation-swagger--redoc)
   - [API Endpoints Reference](#api-endpoints-reference)
     - [0. Authentication \& Tokens API (`/api/auth/`)](#0-authentication--tokens-api-apiauth)
@@ -23,6 +24,7 @@ _Comprehensive REST API and Developer Integration Reference_
       - [Flexible Folder \& Host Association](#flexible-folder--host-association)
       - [Secrets \& Credentials Extraction](#secrets--credentials-extraction)
       - [Forensic Behavioral Triage \& Risk Evaluation](#forensic-behavioral-triage--risk-evaluation)
+      - [Suppression rules (`/api/triage/suppressions/`)](#suppression-rules-apitriagesuppressions)
       - [Interactive Process Tree Visualization](#interactive-process-tree-visualization)
       - [Threat Intelligence \& IOC Extraction Hub](#threat-intelligence--ioc-extraction-hub)
       - [Forensic Timeline Stream API](#forensic-timeline-stream-api)
@@ -30,6 +32,7 @@ _Comprehensive REST API and Developer Integration Reference_
       - [Plugin Row Annotations](#plugin-row-annotations)
       - [AI First-Pass Forensic Triage Narrative](#ai-first-pass-forensic-triage-narrative)
       - [Sandbox Submission (CAPE / Cuckoo)](#sandbox-submission-cape--cuckoo)
+    - [3b. TLP \& PAP fields](#3b-tlp--pap-fields)
     - [4. Cases API (`/api/cases/`)](#4-cases-api-apicases)
       - [Cross-Dump Multi-Host Forensic Graph](#cross-dump-multi-host-forensic-graph)
       - [Unified Case Timeline Stream](#unified-case-timeline-stream)
@@ -52,6 +55,7 @@ _Comprehensive REST API and Developer Integration Reference_
     - [11. Users \& Roles API (`/api/users/`)](#11-users--roles-api-apiusers)
     - [12. Global Search API (`/api/search/`)](#12-global-search-api-apisearch)
     - [12b. Watchlists API (`/api/watchlists/`)](#12b-watchlists-api-apiwatchlists)
+    - [12c. Retro-Hunt API (`/api/hunts/`)](#12c-retro-hunt-api-apihunts)
     - [13. Admin API (`/api/admin/`)](#13-admin-api-apiadmin)
   - [Official Python Client \& CLI (`orochi-client`)](#official-python-client--cli-orochi-client)
   - [Python Integration Example](#python-integration-example)
@@ -997,7 +1001,7 @@ Maintained for backward compatibility and utility lookups:
 - **Universal Retry (`POST /api/tasks/{task_id}/retry`)**:
   Accepts a terminal `TaskLog` ID, `Result` ID (`result_<id>`), or `Dump` ID (`dump_<id>`). Already queued or running tasks are rejected to prevent duplicate execution.
 - **Priority (`POST /api/tasks/{task_id}/prioritize?priority=100`)**:
-  Reprioritizes only queued work. For a plugin result, queued futures are cancelled and re-submitted with the requested Dask priority; a running plugin is never cancelled or duplicated. Priorities must be between `1` and `100`.
+  Reprioritizes only queued work. The task is moved ahead in place on the scheduler: nothing is cancelled or submitted again, and a running plugin is not affected. Priorities must be between `1` and `100`.
 - **Worker Recycling (`POST /api/tasks/workers/restart`)**:
   Gracefully restarts worker child processes to clear memory fragmentation after large memory dump extractions.
 
