@@ -3,6 +3,7 @@ import hmac
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class CTFQuestion(models.Model):
@@ -95,6 +96,28 @@ class CTFSubmission(models.Model):
         return f"{self.user} -> Q{self.question_id} [{status}] ({self.awarded_points} pts)"
 
 
+class CTFCategory(models.Model):
+    """Category of the taxonomy an instructor defines for one exercise.
+
+    It only groups the ground-truth objectives to report the score by category: it never changes the points.
+    """
+
+    case = models.ForeignKey("website.Case", on_delete=models.CASCADE, related_name="ctf_categories")
+    name = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "CTF category"
+        verbose_name_plural = "CTF categories"
+        constraints = [
+            models.UniqueConstraint(models.F("case"), Lower("name"), name="ctf_category_unique_name_per_case"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class CTFObjective(models.Model):
     """Ground-truth forensic artifact to discover, matched on canonical entity criteria."""
 
@@ -119,6 +142,14 @@ class CTFObjective(models.Model):
     title = models.CharField(max_length=250)
     description = models.TextField(blank=True, default="")
     entity_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES, default=ENTITY_GENERIC)
+    category = models.ForeignKey(
+        CTFCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="objectives",
+        help_text="Category of the exercise taxonomy, used only to report the score by category.",
+    )
     criteria = models.JSONField(default=dict, blank=True)
     points = models.PositiveIntegerField(default=100)
     required_mitre = models.CharField(max_length=50, blank=True, default="")

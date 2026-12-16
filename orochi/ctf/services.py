@@ -24,6 +24,7 @@ from orochi.ctf.matcher import (
     matches_objective,
 )
 from orochi.ctf.models import (
+    CTFCategory,
     CTFDiscoverySubmission,
     CTFHint,
     CTFObjective,
@@ -51,6 +52,10 @@ class TooManyAttempts(Exception):
 
 class ScenarioImportError(Exception):
     """Raised when a YAML/JSON CTF scenario payload is invalid."""
+
+
+class CategoryError(ValueError):
+    """Raised when a category name is blank, too long or already used, or the category is of another exercise."""
 
 
 @dataclass
@@ -396,6 +401,102 @@ def unlock_hint(hint: CTFHint, user) -> None:
     hint.unlocked_by.add(user)
 
 
+# ------------------------------------------------------------------ Exercise taxonomy (categories)
+
+
+def _category_name(case: Case, name: str, *, exclude_pk: int | None = None) -> str:
+    """Return the cleaned ``name`` or raise ``CategoryError`` when the exercise cannot use it."""
+    name = " ".join((name or "").split())
+    if not name:
+        raise CategoryError("The category name cannot be blank.")
+    max_length = CTFCategory._meta.get_field("name").max_length
+    if len(name) > max_length:
+        raise CategoryError(f"The category name is longer than {max_length} characters.")
+    if CTFCategory.objects.filter(case=case, name__iexact=name).exclude(pk=exclude_pk).exists():
+        raise CategoryError(f"The category '{name}' already exists in this exercise.")
+    return name
+
+
+def _save_category(category: CTFCategory) -> CTFCategory:
+    """Save ``category``; a name taken by a concurrent request is reported like any other duplicate."""
+    try:
+        with transaction.atomic():
+            category.save()
+    except IntegrityError as exc:
+        raise CategoryError(f"The category '{category.name}' already exists in this exercise.") from exc
+    return category
+
+
+def create_category(case: Case, name: str) -> CTFCategory:
+    """Add a category to the taxonomy of an exercise (names are unique, ignoring case)."""
+    return _save_category(CTFCategory(case=case, name=_category_name(case, name)))
+
+
+def rename_category(category: CTFCategory, name: str) -> CTFCategory:
+    """Rename a category; its objectives and scores follow it."""
+    category.name = _category_name(category.case, name, exclude_pk=category.pk)
+    _save_category(category)
+    broadcast_ctf_leaderboard(category.case)
+    return category
+
+
+def delete_category(category: CTFCategory) -> None:
+    """Delete a category: its objectives and the points earned on them stay, without a category."""
+    case = category.case
+    category.delete()
+    broadcast_ctf_leaderboard(case)
+
+
+def category_for_case(case: Case, category_id: int | None) -> CTFCategory | None:
+    """Category ``category_id`` of the exercise, or None for no category."""
+    if category_id is None:
+        return None
+    category = CTFCategory.objects.filter(case=case, pk=category_id).first()
+    if category is None:
+        raise CategoryError("The category does not belong to this exercise.")
+    return category
+
+
+def set_objective_category(objective: CTFObjective, category_id: int | None) -> CTFObjective:
+    """Assign the objective to a category of its exercise (None removes it). Points already given do not change."""
+    objective.category = category_for_case(objective.case, category_id)
+    objective.save(update_fields=["category"])
+    broadcast_ctf_leaderboard(objective.case)
+    return objective
+
+
+def categories_for_case(case: Case) -> list[dict[str, Any]]:
+    """Taxonomy of the exercise with the number of objectives of each category."""
+    return list(
+        CTFCategory.objects.filter(case=case)
+        .annotate(objectives_count=Count("objectives"))
+        .order_by("pk")
+        .values("id", "name", "objectives_count")
+    )
+
+
+def category_scores(categories: list[dict], submissions, raw_total: int) -> list[dict[str, Any]]:
+    """Split the score of one user by category.
+
+    ``submissions`` are the user's discovery submissions and ``raw_total`` the sum of all the points, before it is
+    raised to zero. The last entry, without id, holds the rest: questions, objectives without a category and false
+    positive penalties, so the entries always add up to ``raw_total``. Empty when the exercise has no taxonomy.
+    """
+    if not categories:
+        return []
+    rows = {c["id"]: {**c, "solved_count": 0, "points": 0} for c in categories}
+    for sub in submissions:
+        row = rows.get(sub.objective.category_id) if sub.is_tp and sub.objective else None
+        if row is not None:
+            row["solved_count"] += 1
+            row["points"] += sub.awarded_points
+    other = raw_total - sum(row["points"] for row in rows.values())
+    return [
+        *rows.values(),
+        {"id": None, "name": "Other", "objectives_count": None, "solved_count": None, "points": other},
+    ]
+
+
 # ------------------------------------------------------------------ Forensic Discovery (Ground Truth)
 
 
@@ -412,6 +513,7 @@ def create_objective(
     order: int = 1,
     source_evidence: Evidence | None = None,
     hints=(),
+    category: CTFCategory | None = None,
 ) -> CTFObjective:
     """Create a ground-truth forensic discovery objective (with optional hints) and enable CTF mode."""
     with transaction.atomic():
@@ -429,6 +531,7 @@ def create_objective(
             mitre_bonus=mitre_bonus,
             order=order,
             source_evidence=source_evidence,
+            category=category,
         )
         for hint_text, cost in hints:
             CTFObjectiveHint.objects.create(objective=obj, hint_text=hint_text, cost=cost)
@@ -510,7 +613,7 @@ def objectives_for_user(case: Case, user) -> list[dict]:
     )
 
     out = []
-    for obj in CTFObjective.objects.filter(case=case).prefetch_related("hints"):
+    for obj in CTFObjective.objects.filter(case=case).select_related("category").prefetch_related("hints"):
         sub = solved_map.get(obj.pk)
         hints = []
         for h in obj.hints.all():
@@ -525,6 +628,7 @@ def objectives_for_user(case: Case, user) -> list[dict]:
                 "title": obj.title,
                 "description": obj.description,
                 "entity_type": obj.entity_type,
+                "category": {"id": obj.category_id, "name": obj.category.name} if obj.category_id else None,
                 "points": obj.points,
                 "required_mitre": obj.required_mitre if (manager or (sub and not blind)) else "",
                 "has_mitre_bonus": bool(obj.required_mitre),
@@ -681,9 +785,9 @@ def submit_discovery(
 
 
 def user_discovery_metrics(case: Case, user) -> dict[str, Any]:
-    """Compute IR quality metrics (TP, FP, FN, Precision, Recall, F1) for a user on a CTF case."""
+    """Compute IR quality metrics (TP, FP, FN, Precision, Recall, F1) and the score by category for a user."""
     total_objectives = CTFObjective.objects.filter(case=case).count()
-    subs = list(CTFDiscoverySubmission.objects.filter(case=case, user=user))
+    subs = list(CTFDiscoverySubmission.objects.filter(case=case, user=user).select_related("objective"))
     tp = sum(1 for s in subs if s.is_tp)
     fp = sum(1 for s in subs if s.is_fp)
     duplicates = sum(1 for s in subs if s.is_duplicate)
@@ -692,6 +796,11 @@ def user_discovery_metrics(case: Case, user) -> dict[str, Any]:
     recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else 0.0
     f1 = round(2 * precision * recall / (precision + recall), 4) if (precision + recall) > 0 else 0.0
     raw_points = sum(s.awarded_points for s in subs)
+    question_points = sum(
+        CTFSubmission.objects.filter(question__case=case, user=user, is_correct=True).values_list(
+            "awarded_points", flat=True
+        )
+    )
     return {
         "total_objectives": total_objectives,
         "tp": tp,
@@ -708,6 +817,8 @@ def user_discovery_metrics(case: Case, user) -> dict[str, Any]:
         "raw_discovery_points": raw_points,
         "first_blood_count": sum(1 for s in subs if s.is_first_blood),
         "mitre_bonus_count": sum(1 for s in subs if s.mitre_matched),
+        "total_points": max(0, question_points + raw_points),
+        "category_scores": category_scores(categories_for_case(case), subs, question_points + raw_points),
     }
 
 
@@ -717,6 +828,7 @@ def user_discovery_metrics(case: Case, user) -> dict[str, Any]:
 def leaderboard(case: Case) -> list[dict]:
     """Users ranked by combined (Jeopardy + Discovery) points, solved count, and earliest last solve."""
     total_objectives = CTFObjective.objects.filter(case=case).count()
+    categories = categories_for_case(case)
     stats: dict[int, dict[str, Any]] = {}
 
     def _entry(uid: int, username: str) -> dict[str, Any]:
@@ -733,6 +845,7 @@ def leaderboard(case: Case) -> list[dict]:
                 "first_blood_count": 0,
                 "mitre_bonus_count": 0,
                 "last_solve_at": None,
+                "discoveries": [],
             }
         return stats[uid]
 
@@ -746,11 +859,12 @@ def leaderboard(case: Case) -> list[dict]:
             entry["last_solve_at"] = s.submitted_at
 
     # 2. Discovery submissions
-    d_subs = CTFDiscoverySubmission.objects.filter(case=case).select_related("user")
+    d_subs = CTFDiscoverySubmission.objects.filter(case=case).select_related("user", "objective")
     for s in d_subs:
         entry = _entry(s.user_id, s.user.username)
         entry["discovery_points_raw"] += s.awarded_points
         if s.is_tp:
+            entry["discoveries"].append(s)
             entry["tp_count"] += 1
             if entry["last_solve_at"] is None or s.submitted_at > entry["last_solve_at"]:
                 entry["last_solve_at"] = s.submitted_at
@@ -771,7 +885,8 @@ def leaderboard(case: Case) -> list[dict]:
         precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else 0.0
         recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else 0.0
         f1 = round(2 * precision * recall / (precision + recall), 4) if (precision + recall) > 0 else 0.0
-        total_pts = max(0, entry["question_points"] + entry["discovery_points_raw"])
+        raw_total = entry["question_points"] + entry["discovery_points_raw"]
+        total_pts = max(0, raw_total)
         solved_count = entry["solved_questions"] + tp
         rows.append(
             {
@@ -793,6 +908,7 @@ def leaderboard(case: Case) -> list[dict]:
                 "first_blood_count": entry["first_blood_count"],
                 "mitre_bonus_count": entry["mitre_bonus_count"],
                 "last_solve_at": entry["last_solve_at"] or now,
+                "category_scores": category_scores(categories, entry["discoveries"], raw_total),
             }
         )
 
@@ -941,6 +1057,7 @@ def update_settings(
 
 def export_scenario(case: Case, fmt: str = "yaml") -> str:
     """Export a Case's CTF configuration, questions (with hashes), and discovery objectives to YAML or JSON."""
+    categories = list(CTFCategory.objects.filter(case=case).values_list("name", flat=True))
     payload = {
         "schema_version": 1,
         "title": case.name,
@@ -952,19 +1069,21 @@ def export_scenario(case: Case, fmt: str = "yaml") -> str:
             "dynamic_scoring": case.ctf_dynamic_scoring,
             "published": case.ctf_published,
         },
+        **({"categories": categories} if categories else {}),
         "objectives": [
             {
                 "order": obj.order,
                 "title": obj.title,
                 "description": obj.description,
                 "entity_type": obj.entity_type,
+                **({"category": obj.category.name} if obj.category_id else {}),
                 "criteria": obj.criteria,
                 "points": obj.points,
                 "required_mitre": obj.required_mitre,
                 "mitre_bonus": obj.mitre_bonus,
                 "hints": [{"hint_text": h.hint_text, "cost": h.cost} for h in obj.hints.all()],
             }
-            for obj in CTFObjective.objects.filter(case=case).prefetch_related("hints")
+            for obj in CTFObjective.objects.filter(case=case).select_related("category").prefetch_related("hints")
         ],
         "questions": [
             {
@@ -1008,6 +1127,18 @@ def _parse_scenario_hints(raw_hints, label: str) -> list[tuple[str, int]]:
     return hints
 
 
+def _import_category(case: Case, raw_name, label: str) -> CTFCategory:
+    """Category named ``raw_name`` of the case, created when missing."""
+    if not isinstance(raw_name, (str, int, float)):
+        raise ScenarioImportError(f"{label} must be a name.")
+    name = " ".join(str(raw_name).split())
+    existing = CTFCategory.objects.filter(case=case, name__iexact=name).first()
+    try:
+        return existing or create_category(case, name)
+    except CategoryError as exc:
+        raise ScenarioImportError(f"{label}: {exc}") from exc
+
+
 def import_scenario(case: Case, raw_content: str, *, replace_existing: bool = False) -> dict[str, int]:
     """Import a YAML or JSON CTF scenario definition into a Case."""
     if not raw_content or not raw_content.strip():
@@ -1028,6 +1159,7 @@ def import_scenario(case: Case, raw_content: str, *, replace_existing: bool = Fa
         if replace_existing:
             CTFObjective.objects.filter(case=case).delete()
             CTFQuestion.objects.filter(case=case).delete()
+            CTFCategory.objects.filter(case=case).delete()
 
         settings_data = data.get("settings") or {}
         if isinstance(settings_data, dict):
@@ -1045,6 +1177,12 @@ def import_scenario(case: Case, raw_content: str, *, replace_existing: bool = Fa
         elif not case.is_ctf:
             case.is_ctf = True
             case.save(update_fields=["is_ctf"])
+
+        category_names = data.get("categories") or []
+        if not isinstance(category_names, list):
+            raise ScenarioImportError("Scenario categories must be a list of names.")
+        for idx, raw_name in enumerate(category_names, start=1):
+            _import_category(case, raw_name, f"Category #{idx}")
 
         for idx, item in enumerate(data.get("objectives") or [], start=1):
             if not isinstance(item, dict) or not item.get("title"):
@@ -1069,6 +1207,11 @@ def import_scenario(case: Case, raw_content: str, *, replace_existing: bool = Fa
                 mitre_bonus=int(item.get("mitre_bonus", 25)),
                 order=int(item.get("order", idx)),
                 hints=_parse_scenario_hints(item.get("hints"), f"Objective #{idx}"),
+                category=(
+                    _import_category(case, item["category"], f"Objective #{idx} category")
+                    if item.get("category")
+                    else None
+                ),
             )
             objectives_created += 1
 
@@ -1185,18 +1328,24 @@ def emit_ctf_progress_webhook(case: Case, user, *, submission_id: str = "") -> l
 
 __all__ = [
     "MAX_WRONG_ATTEMPTS_PER_MINUTE",
+    "CategoryError",
     "DiscoverySubmissionResult",
     "ScenarioImportError",
     "SubmissionResult",
     "TooManyAttempts",
     "attack_progress",
     "broadcast_ctf_leaderboard",
+    "categories_for_case",
+    "category_for_case",
+    "category_scores",
     "challenge_dumps",
     "can_manage",
     "compute_effective_points",
     "compute_first_blood_bonus",
+    "create_category",
     "create_objective",
     "create_question",
+    "delete_category",
     "export_scenario",
     "get_case_for_user",
     "get_ctf_case_for_user",
@@ -1206,7 +1355,9 @@ __all__ = [
     "promote_evidences_to_objectives",
     "published_challenges",
     "questions_for_user",
+    "rename_category",
     "reset_submissions",
+    "set_objective_category",
     "solve_timeline",
     "start_challenge",
     "submit_answer",

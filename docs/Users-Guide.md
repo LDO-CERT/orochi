@@ -421,7 +421,7 @@ Clicking the **Activity** button (at the right end of the top bar; below 640 px 
   - Maintenance & caching tasks (`TaskLog`)
 - **Task Details Inspection**: Click the info icon (`ℹ️`) on any active task to inspect execution runtime duration, assigned worker node, dump OS/index metadata, plugin parameters, and live logs in a formatted inspection modal.
 - **Kill / Cancel Task**: Users can safely cancel their own running tasks (and superusers can cancel any task) by clicking the cancel icon (`🚫`). The database status becomes cancelled at once and a queued plugin does not start. A plugin that is already computing stops at its next progress step; if it reports none, it runs to the end and its rows are discarded.
-- **Prioritize Queued Plugins**: A queued plugin task is shown with a clock badge. Click its upward-arrow action to move it ahead in the Dask queue; this does not interrupt tasks that are already running.
+- **Prioritize Queued Plugins**: A queued plugin task is shown with a clock badge. Click its upward-arrow action to move it ahead in the Dask queue; this does not interrupt tasks that are already running. Between plugins of equal priority the users take turns, and an administrator can limit how many plugins each user runs at once: a plugin over the limit stays queued even if a worker is free.
 - **Connected Workers**: View worker hostnames, CPU thread capacity, memory utilization, and busy/idle states.
 - **Task History & Rerun**: Review recent background operations and click **Retry** to re-submit supported failed or completed tasks. Active tasks cannot be submitted again.
 
@@ -701,9 +701,12 @@ Orochi includes a dedicated **Network Connection Graph & Geo-Map Visualizer** (`
 - **Force-Directed Topology Graph**: Visualizes local processes linked to listening ports and external IP endpoints, highlighting suspicious or external C2 connections.
 - **Interactive GeoIP World Map**: Plots foreign IP endpoints on a dark-tile world map using local **MaxMind GeoLite2** databases (ASN, organization, city, country, coordinates).
 - **Socket Table & Inspector Drawer**: Filter connections by protocol, state, PID, or remote IP, inspect full process context in the side drawer, and export filtered sockets to **CSV**.
-- **DNS records**: below the socket table, the names and addresses reported by DNS-capable plugins; empty when the plugins that ran report none.
+- **DNS names**: Volatility has no DNS plugin, so install **dnscache** from the [Community Plugins Catalog](#community-plugins-catalog-orochi_plugins--custom-zip-upload) and run it on the dump. It lists the answers (A, AAAA, CNAME, PTR) in the memory of the Windows DNS Client service, expired ones not yet overwritten included. The names are shown next to the remote addresses in the graph, the socket table and the CSV, following aliases back to the name that was asked for; the full list is below the socket table.
+  - A name next to a connection means that the host resolved it to that address, not that this connection used it: several names can share one address.
+  - The service must be in the image and its memory not paged out. Programs with their own resolver (DNS over HTTPS in browsers, some malware) do not use this cache.
+  - There is no equivalent for Linux and macOS. Another custom plugin is read as well if its name ends in `dnscache.DnsCache` or `dns.Dns` and its columns are `Domain`, `Type` and `Address`.
 - **GeoIP status**: without the GeoLite2 databases in `/maxmind` the map says so instead of showing no location (see [MaxMind GeoIP & ASN Resolution](#maxmind-geoip--asn-resolution)).
-- **REST API**: Programmatically accessible via `GET /api/dumps/{index}/network`.
+- **REST API**: Programmatically accessible via `GET /api/dumps/{index}/network`, DNS records and GeoIP status included.
 
 ![network-hub](images/090_network_hub.png)
 
@@ -827,6 +830,7 @@ Traditional tabular outputs from Volatility's `timeliner.Timeliner` plugin can b
   - `A` (Sky Blue): File / Record Accessed
   - `C` (Purple): MFT / Metadata Changed
   - `B` (Emerald): File / Record Created / Born
+- **Case Events**: The manual and artefact events of the cases the dump belongs to are listed in the stream, marked with the case name and their source; type the case name, `manual` or `artefact` in the search box to isolate them. You see only the cases you can open and the artefacts of dumps you can see. The scatter view and the table show the Timeliner results only.
 - **Findings Overlay**: Events that explicitly name the PID of a process with triage findings (`TriageFinding`) or extracted secrets (`DumpSecret`), e.g. `Pid 620` or `Process: 620 winlogon.exe`, are marked with the finding and counted in **Linked to findings**; histogram bars containing them are highlighted.
 - **Invalid timestamps**: Pre-1970 dates (null or corrupt FILETIMEs such as 1601) are listed after the dated events, left out of the time span and histogram, and counted under **Total Events**.
 - **Incident-Adaptive Plotly Scatter & Swimlanes**: Dynamic zoom range buttons (`10s`, `30s`, `1m`, `2m`, `All` for short bursts ≤ 300s, up to days/weeks for long timelines) with Timesketch categorical color coding and outlier-preserving decimation prioritizing rare process, network, and registry anomalies.

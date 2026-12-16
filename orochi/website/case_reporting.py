@@ -26,6 +26,7 @@ def _collect_artefact_timeline(case: Case, dumps: list, *, include_manual: bool 
     """Collect forensic artefact timestamps (nodes, edges, process/network rows) and, by default, manual entries."""
     from datetime import datetime
 
+    from orochi.website.case_timeline import artefact_events
     from orochi.website.defaults import RESULT_STATUS_SUCCESS
     from orochi.website.models import Value
 
@@ -38,21 +39,14 @@ def _collect_artefact_timeline(case: Case, dumps: list, *, include_manual: bool 
         if event.event_type not in activity_types:
             entries.append((event.timestamp, event.event_type, event.description))
 
-    # 2. ForensicNode first_seen timestamps
-    for node in case.graph_nodes.filter(first_seen__isnull=False).select_related("dump"):
-        dump_label = node.dump.name if node.dump else "unknown"
-        entries.append((node.first_seen, f"Artifact ({node.node_type})", f"{node.label} observed in dump {dump_label}"))
+    # 2. Dated artefacts: graph nodes and relations, registry keys
+    artefacts = artefact_events(case)
+    for event in artefacts:
+        where = "" if event.edge_type else f" observed in dump {event.dumps[0].name}"
+        entries.append((event.timestamp, event.event_type, f"{event.label}{where}"))
 
-    # 3. ForensicEdge timestamps
-    for edge in (
-        case.graph_nodes.model._meta.apps.get_model("website", "ForensicEdge")
-        .objects.filter(case=case, timestamp__isnull=False)
-        .select_related("source", "target")
-    ):
-        entries.append((edge.timestamp, f"Relation ({edge.edge_type})", f"{edge.source.label} -> {edge.target.label}"))
-
-    # 4. Direct process/network artefact timestamps from dump plugin results (if not already populated via nodes)
-    if dumps and not any(e[1].startswith("Artifact (") for e in entries):
+    # 3. Process/network times straight from the plugin results, when the graph does not have them
+    if dumps and all(event.edge_type or event.node_type == "registry" for event in artefacts):
         ts_keys = ("CreateTime", "Created", "StartTime", "Timestamp", "CREATION TIME", "Creation Time")
         for dump in dumps:
             rows = Value.objects.filter(

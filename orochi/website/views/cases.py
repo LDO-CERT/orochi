@@ -617,6 +617,7 @@ def case_report(request, pk):
     from django.http import HttpResponse
     from django.template import engines
     from docxtpl import DocxTemplate
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
 
     from orochi.website.defaults import SERVICE_OLLAMA
 
@@ -694,7 +695,9 @@ def case_report(request, pk):
         if template_name.endswith(".docx"):
             with report_template.template.open("rb") as f:
                 doc = DocxTemplate(f)
-                doc.render(context)
+                # Sandboxed: a template file must not run code or call methods such as delete(). Autoescape: a "<" or "&"
+                # in a note would break the XML of the document.
+                doc.render(context, jinja_env=ImmutableSandboxedEnvironment(autoescape=True))
                 bio = io.BytesIO()
                 doc.save(bio)
                 bio.seek(0)

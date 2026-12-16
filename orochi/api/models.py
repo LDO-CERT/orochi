@@ -587,6 +587,7 @@ class CTFObjectiveIn(Schema):
     mitre_bonus: int = Field(25, ge=0)
     order: int = Field(1, ge=1)
     hints: list[CTFHintIn] = []
+    category_id: int | None = None
 
     @field_validator("title")
     @classmethod
@@ -595,6 +596,26 @@ class CTFObjectiveIn(Schema):
         if not value.strip():
             raise ValueError("must not be blank")
         return value.strip()
+
+
+class CTFCategoryIn(Schema):
+    """Name of a category of the exercise taxonomy."""
+
+    name: str = Field(..., min_length=1, max_length=100)
+
+
+class CTFCategoryOut(Schema):
+    """Category of the exercise taxonomy with the number of its objectives."""
+
+    id: int
+    name: str
+    objectives_count: int = 0
+
+
+class CTFObjectiveCategoryIn(Schema):
+    """Category to assign to an objective; ``null`` removes it."""
+
+    category_id: int | None = Field(...)
 
 
 class CTFDiscoveryIn(Schema):
@@ -1327,6 +1348,9 @@ class TimelineEventOut(Schema):
     description: str
     macb: str | None = None
     threat: TimelineThreatOut | None = None
+    source: str = "timeliner"  # timeliner, or manual / artefact for the events of a case
+    case_id: int | None = None
+    case_name: str | None = None
 
 
 class TimelineBucketOut(Schema):
@@ -1460,6 +1484,7 @@ class NetworkNodeOut(Schema):
     risk: str = "Normal"
     is_suspicious: bool = False
     connections: int = 0
+    domains: list[str] = []
     country_code: str | None = None
     country_name: str | None = None
     asn: str | None = None
@@ -1504,6 +1529,7 @@ class NetworkSocketOut(Schema):
     local_port: int
     foreign_addr: str
     foreign_port: int
+    domains: list[str] = []
     state: str
     pid: int
     process: str
@@ -1528,10 +1554,19 @@ class NetworkStatsOut(Schema):
     suspicious_connections: int
     unique_countries: int
     unique_remote_hosts: int
+    dns_records_count: int = 0
+
+
+class NetworkDnsRecordOut(Schema):
+    """Resolved name; ``ip`` is the name it points to for a CNAME or PTR record."""
+
+    domain: str
+    ip: str
+    record_type: str
 
 
 class NetworkReportOut(Schema):
-    """Network report of a dump: stats, graph, map points and sockets."""
+    """Network report of a dump: stats, graph, map points, sockets and DNS records."""
 
     dump: dict[str, Any]
     stats: NetworkStatsOut
@@ -1539,6 +1574,10 @@ class NetworkReportOut(Schema):
     edges: list[NetworkEdgeOut]
     geo_points: list[NetworkGeoPointOut]
     sockets: list[NetworkSocketOut]
+    dns_records: list[NetworkDnsRecordOut] = []
+    dns_status_message: str = ""
+    geoip_available: bool = False
+    geoip_status_message: str = ""
 
 
 ###################################################

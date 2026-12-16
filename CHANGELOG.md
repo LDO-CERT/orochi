@@ -1,5 +1,51 @@
 ## Changelog
 <details open>
+  <summary><b>OROCHI 2.8.5</b></summary>
+
+  ### Workers (#1687)
+  * **Memory released after each plugin**: Volatility's caches kept every finished analysis in memory until Dask paused the worker. They are now emptied when a plugin ends.
+  * **Symbols indexed once, outside the workers**: after a symbol sync every worker rebuilt the index at once, stopped answering the scheduler and was restarted, losing the running analyses. One separate process now builds it and saves its progress.
+  * **Idle workers paused by their memory use are restarted**.
+
+  ### Task queue (#1564)
+  * **Users take turns**: between plugins of equal priority, a free worker takes the one of the user with the fewest plugins running, then of the user served least recently.
+  * **Per-user limits**, as Extra Settings: `PLUGIN_MAX_RUNNING_PER_USER` (plugins running at once, default `0` = no limit) and `PLUGIN_MAX_USER_PRIORITY` (highest priority for users who are not administrators, default `100`).
+  * Giving priority to a plugin no longer shuffles the other queued ones.
+
+  ### Symbols (#1674)
+  * **Symbol packs verified before they are installed**: the periodic sync checks each pack against its published MD5. If a pack fails, the installed symbols are kept, the sync is reported as failed and the next one tries again.
+
+  ### Timeline (#1691)
+  * **Registry artefacts on the case timeline and in the report**: dated registry keys and programs recorded by UserAssist, without building the forensic graph first.
+  * **Case events in the super-timeline**: the Timeliner view of a dump and its API also list the events of the cases it belongs to, marked by source, only for users who can open the case.
+  * Plugin dates ending in `UTC` are no longer dropped.
+
+  ### Network (#1557)
+  * **Resolved names next to the connections** in the graph, the socket table, the CSV and the API. They come from the community `dnscache` plugin, to be installed from the Orochi interface; without its results the page says what is missing.
+
+  ### CTF (#1542)
+  * **Exercise categories**: the instructor groups the objectives by category, and the student's result and the leaderboard also show the score of each one. Totals do not change.
+  * The admin page of the objectives lists every field again: since 2.8.3 an objective could not be created there.
+
+  ### Case report
+  * Word reports keep `<` and `&`: text of findings and descriptions next to them could disappear.
+
+  ### Security
+  * Word report templates are rendered in Jinja's sandbox: a template file can no longer run code on the server or change data.
+  * Text of the timeline event cards is escaped for JavaScript in their inline handlers.
+
+  ### Release & Dependencies (#1672)
+  * **Release gates** analyse a real memory image as an Analyst, and test the upgrade from **v.2.5.0**, the oldest supported release, including the move from PostgreSQL 16. See the [Release Guide](docs/Release-Guide.md).
+  * `upgrade_postgres.sh` no longer restores into the temporary server of the first start, which made the upgrade fail and roll back.
+  * The release workflow creates the GitHub Release by itself again.
+  * Python 3.15.3 in the web and worker images, and updated Python libraries and GitHub actions.
+
+  ### Upgrade Notes
+  * **Migration** `ctf 0002`. Rebuild the web and worker images and restart the Dask scheduler: the plugin queue is loaded by its preload file.
+
+</details>
+
+<details>
   <summary><b>OROCHI 2.8.4</b></summary>
 
   ### Forensic integrity

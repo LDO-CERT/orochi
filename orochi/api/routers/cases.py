@@ -27,6 +27,7 @@ from orochi.website.case_reporting import (
     export_case_to_pdf,
     export_case_to_stix,
 )
+from orochi.website.case_timeline import artefact_events
 from orochi.website.models import (
     Case,
     CaseNote,
@@ -278,32 +279,30 @@ def get_case_timeline(request, case_id: int):
             )
         )
 
-    # 2. Forensic Nodes with first_seen
-    for node in ForensicNode.objects.filter(case=case, first_seen__isnull=False).select_related("dump"):
-        attrs = dict(node.attributes or {})
-        attrs["timeline_kind"] = "artefact"
-        items.append(
-            CaseTimelineItemOut(
-                timestamp=node.first_seen,
-                event_type=f"Artifact First Seen ({node.node_type})",
-                description=f"{node.label} observed in dump {node.dump.name if node.dump else 'unknown'}",
-                source_dump=node.dump.name if node.dump else None,
-                metadata=attrs,
+    # 2. Dated artefacts: graph nodes and relations, registry keys
+    for event in artefact_events(case):
+        attrs = {**event.attributes, "timeline_kind": "artefact"}
+        if event.edge_type:
+            items.append(
+                CaseTimelineItemOut(
+                    timestamp=event.timestamp,
+                    event_type=f"Graph Relation ({event.edge_type})",
+                    description=event.label.replace(" -> ", f" -> {event.edge_type} -> ", 1),
+                    metadata=attrs,
+                )
             )
-        )
-
-    # 3. Forensic Edges with timestamp
-    for edge in ForensicEdge.objects.filter(case=case, timestamp__isnull=False).select_related("source", "target"):
-        meta = dict(edge.metadata or {})
-        meta["timeline_kind"] = "artefact"
-        items.append(
-            CaseTimelineItemOut(
-                timestamp=edge.timestamp,
-                event_type=f"Graph Relation ({edge.edge_type})",
-                description=f"{edge.source.label} -> {edge.edge_type} -> {edge.target.label}",
-                metadata=meta,
+        else:
+            dump_name = event.dumps[0].name
+            items.append(
+                CaseTimelineItemOut(
+                    timestamp=event.timestamp,
+                    event_type=f"Artifact First Seen ({event.node_type})",
+                    description=f"{event.label} observed in dump {dump_name}",
+                    source_dump=dump_name,
+                    source_plugin=event.attributes.get("plugin") if event.node_type == "registry" else None,
+                    metadata=attrs,
+                )
             )
-        )
 
     items.sort(key=lambda x: x.timestamp)
     return Status(200, items)

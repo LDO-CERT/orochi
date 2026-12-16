@@ -136,3 +136,9 @@ def sorpresa_extracted_file(tmp_path_factory):
         if res.returncode != 0 or not vmem_file.exists():
             return None
     return vmem_file
+
+
+@pytest.fixture(autouse=True)
+def no_symbol_indexing(monkeypatch):
+    """Do not index the symbols installed on this machine: minutes of work, in the developer's own cache (#1687)."""
+    monkeypatch.setattr("orochi.utils.symbol_index.ensure_symbol_index", lambda: True)

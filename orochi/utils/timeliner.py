@@ -356,6 +356,14 @@ CATEGORY_DEFINITIONS = {
         "badge_text": "text-zinc-700 dark:text-zinc-300",
         "border": "border-zinc-300 dark:border-zinc-700",
     },
+    "manual": {
+        "name": "Manual Entries",
+        "icon": "fa-solid fa-pen",
+        "color": "#d97706",
+        "badge_bg": "bg-amber-100 dark:bg-amber-950/60",
+        "badge_text": "text-amber-700 dark:text-amber-300",
+        "border": "border-amber-300 dark:border-amber-800",
+    },
 }
 
 
@@ -497,6 +505,22 @@ def extract_timeline_entries(file_path=None, values=None, dump_name=None, dump_i
 PID_REFERENCE = re.compile(r"\b(?:pid|process:)\s*[:=]?\s*(\d+)\b", re.IGNORECASE)
 
 
+def _limit_events(events, limit):
+    """First ``limit`` events in order; the case events are kept ahead of the Timeliner ones, which can be many."""
+    if len(events) <= limit:
+        return events
+    case_events = sum(ev["source"] != "timeliner" for ev in events)
+    room = {"case": min(case_events, limit)}
+    room["timeliner"] = limit - room["case"]
+    kept = []
+    for ev in events:
+        group = "timeliner" if ev["source"] == "timeliner" else "case"
+        if room[group] > 0:
+            room[group] -= 1
+            kept.append(ev)
+    return kept
+
+
 def build_timeline_feed(entries, limit=5000, threat_findings=None, secrets=None):
     """Build the timeline page data: events with deltas, histogram buckets, categories and stats."""
     if not entries:
@@ -580,11 +604,13 @@ def build_timeline_feed(entries, limit=5000, threat_findings=None, secrets=None)
 
         plugin_name = str(item.get("Plugin", "Unknown"))
         description = str(item.get("Description", ""))
-        cat_key = categorize_event(plugin_name, description)
+        cat_key = item.get("category") or categorize_event(plugin_name, description)
         cat_def = CATEGORY_DEFINITIONS[cat_key]
 
+        source = item.get("source", "timeliner")
         matched_threat = None
-        if pid_to_threat:
+        # Case events can name a process of another dump
+        if pid_to_threat and source == "timeliner":
             for pid_str in PID_REFERENCE.findall(description):
                 if tr := pid_to_threat.get(int(pid_str)):
                     matched_threat = dict(tr)
@@ -611,6 +637,9 @@ def build_timeline_feed(entries, limit=5000, threat_findings=None, secrets=None)
                 "description": description,
                 "macb": item.get("macb"),
                 "threat": matched_threat,
+                "source": source,
+                "case_id": item.get("case_id"),
+                "case_name": item.get("case_name"),
             }
         )
 
@@ -759,13 +788,15 @@ def build_timeline_feed(entries, limit=5000, threat_findings=None, secrets=None)
             "desc": ev["description"],
             "m": ev.get("macb"),
             "th": ev.get("threat"),
+            "src": ev["source"],
+            "case": ev["case_name"],
         }
-        for ev in parsed_events[:50000]
+        for ev in _limit_events(parsed_events, 50000)
     )
-    compact_events_json = json.dumps(compact_events, default=str).replace("</", "<\\/")
+    compact_events_json = json.dumps(compact_events, default=str).replace("<", "\\u003c")
 
     return {
-        "events": parsed_events[:limit],
+        "events": _limit_events(parsed_events, limit),
         "compact_events": compact_events,
         "compact_events_json": compact_events_json,
         "histogram": buckets,

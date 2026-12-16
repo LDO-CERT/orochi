@@ -89,3 +89,24 @@ updates:
       - "dadokkio"
     labels:
       - "dependencies"
+
+  # Enable version updates for the actions used by the workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    # Check for updates once a week
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+    groups:
+      all-dependencies:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5
+    target-branch: "new"
+    # Add assignees
+    assignees:
+      - "garanews"
+      - "dadokkio"
+    labels:
+      - "dependencies"

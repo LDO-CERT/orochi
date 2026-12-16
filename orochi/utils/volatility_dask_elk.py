@@ -54,7 +54,7 @@ from volatility3.framework import (
     plugins,
     renderers,
 )
-from volatility3.framework.automagic import stacker, symbol_cache
+from volatility3.framework.automagic import stacker
 from volatility3.framework.configuration import requirements
 from volatility3.framework.configuration.requirements import (
     ChoiceRequirement,
@@ -63,6 +63,7 @@ from volatility3.framework.configuration.requirements import (
 from volatility3.framework.symbols import intermed
 
 from orochi.utils.symbol_sources import get_path_from_banner  # noqa: F401  (re-exported)
+from orochi.utils.volatility_memory import releases_volatility_memory
 from orochi.website.defaults import (
     CANCELLED_BY_ADMIN,
     CANCELLED_BY_USER,
@@ -583,6 +584,7 @@ class CancellableProgress(cli.MuteProgress):
             raise RunCancelledError(f"run {self._run.number} cancelled or superseded")
 
 
+@releases_volatility_memory
 def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=False):
     """
     Execute a single plugin on a dump with optional params.
@@ -632,6 +634,10 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
         ctx = contexts.Context()
         constants.PARALLELISM = constants.Parallelism.Off
         _ensure_volatility_plugins_imported()
+        # Volatility would otherwise index the missing symbols in this process, see symbol_index (#1687)
+        from orochi.utils.symbol_index import ensure_symbol_index
+
+        ensure_symbol_index()
         automagics = automagic.available(ctx)
         plugin_list = framework.list_plugins()
         json_renderer = ReturnJsonRenderer
@@ -999,8 +1005,9 @@ def check_runnable(dump_pk, operating_system, banner):
 
 
 def refresh_symbols():
-    """Refresh symbols cache"""
-    logging.debug("[Refresh Symbol Cache] Started")
+    """Repair the symbol folder and index new or changed symbol files."""
+    from orochi.utils.symbol_index import ensure_symbol_index
+
     try:
         from orochi.website.symbols_assistant import ensure_symbol_environment
 
@@ -1008,17 +1015,9 @@ def refresh_symbols():
     except Exception as exc:
         logging.warning(f"[Refresh Symbol Cache] Environment check error: {exc}")
     try:
-        prev_offline = getattr(constants, "OFFLINE", False)
-        constants.OFFLINE = True
-        try:
-            identifiers_path = os.path.join(constants.CACHE_PATH, constants.IDENTIFIERS_FILENAME)
-            cache = symbol_cache.SqliteCache(identifiers_path)
-            cache.update(cli.MuteProgress())
-        finally:
-            constants.OFFLINE = prev_offline
+        ensure_symbol_index()
     except Exception as exc:
         logging.warning(f"[Refresh Symbol Cache] Cache update warning: {exc}")
-    logging.debug("[Refresh Symbol Cache] Completed")
 
 
 def unzip(dump, filepath, extract_path, password):
@@ -1127,7 +1126,7 @@ def dispatch_automatic_plugins(dump, user_pk, restart=None, dask_client=None) ->
         [result.plugin for result in tasks_list],
         [None] * tasks_len,
         [user_pk] * tasks_len,
-        key=[plugin_task_key(result.pk, automatic=True) for result in tasks_list],
+        key=[plugin_task_key(result.pk, user_pk, automatic=True) for result in tasks_list],
     )
     # Chain finalize_dump non-blockingly so manage_upload frees its worker slot immediately
     if type(dask_client).__name__ in ("MagicMock", "Mock") or getattr(dask_client, "_is_mock", False):
@@ -1311,7 +1310,11 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
 
                     fire_and_forget(
                         dask_client.submit(
-                            run_plugin, dump, regipy.plugin, regipy_plugins=True, key=plugin_task_key(regipy.pk)
+                            run_plugin,
+                            dump,
+                            regipy.plugin,
+                            regipy_plugins=True,
+                            key=plugin_task_key(regipy.pk, user_pk),
                         )
                     )
                 except ObjectDoesNotExist:

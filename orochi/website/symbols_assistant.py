@@ -7,7 +7,6 @@ from typing import Any
 
 from django.conf import settings
 from extra_settings.models import Setting
-from volatility3 import framework
 from volatility3.framework import automagic, constants, contexts
 from volatility3.framework.symbols import intermed
 
@@ -132,6 +131,9 @@ def distribute_symbols_to_workers() -> dict[str, Any]:
     """
     Distribute symbol environment and cache refresh to all connected Dask workers.
     """
+    from orochi.backends.dask_client import in_worker_thread
+    from orochi.utils.symbol_index import clear_downloads
+
     local_env = ensure_symbol_environment()
     symbol_base = local_env.get("symbol_path", getattr(settings, "VOLATILITY_SYMBOL_PATH", "/symbols"))
 
@@ -143,7 +145,7 @@ def distribute_symbols_to_workers() -> dict[str, Any]:
     except Exception as exc:
         logger.warning(f"Local refresh_symbols error: {exc}")
 
-    framework.clear_cache()
+    clear_downloads()
 
     worker_results: dict[str, Any] = {}
     try:
@@ -153,10 +155,14 @@ def distribute_symbols_to_workers() -> dict[str, Any]:
         client = Client(scheduler_url, timeout="3s")
 
         # Run environment and cache refresh on all workers
-        w_env = client.run(ensure_symbol_environment, symbol_base=symbol_base)
-        from orochi.utils.volatility_dask_elk import refresh_symbols
+        # Workers that share the cache folder find the index ready; those on other hosts build their own
+        try:
+            w_env = client.run(ensure_symbol_environment, symbol_base=symbol_base)
+            from orochi.utils.volatility_dask_elk import refresh_symbols
 
-        w_ref = client.run(refresh_symbols)
+            w_ref = client.run(in_worker_thread(refresh_symbols))
+        finally:
+            client.close()
 
         for w_id in w_env:
             worker_results[w_id] = {

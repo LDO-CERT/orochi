@@ -501,6 +501,24 @@ EXTRA_SETTINGS_DEFAULTS = [
     },
     {
         "description": (
+            "Plugins one user can have running at the same time; the others wait in the queue even if a worker is "
+            "free. 0 = no limit. Applied within a minute."
+        ),
+        "name": "PLUGIN_MAX_RUNNING_PER_USER",
+        "type": "int",
+        "value": env.int("PLUGIN_MAX_RUNNING_PER_USER", default=0),
+    },
+    {
+        "description": (
+            "Highest queue priority (0-100) a user who is not an administrator can give to a plugin. "
+            "0 = only administrators can prioritize."
+        ),
+        "name": "PLUGIN_MAX_USER_PRIORITY",
+        "type": "int",
+        "value": env.int("PLUGIN_MAX_USER_PRIORITY", default=100),
+    },
+    {
+        "description": (
             "Days a deleted dump stays in the recycle bin (files and results kept, restorable) before it is "
             "purged. 0 = delete immediately, without recycle bin."
         ),
