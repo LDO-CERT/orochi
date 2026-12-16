@@ -13,7 +13,7 @@ Orochi releases are created from a `release/*` branch with the **release** GitHu
 
 1. Open **Actions → release → Run workflow** and select the `release/*` branch to release.
 2. Enter a new semantic version tag, using the repository's existing `v2.4.0` or `v.2.8.1` style. The workflow accepts either format and rejects an existing tag.
-3. Optionally enter a previous release tag for the upgrade smoke test. If omitted, the workflow selects the latest previously published `v*` image.
+3. Optionally enter a previous release tag for the upgrade smoke test. If omitted, the workflow selects the latest previously published `v*` image. The upgrade from the oldest supported release is always tested too.
 4. Wait for the tests, all release gates, all three image builds, and scans of both architectures to pass. Do not create the tag or GitHub Release manually, except as described below.
 
 If a gate or scan fails, no version, commit, or `latest` image tags are promoted and no GitHub Release is created. Candidate images may remain in GHCR under their run-specific `candidate-*` tags for troubleshooting.
@@ -23,3 +23,7 @@ If only `create-github-release` fails, the images are already public, as `latest
 ```bash
 gh release create <version> --repo LDO-CERT/orochi --target <commit> --title <version> --generate-notes
 ```
+
+## Oldest supported release
+
+Upgrades are supported and tested from **v.2.5.0**, set as `OLDEST_SUPPORTED_TAG` in `.github/workflows/release-gates.yml`. That release used PostgreSQL 16, so the gate also covers moving the database to the current major version with `scripts/postgres/upgrade_postgres.sh`. Upgrades from older releases are not tested. To drop support for a release, raise the tag, and keep one that covers a change of PostgreSQL major version as long as users may still need it.

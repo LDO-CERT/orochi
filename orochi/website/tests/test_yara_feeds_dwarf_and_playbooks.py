@@ -10,7 +10,12 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from guardian.shortcuts import assign_perm
 
-from orochi.website.defaults import RESULT_STATUS_SUCCESS
+from orochi.website.defaults import (
+    DUMP_STATUS_COMPLETED,
+    DUMP_STATUS_ERROR,
+    DUMP_STATUS_MISSING_SYMBOLS,
+    RESULT_STATUS_SUCCESS,
+)
 from orochi.website.models import Plugin, Result, Value
 from orochi.website.playbooks import (
     create_custom_playbook,
@@ -192,12 +197,26 @@ def test_release_workflow_enforces_tests_sbom_trivy_and_attestation():
     assert {"offline-start", "fresh-install", "upgrade-smoke"} <= set(gate_jobs)
     offline = str(gate_jobs["offline-start"])
     assert "docker network create --internal" in offline and "/accounts/login/" in offline
+    scripts = ROOT / "scripts" / "ci"
     fresh = str(gate_jobs["fresh-install"])
-    assert "docker compose" in fresh and "OrochiClient" in fresh and "Analyst" in fresh
-    assert "upload_dump" in fresh and "get_plugin_status" in fresh
+    assert "docker compose" in fresh and "CANDIDATE_WORKER" in fresh and "plugins_sync --wait" in fresh
+    # A real memory image is analysed to completion by a non-superuser
+    assert "fresh_install_journey.py" in fresh and "examples/sorpresa.zip" in fresh
+    assert '"Analyst"' in (scripts / "fresh_install_users.py").read_text(encoding="utf-8")
+    journey = (scripts / "fresh_install_journey.py").read_text(encoding="utf-8")
+    assert "upload_dump" in journey and "wait_for_plugin" in journey and 'result["row_count"] > 0' in journey
+    assert f"DUMP_COMPLETED = {DUMP_STATUS_COMPLETED}\n" in journey
+    assert f"RESULT_SUCCESS = {RESULT_STATUS_SUCCESS}\n" in journey
+    assert f"DUMP_FAILED = {{{DUMP_STATUS_ERROR}, {DUMP_STATUS_MISSING_SYMBOLS}}}" in journey
+    # Both the previous release and the oldest supported one, with its PostgreSQL version, are upgraded
     upgrade = str(gate_jobs["upgrade-smoke"])
-    assert "ghcr.io/ldo-cert/orochi_django" in gates_text and "PREVIOUS_IMAGE" in upgrade
-    assert upgrade.count("migrate --noinput") >= 2
+    assert "ghcr.io/ldo-cert/orochi_django" in gates_text
+    assert 'upgrade_smoke.sh "$PREVIOUS_TAG"' in upgrade and 'upgrade_smoke.sh "$OLDEST_SUPPORTED_TAG"' in upgrade
+    upgrade_script = (scripts / "upgrade_smoke.sh").read_text(encoding="utf-8")
+    assert upgrade_script.count("migrate --noinput") >= 2 and "upgrade_postgres.sh" in upgrade_script
+    # The first start of PostgreSQL answers on the socket before it is ready
+    postgres_upgrade = (ROOT / "scripts" / "postgres" / "upgrade_postgres.sh").read_text(encoding="utf-8")
+    assert "pg_isready -h 127.0.0.1" in postgres_upgrade
 
 
 def test_yara_feeds_update_command_runs_the_due_feeds():
