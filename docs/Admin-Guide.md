@@ -590,6 +590,8 @@ Run:
 docker compose run --rm django_wsgi python manage.py symbols_sync
 ```
 
+Each package is checked against its published MD5 before it replaces the installed symbols. A package that cannot be downloaded or does not match is not installed: the symbols already there are kept, the sync is reported as failed with the name of the package, and the next sync tries it again.
+
 After a sync the new symbols are indexed once, in a separate process that saves its progress; a full Windows set takes several minutes. Analyses started in the meantime wait for the index, and the workers stay connected.
 
 Each worker process releases the memory of an analysis (memory layers and symbol tables) when the plugin ends, so its memory does not grow with the number of plugins run. A single plugin can still need a lot of memory on a large image.
