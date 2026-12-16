@@ -1460,6 +1460,7 @@ class NetworkNodeOut(Schema):
     risk: str = "Normal"
     is_suspicious: bool = False
     connections: int = 0
+    domains: list[str] = []
     country_code: str | None = None
     country_name: str | None = None
     asn: str | None = None
@@ -1504,6 +1505,7 @@ class NetworkSocketOut(Schema):
     local_port: int
     foreign_addr: str
     foreign_port: int
+    domains: list[str] = []
     state: str
     pid: int
     process: str
@@ -1528,10 +1530,19 @@ class NetworkStatsOut(Schema):
     suspicious_connections: int
     unique_countries: int
     unique_remote_hosts: int
+    dns_records_count: int = 0
+
+
+class NetworkDnsRecordOut(Schema):
+    """Resolved name; ``ip`` is the name it points to for a CNAME or PTR record."""
+
+    domain: str
+    ip: str
+    record_type: str
 
 
 class NetworkReportOut(Schema):
-    """Network report of a dump: stats, graph, map points and sockets."""
+    """Network report of a dump: stats, graph, map points, sockets and DNS records."""
 
     dump: dict[str, Any]
     stats: NetworkStatsOut
@@ -1539,6 +1550,10 @@ class NetworkReportOut(Schema):
     edges: list[NetworkEdgeOut]
     geo_points: list[NetworkGeoPointOut]
     sockets: list[NetworkSocketOut]
+    dns_records: list[NetworkDnsRecordOut] = []
+    dns_status_message: str = ""
+    geoip_available: bool = False
+    geoip_status_message: str = ""
 
 
 ###################################################

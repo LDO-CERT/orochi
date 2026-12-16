@@ -181,7 +181,7 @@
                             data-external="{% if s.is_external %}true{% else %}false{% endif %}"
                             data-listening="{% if s.is_listening %}true{% else %}false{% endif %}"
                             data-suspicious="{% if s.is_suspicious %}true{% else %}false{% endif %}"
-                            data-search="{{ s.local_addr }}:{{ s.local_port }} {{ s.foreign_addr }}:{{ s.foreign_port }} {{ s.process }} {{ s.pid }} {{ s.asn }} {{ s.country_name }}">
+                            data-search="{{ s.local_addr }}:{{ s.local_port }} {{ s.foreign_addr }}:{{ s.foreign_port }} {{ s.process }} {{ s.pid }} {{ s.asn }} {{ s.country_name }} {{ s.domains|join:' ' }}">
                             <td class="px-4 py-2.5 font-bold {% if s.proto == 'TCP' %}text-cyan-400{% else %}text-amber-400{% endif %}">
                                 {{ s.proto }}
                             </td>
@@ -195,6 +195,9 @@
                                     </span>:<span class="font-bold">{{ s.foreign_port }}</span>
                                     {% if s.service %}
                                     <span class="px-1.5 py-0.5 rounded text-[9px] bg-zinc-800 text-zinc-400 ml-1">{{ s.service }}</span>
+                                    {% endif %}
+                                    {% if s.domains %}
+                                    <span class="block text-[10px] text-zinc-400 truncate max-w-[260px]" title="{{ s.domains|join:', ' }}">{{ s.domains.0 }}{% if s.domains|length > 1 %} (+{{ s.domains|length|add:-1 }}){% endif %}</span>
                                     {% endif %}
                                 {% else %}
                                     <span class="text-zinc-600">*</span>
@@ -250,7 +253,7 @@
                 </table>
             </div>
 
-            <!-- DNS records reported by the network plugins (#1557) -->
+            <!-- DNS records reported by the DNS plugins (#1557) -->
             <div class="mt-5 bg-zinc-900 rounded-xl border border-zinc-800 overflow-hidden shadow-lg" id="net-dns-records">
                 <div class="px-4 py-2.5 border-b border-zinc-800 text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
                     <i class="fa-solid fa-signs-post text-cyan-400"></i> DNS records ({{ network_data.dns_records|length }})
@@ -268,7 +271,7 @@
                 </table>
                 {% else %}
                 <p class="px-4 py-3 text-[11px] text-zinc-500">
-                    No DNS data: the network plugins that ran on this dump report no resolved names or DNS cache entries.
+                    {{ network_data.dns_status_message }}
                 </p>
                 {% endif %}
             </div>
@@ -454,9 +457,9 @@
     document.getElementById("net-export-csv").addEventListener("click", () => {
         const sockets = netData.sockets || [];
         if (!sockets.length) return;
-        const headers = ["Protocol", "LocalAddr", "LocalPort", "ForeignAddr", "ForeignPort", "State", "PID", "Process", "Country", "ASN", "Suspicious"];
+        const headers = ["Protocol", "LocalAddr", "LocalPort", "ForeignAddr", "ForeignPort", "Domains", "State", "PID", "Process", "Country", "ASN", "Suspicious"];
         const rows = sockets.map(s => [
-            s.proto, s.local_addr, s.local_port, s.foreign_addr, s.foreign_port,
+            s.proto, s.local_addr, s.local_port, s.foreign_addr, s.foreign_port, `"${s.domains.join(' ').replace(/"/g, '""')}"`,
             s.state, s.pid, `"${s.process.replace(/"/g, '""')}"`,
             `"${s.country_name || s.country_code}"`, `"${(s.asn + ' ' + s.asn_org).trim()}"`,
             s.is_suspicious ? "YES" : "NO"
@@ -772,6 +775,10 @@
             ctx.fillStyle = "#e2e8f0";
             ctx.textAlign = "center";
             ctx.fillText(n.name, n.x, n.y + n.radius + 13);
+            if (n.domains?.length) {
+                ctx.fillStyle = "#94a3b8";
+                ctx.fillText(n.domains[0], n.x, n.y + n.radius + 25);
+            }
         });
 
         ctx.restore();
@@ -829,6 +836,11 @@
                             ${esc(clicked.risk)}
                         </div>
                     </div>
+                    ${clicked.domains?.length ? `
+                    <div class="p-3 bg-zinc-800/80 rounded-xl border border-zinc-700">
+                        <div class="text-xs text-zinc-400">Resolved from</div>
+                        <div class="text-sm font-mono text-zinc-200 mt-0.5 break-all">${clicked.domains.map(esc).join('<br>')}</div>
+                    </div>` : ''}
                     ${clicked.country_name ? `
                     <div class="p-3 bg-zinc-800/80 rounded-xl border border-zinc-700">
                         <div class="text-xs text-zinc-400">Location</div>

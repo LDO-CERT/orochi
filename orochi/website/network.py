@@ -3,9 +3,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from orochi.website.defaults import RESULT_STATUS_EMPTY, RESULT_STATUS_SUCCESS
 from orochi.website.detection.engine import get_plugin_rows
 from orochi.website.forensic_utils import extract_pid
-from orochi.website.models import Dump
+from orochi.website.models import Dump, Plugin
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,61 @@ def resolve_geoip(ip_str: str) -> dict[str, Any]:
     return geo_info
 
 
+# Volatility has no DNS plugin: dnscache is in the community catalogue, any plugin with these names and columns works
+DNS_PLUGINS = ["dnscache.DnsCache", "dns.Dns"]
+
+
+def extract_dns_records(dump: Dump) -> list[dict[str, str]]:
+    """DNS answers reported by the DNS plugins, without repetitions (#1557)."""
+    records = {}
+    for row in get_plugin_rows(dump, DNS_PLUGINS):
+        if not isinstance(row, dict):
+            continue
+        domain = str(row.get("Domain") or row.get("HostName") or row.get("Query") or row.get("DNS") or "").strip()
+        if domain in {"", "-", "*", "N/A"}:
+            continue
+        address = str(row.get("IP") or row.get("Address") or "").strip()
+        record_type = str(row.get("Type") or row.get("RecordType") or "A")
+        records.setdefault(
+            (domain.lower(), record_type, address.lower()),
+            {"domain": domain, "ip": address or "-", "record_type": record_type},
+        )
+    return list(records.values())
+
+
+def names_by_address(dns_records: list[dict[str, str]]) -> dict[str, list[str]]:
+    """Names that lead to each IP address, aliases (CNAME) included: the name the user asked for comes first."""
+    aliases: dict[str, list[str]] = {}
+    for record in dns_records:
+        if record["record_type"] == "CNAME":
+            aliases.setdefault(record["ip"].lower().rstrip("."), []).append(record["domain"])
+
+    names: dict[str, list[str]] = {}
+    for record in dns_records:
+        try:
+            address = str(ipaddress.ip_address(record["ip"]))
+        except ValueError:
+            continue
+        chain = [record["domain"]]
+        for name in chain:  # grows while it is read: an alias can have aliases
+            chain.extend(alias for alias in aliases.get(name.lower().rstrip("."), []) if alias not in chain)
+        known = names.setdefault(address, [])
+        known.extend(name for name in reversed(chain) if name not in known)
+    return names
+
+
+def _dns_status_message(dump: Dump) -> str:
+    """Why there are no DNS records: no plugin for this system, not installed, not run yet, or nothing found."""
+    if dump.operating_system != "Windows":
+        return "No DNS data: the dnscache plugin reads Windows images only."
+    plugins = Plugin.objects.filter(name__endswith="dnscache.DnsCache", disabled=False)
+    if not plugins.exists():
+        return "No DNS data: install the dnscache plugin from the Community Plugins Catalog, then run it on this dump."
+    if dump.result_set.filter(plugin__in=plugins, result__in=[RESULT_STATUS_SUCCESS, RESULT_STATUS_EMPTY]).exists():
+        return "No DNS data: the dnscache plugin found no answers in the memory of the DNS Client service."
+    return "No DNS data: run the dnscache plugin on this dump to list the names it resolved."
+
+
 def extract_network_report(dump: Dump) -> dict[str, Any]:
     """
     Extracts all network sockets from available Volatility plugins for the dump,
@@ -159,6 +215,9 @@ def extract_network_report(dump: Dump) -> dict[str, Any]:
                 suspicious_ports.add(int(l_port))
             except (ValueError, TypeError):
                 pass
+
+    dns_records = extract_dns_records(dump)
+    dns_names = names_by_address(dns_records)
 
     sockets = []
     geo_points_map = {}
@@ -213,6 +272,7 @@ def extract_network_report(dump: Dump) -> dict[str, Any]:
         proc_display = owner
 
         is_external = is_external_ip(f_addr)
+        domains = dns_names.get(f_addr.split("%")[0].lower(), [])
         is_listening = state in ("LISTEN", "LISTENING") or (l_port > 0 and f_addr in ("*", "0.0.0.0", "::"))
         is_suspicious = (
             pid in suspicious_pids
@@ -270,6 +330,7 @@ def extract_network_report(dump: Dump) -> dict[str, Any]:
             "local_port": l_port,
             "foreign_addr": f_addr,
             "foreign_port": f_port,
+            "domains": domains,
             "state": state,
             "pid": pid,
             "process": proc_display,
@@ -322,6 +383,7 @@ def extract_network_report(dump: Dump) -> dict[str, Any]:
                 "label": target_label,
                 "name": f_addr if (is_external or f_addr != "*") else f"{l_addr}:{l_port}",
                 "type": target_type,
+                "domains": domains,
                 "is_external": is_external,
                 "country_code": geo_info.get("country_code", "XX"),
                 "country_name": geo_info.get("country_name", ""),
@@ -382,27 +444,6 @@ def extract_network_report(dump: Dump) -> dict[str, Any]:
         else "Geolocation database (GeoLite2-City.mmdb / GeoLite2-Country.mmdb) is not installed in /maxmind."
     )
 
-    # DNS records extracted from DNS-capable plugins when available (#1557)
-    dns_rows = get_plugin_rows(dump, ["dnscache.DnsCache", "dns.Dns", "netstat.NetStat", "netscan.NetScan"])
-    dns_records: list[dict[str, Any]] = []
-    seen_dns: set[tuple[str, str]] = set()
-    for row in dns_rows:
-        if not isinstance(row, dict):
-            continue
-        domain = str(row.get("Domain") or row.get("HostName") or row.get("Query") or row.get("DNS") or "").strip()
-        resolved_ip = str(row.get("IP") or row.get("Address") or row.get("ForeignAddr") or "").strip()
-        if domain and domain not in {"-", "*", "N/A"}:
-            key = (domain.lower(), resolved_ip)
-            if key not in seen_dns:
-                seen_dns.add(key)
-                dns_records.append(
-                    {
-                        "domain": domain,
-                        "ip": resolved_ip or "-",
-                        "record_type": str(row.get("Type") or row.get("RecordType") or "A"),
-                    }
-                )
-
     return {
         "dump": {
             "name": dump.name,
@@ -421,6 +462,7 @@ def extract_network_report(dump: Dump) -> dict[str, Any]:
         "geoip_available": geoip_available,
         "geoip_status_message": geoip_status_message,
         "dns_records": dns_records,
+        "dns_status_message": "" if dns_records else _dns_status_message(dump),
         "nodes": list(nodes_map.values()),
         "edges": edges,
         "geo_points": geo_points,
