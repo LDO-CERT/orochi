@@ -1251,7 +1251,14 @@ hunt = c.wait_for_hunt(c.start_hunt("text", "powershell -enc")["id"])
 c.triage_bulk(dump["index"], "promote", finding_ids=[12], case_id=1)
 ```
 
-The CLI exposes the same operations (`orochi-cli --help`: `upload`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
+Since client 0.3.0 it also lists dumps and cases (`list_dumps`, `list_cases`, `create_case`), uploads with folder, host and archive password, runs single plugins (`get_plugin_parameters`, `run_plugin`) and manages the task queue (`list_tasks`, `prioritize_task`, `retry_task`, `cancel_task`):
+
+```python
+c.run_plugin(dump["index"], "windows.pslist.PsList", parameters={"pid": [4, 8]}, priority=20)
+c.wait_for_plugin(dump["index"], "windows.pslist.PsList")
+```
+
+The CLI exposes the same operations (`orochi-cli --help`: `upload`, `dumps`, `cases list|create`, `plugin list|params|run`, `task list|summary|show|prioritize|retry|cancel`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
 
 ## Python Integration Example
 

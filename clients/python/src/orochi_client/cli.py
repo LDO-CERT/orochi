@@ -11,6 +11,14 @@ from pathlib import Path
 from .client import OrochiClient
 
 
+def _key_value(text: str) -> tuple[str, str]:
+    """``name=value`` argument as a pair."""
+    name, separator, value = text.partition("=")
+    if not (name and separator):
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got '{text}'")
+    return name, value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="orochi-cli", description="Orochi Memory Forensics CLI")
     parser.add_argument("--url", default=os.environ.get("OROCHI_URL", "http://localhost:8000"), help="Orochi base URL")
@@ -23,6 +31,59 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("file", help="Path to memory dump file")
     p_up.add_argument("--name", required=True, help="Dump name")
     p_up.add_argument("--os", default="Windows", choices=["Windows", "Linux", "Mac"], help="Operating system")
+    p_up.add_argument("--comment", default="")
+    p_up.add_argument("--folder", help="Folder name, created when missing")
+    p_up.add_argument("--host", help="Host name, created when missing")
+    p_up.add_argument(
+        "--password",
+        default=os.environ.get("OROCHI_DUMP_PASSWORD"),
+        help="Password of an encrypted archive (better set in OROCHI_DUMP_PASSWORD: arguments show in the process list)",
+    )
+    p_up.add_argument("--wait", action="store_true", help="Wait until the dump is processed")
+
+    p_du = sub.add_parser("dumps", help="List the dumps you can see")
+    p_du.add_argument("--os", choices=["Windows", "Linux", "Mac"], help="Only this operating system")
+
+    p_ca = sub.add_parser("cases", help="List or create cases")
+    ca_sub = p_ca.add_subparsers(dest="case_action", required=True)
+    ca_sub.add_parser("list", help="Cases you can open")
+    p_ca_new = ca_sub.add_parser("create", help="Create a case")
+    p_ca_new.add_argument("name")
+    p_ca_new.add_argument("--description", default="")
+
+    p_pl = sub.add_parser("plugin", help="List, inspect or run single plugins")
+    pl_sub = p_pl.add_subparsers(dest="plugin_action", required=True)
+    p_pl_list = pl_sub.add_parser("list", help="Plugins installed on the server")
+    p_pl_list.add_argument("--os", choices=["Windows", "Linux", "Mac", "Other"], help="Only this operating system")
+    p_pl_par = pl_sub.add_parser("params", help="Parameters a plugin accepts")
+    p_pl_par.add_argument("plugin")
+    p_pl_run = pl_sub.add_parser("run", help="Run a plugin on a dump, replacing its previous rows")
+    p_pl_run.add_argument("dump_index")
+    p_pl_run.add_argument("plugin")
+    p_pl_run.add_argument("--param", action="append", type=_key_value, default=[], metavar="NAME=VALUE")
+    p_pl_run.add_argument("--file", action="append", type=_key_value, default=[], metavar="NAME=PATH")
+    p_pl_run.add_argument("--priority", type=int, default=0)
+    p_pl_run.add_argument("--wait", action="store_true", help="Wait until the plugin ends")
+
+    p_ta = sub.add_parser("task", help="Follow and manage the task queue")
+    ta_sub = p_ta.add_subparsers(dest="task_action", required=True)
+    p_ta_list = ta_sub.add_parser("list", help="Tasks of the queue")
+    p_ta_list.add_argument("--status", choices=["Running", "Queued", "Completed", "Failed"])
+    p_ta_list.add_argument("--type", choices=["dump", "plugin", "system_task", "dask_task"])
+    p_ta_list.add_argument("--search")
+    p_ta_list.add_argument("--limit", type=int, default=50)
+    p_ta_list.add_argument("--offset", type=int, default=0)
+    ta_sub.add_parser("summary", help="Counts per state and workers")
+    for action, text in (
+        ("show", "Details of a task"),
+        ("prioritize", "Move a queued task ahead"),
+        ("retry", "Submit a finished or failed task again"),
+        ("cancel", "Cancel a queued or running task"),
+    ):
+        p = ta_sub.add_parser(action, help=text)
+        p.add_argument("task_id", help="Id from 'task list', such as result_12")
+        if action in ("prioritize", "retry"):
+            p.add_argument("--priority", type=int, default=10 if action == "prioritize" else 0)
 
     p_st = sub.add_parser("status", help="Inspect dump or plugin status")
     p_st.add_argument("dump_index", help="Dump UUID index")
@@ -97,8 +158,54 @@ def main(argv: list[str] | None = None) -> int:
     client = OrochiClient(base_url=args.url, token=args.token or None, verify_ssl=not args.insecure)
 
     if args.command == "upload":
-        res = client.upload_dump(args.file, name=args.name, operating_system=args.os)
-        print(json.dumps(res, indent=2))
+        res = client.upload_dump(
+            args.file,
+            name=args.name,
+            operating_system=args.os,
+            comment=args.comment,
+            folder=args.folder,
+            host=args.host,
+            password=args.password,
+        )
+        _print(client.wait_for_dump(res["index"]) if args.wait else res)
+    elif args.command == "dumps":
+        _print(client.list_dumps(operating_system=args.os))
+    elif args.command == "cases":
+        if args.case_action == "list":
+            _print(client.list_cases())
+        else:
+            _print(client.create_case(args.name, description=args.description))
+    elif args.command == "plugin":
+        if args.plugin_action == "list":
+            _print(client.list_plugins(args.os))
+        elif args.plugin_action == "params":
+            _print(client.get_plugin_parameters(args.plugin))
+        else:
+            res = client.run_plugin(
+                args.dump_index,
+                args.plugin,
+                parameters=dict(args.param),
+                files=dict(args.file),
+                priority=args.priority,
+            )
+            _print(client.wait_for_plugin(args.dump_index, args.plugin) if args.wait else res)
+    elif args.command == "task":
+        if args.task_action == "list":
+            _print(
+                client.list_tasks(
+                    status=args.status, task_type=args.type, search=args.search, limit=args.limit, offset=args.offset
+                )
+            )
+        elif args.task_action == "summary":
+            _print(client.get_tasks_summary())
+        elif args.task_action == "show":
+            _print(client.get_task(args.task_id))
+        elif args.task_action == "prioritize":
+            _print(client.prioritize_task(args.task_id, args.priority))
+        elif args.task_action == "retry":
+            _print(client.retry_task(args.task_id, priority=args.priority))
+        else:
+            _print(client.cancel_task(args.task_id))
     elif args.command == "status":
         res = (
             client.get_plugin_status(args.dump_index, args.plugin) if args.plugin else client.get_dump(args.dump_index)
