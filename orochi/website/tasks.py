@@ -256,8 +256,10 @@ def sync_volatility_symbols():
             download(item)
 
     if changed:
+        from orochi.utils.symbol_index import clear_downloads
+
         get_hash_online(store=True)
-        framework.clear_cache()
+        clear_downloads()
 
     try:
         from orochi.website.symbols_assistant import (

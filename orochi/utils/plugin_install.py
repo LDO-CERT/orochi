@@ -14,7 +14,7 @@ from extra_settings.models import Setting
 from volatility3 import framework
 from volatility3.framework import contexts
 
-from orochi.backends.dask_client import get_dask_client
+from orochi.backends.dask_client import get_dask_client, in_worker_thread
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,7 @@ def plugin_install(plugin_path) -> list[dict]:
         try:
             dask_client = get_dask_client()
             dask_client.run(
-                _run_install_commands,
+                in_worker_thread(_run_install_commands),
                 bash_script,
                 reqs_content,
                 py_files,

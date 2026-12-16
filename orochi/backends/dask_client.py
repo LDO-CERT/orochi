@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import threading
 import time
@@ -67,6 +68,18 @@ def cancel_plugin_tasks(client, result_pks, *, whole_batch: bool = False, extra_
         return keys
 
     return client.run_on_scheduler(_cancel)
+
+
+def in_worker_thread(function):
+    """Wrap ``function`` for ``Client.run``, which would execute it on the worker's event loop.
+
+    A worker sends no heartbeat until such a function returns, and after five minutes the scheduler restarts it (#1687).
+    """
+
+    async def _run(*args, **kwargs):
+        return await asyncio.to_thread(function, *args, **kwargs)
+
+    return _run
 
 
 def _is_usable(client: Client | None) -> bool:

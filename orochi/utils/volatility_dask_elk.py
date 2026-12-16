@@ -54,7 +54,7 @@ from volatility3.framework import (
     plugins,
     renderers,
 )
-from volatility3.framework.automagic import stacker, symbol_cache
+from volatility3.framework.automagic import stacker
 from volatility3.framework.configuration import requirements
 from volatility3.framework.configuration.requirements import (
     ChoiceRequirement,
@@ -632,6 +632,10 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
         ctx = contexts.Context()
         constants.PARALLELISM = constants.Parallelism.Off
         _ensure_volatility_plugins_imported()
+        # Volatility would otherwise index the missing symbols in this process, see symbol_index (#1687)
+        from orochi.utils.symbol_index import ensure_symbol_index
+
+        ensure_symbol_index()
         automagics = automagic.available(ctx)
         plugin_list = framework.list_plugins()
         json_renderer = ReturnJsonRenderer
@@ -999,8 +1003,9 @@ def check_runnable(dump_pk, operating_system, banner):
 
 
 def refresh_symbols():
-    """Refresh symbols cache"""
-    logging.debug("[Refresh Symbol Cache] Started")
+    """Repair the symbol folder and index new or changed symbol files."""
+    from orochi.utils.symbol_index import ensure_symbol_index
+
     try:
         from orochi.website.symbols_assistant import ensure_symbol_environment
 
@@ -1008,17 +1013,9 @@ def refresh_symbols():
     except Exception as exc:
         logging.warning(f"[Refresh Symbol Cache] Environment check error: {exc}")
     try:
-        prev_offline = getattr(constants, "OFFLINE", False)
-        constants.OFFLINE = True
-        try:
-            identifiers_path = os.path.join(constants.CACHE_PATH, constants.IDENTIFIERS_FILENAME)
-            cache = symbol_cache.SqliteCache(identifiers_path)
-            cache.update(cli.MuteProgress())
-        finally:
-            constants.OFFLINE = prev_offline
+        ensure_symbol_index()
     except Exception as exc:
         logging.warning(f"[Refresh Symbol Cache] Cache update warning: {exc}")
-    logging.debug("[Refresh Symbol Cache] Completed")
 
 
 def unzip(dump, filepath, extract_path, password):
