@@ -360,10 +360,21 @@ def get_case_attack_coverage(findings):
     }
 
 
+NAVIGATOR_DOMAINS = ("enterprise-attack", "ics-attack")
+
+
+def navigator_domains(technique_ids) -> list[str]:
+    """ATT&CK domains of ``technique_ids``, i.e. the Navigator layers needed to export all of them."""
+    ids = [t for t in technique_ids if t]
+    domains = {"ics-attack" if is_ics_technique(t) else "enterprise-attack" for t in ids}
+    return [d for d in NAVIGATOR_DOMAINS if d in domains]
+
+
 def generate_navigator_layer(case, findings, domain: str | None = None):
     """
     Build a standard MITRE ATT&CK Navigator Layer (v4.5) JSON dictionary.
-    Supports both 'enterprise-attack' and 'ics-attack' domains (#1667).
+    A layer has one domain, 'enterprise-attack' or 'ics-attack': a case with techniques of both needs one layer each
+    (#1667). Without ``domain`` the layer is ICS only when every technique is.
     """
     coverage = get_case_attack_coverage(findings)
     all_t_ids = list(coverage["techniques"].keys())
@@ -379,7 +390,7 @@ def generate_navigator_layer(case, findings, domain: str | None = None):
     for t_id, info in coverage["techniques"].items():
         if resolved_domain == "ics-attack" and not is_ics_technique(t_id):
             continue
-        if resolved_domain == "enterprise-attack" and is_ics_technique(t_id) and ent_ids:
+        if resolved_domain == "enterprise-attack" and is_ics_technique(t_id):
             continue
 
         comments = []

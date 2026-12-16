@@ -124,12 +124,23 @@
          target="_blank">
         <i class="fa-solid fa-file-export text-emerald-500"></i> Export
       </a>
+      {% if navigator_domains|length > 1 %}
+      {% for domain in navigator_domains %}
+      <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
+         href="{% url 'website:case_mitre_export' case.pk %}?domain={{ domain }}"
+         target="_blank"
+         title="Download MITRE ATT&CK Navigator Layer JSON ({{ domain }})">
+        <i class="fa-solid fa-shield-halved text-indigo-500"></i> Layer ({% if domain == 'ics-attack' %}ICS{% else %}Enterprise{% endif %})
+      </a>
+      {% endfor %}
+      {% else %}
       <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
          href="{% url 'website:case_mitre_export' case.pk %}"
          target="_blank"
          title="Download MITRE ATT&CK Navigator Layer JSON">
         <i class="fa-solid fa-shield-halved text-indigo-500"></i> Layer
       </a>
+      {% endif %}
       {% if SERVICE_THEHIVE in configured_integrations %}
       <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               data-integration-url="/api/cases/{{ case.pk }}/export/thehive"
@@ -453,11 +464,21 @@
         {% endif %}
 
         <!-- Navigator Export & Link -->
+        {% if navigator_domains|length > 1 %}
+        {% for domain in navigator_domains %}
+        <a href="{% url 'website:case_mitre_export' case.pk %}?domain={{ domain }}"
+           class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+           title="Download Layer JSON to open in ATT&CK Navigator">
+          <i class="fa-solid fa-download mr-1.5"></i> {% if domain == 'ics-attack' %}ICS{% else %}Enterprise{% endif %} Layer (JSON)
+        </a>
+        {% endfor %}
+        {% else %}
         <a href="{% url 'website:case_mitre_export' case.pk %}"
            class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
            title="Download Layer JSON to open in ATT&CK Navigator">
           <i class="fa-solid fa-download mr-1.5"></i> Navigator Layer (JSON)
         </a>
+        {% endif %}
         <a href="https://mitre-attack.github.io/attack-navigator/" target="_blank" rel="noopener noreferrer"
            class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-zinc-700 bg-zinc-100 rounded-lg hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600 transition-colors border border-zinc-300 dark:border-zinc-600"
            title="Open official MITRE ATT&CK Navigator web application">
