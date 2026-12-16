@@ -587,6 +587,7 @@ class CTFObjectiveIn(Schema):
     mitre_bonus: int = Field(25, ge=0)
     order: int = Field(1, ge=1)
     hints: list[CTFHintIn] = []
+    category_id: int | None = None
 
     @field_validator("title")
     @classmethod
@@ -595,6 +596,26 @@ class CTFObjectiveIn(Schema):
         if not value.strip():
             raise ValueError("must not be blank")
         return value.strip()
+
+
+class CTFCategoryIn(Schema):
+    """Name of a category of the exercise taxonomy."""
+
+    name: str = Field(..., min_length=1, max_length=100)
+
+
+class CTFCategoryOut(Schema):
+    """Category of the exercise taxonomy with the number of its objectives."""
+
+    id: int
+    name: str
+    objectives_count: int = 0
+
+
+class CTFObjectiveCategoryIn(Schema):
+    """Category to assign to an objective; ``null`` removes it."""
+
+    category_id: int | None = Field(...)
 
 
 class CTFDiscoveryIn(Schema):

@@ -21,6 +21,7 @@ from orochi.ctf.forms import (
     CTFQuestionForm,
 )
 from orochi.ctf.models import (
+    CTFCategory,
     CTFHint,
     CTFObjective,
     CTFObjectiveHint,
@@ -41,13 +42,13 @@ from orochi.website.views.common import (
 logger = logging.getLogger(__name__)
 
 
-def _ctf_panel(request, case, message=None, level="info", form=None, objective_form=None):
+def _ctf_panel(request, case, message=None, level="info", form=None, objective_form=None, taxonomy_open=False):
     """Render the CTF panel of a challenge for the requesting user.
 
     Builds questions, objectives, IR metrics, leaderboard and ATT&CK progress, hiding verdicts in Competition
     mode for non-managers. ``case_evidences`` comes from the user's workspace (their private copy), never from
     the challenge Golden Case. ``message``/``level`` show a feedback banner; ``form``/``objective_form`` keep a
-    form with validation errors.
+    form with validation errors; ``taxonomy_open`` keeps the categories open while the instructor edits them.
     """
     questions = ctf.questions_for_user(case, request.user)
     objectives = ctf.objectives_for_user(case, request.user)
@@ -66,6 +67,8 @@ def _ctf_panel(request, case, message=None, level="info", form=None, objective_f
         "is_blind": is_blind,
         "leaderboard": ctf.leaderboard(case),
         "can_manage": can_manage,
+        "categories": ctf.categories_for_case(case),
+        "taxonomy_open": taxonomy_open,
         "total_points": sum(q["points"] for q in questions) + sum(o["points"] for o in objectives),
         "my_points": my_points,
         "solved_count": solved_count,
@@ -82,7 +85,7 @@ def _ctf_panel(request, case, message=None, level="info", form=None, objective_f
         "message_level": level,
         "form": form or CTFQuestionForm(initial={"order": max((q["order"] for q in questions), default=0) + 1}),
         "objective_form": objective_form
-        or CTFObjectiveForm(initial={"order": max((o["order"] for o in objectives), default=0) + 1}),
+        or CTFObjectiveForm(case=case, initial={"order": max((o["order"] for o in objectives), default=0) + 1}),
     }
     is_htmx = getattr(request, "htmx", False) or request.headers.get("X-Requested-With") == "XMLHttpRequest"
     template = "ctf/partial_case_ctf.html" if is_htmx else "ctf/case_ctf_standalone.html"
@@ -303,7 +306,7 @@ def case_ctf_objective_create(request, pk):
     case = _get_ctf_case(request, pk)
     if not ctf.can_manage(case, request.user):
         raise PermissionDenied
-    obj_form = CTFObjectiveForm(request.POST)
+    obj_form = CTFObjectiveForm(request.POST, case=case)
     if not obj_form.is_valid():
         return _ctf_panel(
             request,
@@ -324,6 +327,7 @@ def case_ctf_objective_create(request, pk):
         mitre_bonus=data["mitre_bonus"],
         order=data["order"],
         hints=data["hints"],
+        category=data.get("category"),
     )
     return _ctf_panel(request, case, f"Discovery objective '{obj.title}' added.", "success")
 
@@ -340,6 +344,69 @@ def case_ctf_objective_delete(request, pk, objective_id):
     title = obj.title
     obj.delete()
     return _ctf_panel(request, case, f"Discovery objective '{title}' deleted.", "success")
+
+
+def _managed_ctf_case(request, pk):
+    """Challenge case the user manages as its instructor, 404 or 403."""
+    case = _get_ctf_case(request, pk)
+    if not ctf.can_manage(case, request.user):
+        raise PermissionDenied
+    return case
+
+
+@login_required
+@role_required(is_not_readonly)
+@require_http_methods(["POST"])
+def case_ctf_category_create(request, pk):
+    """Instructor only: add a category to the taxonomy of the exercise."""
+    case = _managed_ctf_case(request, pk)
+    try:
+        category = ctf.create_category(case, request.POST.get("name", ""))
+    except ctf.CategoryError as exc:
+        return _ctf_panel(request, case, str(exc), "error", taxonomy_open=True)
+    return _ctf_panel(request, case, f"Category '{category.name}' added.", "success", taxonomy_open=True)
+
+
+@login_required
+@role_required(is_not_readonly)
+@require_http_methods(["POST"])
+def case_ctf_category_rename(request, pk, category_id):
+    """Instructor only: rename a category."""
+    case = _managed_ctf_case(request, pk)
+    category = get_object_or_404(CTFCategory, case=case, pk=category_id)
+    try:
+        ctf.rename_category(category, request.POST.get("name", ""))
+    except ctf.CategoryError as exc:
+        return _ctf_panel(request, case, str(exc), "error", taxonomy_open=True)
+    return _ctf_panel(request, case, f"Category renamed to '{category.name}'.", "success", taxonomy_open=True)
+
+
+@login_required
+@role_required(is_not_readonly)
+@require_http_methods(["POST"])
+def case_ctf_category_delete(request, pk, category_id):
+    """Instructor only: delete a category, keeping its objectives and the points earned on them."""
+    case = _managed_ctf_case(request, pk)
+    category = get_object_or_404(CTFCategory, case=case, pk=category_id)
+    ctf.delete_category(category)
+    return _ctf_panel(request, case, f"Category '{category.name}' deleted.", "success", taxonomy_open=True)
+
+
+@login_required
+@role_required(is_not_readonly)
+@require_http_methods(["POST"])
+def case_ctf_objective_category(request, pk, objective_id):
+    """Instructor only: assign an objective to a category (an empty ``category`` removes it)."""
+    case = _managed_ctf_case(request, pk)
+    objective = get_object_or_404(CTFObjective, case=case, pk=objective_id)
+    raw = (request.POST.get("category") or "").strip()
+    category_id = pk_param(raw) if raw else None
+    try:
+        ctf.set_objective_category(objective, category_id)
+    except ctf.CategoryError as exc:
+        return _ctf_panel(request, case, str(exc), "error")
+    label = f"in category '{objective.category.name}'" if objective.category else "without a category"
+    return _ctf_panel(request, case, f"Objective '{objective.title}' is now {label}.", "success")
 
 
 @login_required

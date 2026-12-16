@@ -3,6 +3,7 @@ import json
 from django import forms
 
 from orochi.ctf.matcher import criteria_regex_error
+from orochi.ctf.models import CTFCategory
 
 
 def parse_hint_lines(raw: str, default_cost: int = 10) -> list[tuple[str, int]]:
@@ -72,6 +73,12 @@ class CTFObjectiveForm(forms.Form):
     title = forms.CharField(max_length=250)
     description = forms.CharField(widget=forms.Textarea(attrs={"rows": 2}), required=False)
     entity_type = forms.ChoiceField(choices=ENTITY_CHOICES, initial="process")
+    category = forms.ModelChoiceField(
+        queryset=CTFCategory.objects.none(),
+        required=False,
+        empty_label="No category",
+        help_text="Only groups the score: it adds no points.",
+    )
     criteria = forms.CharField(
         widget=forms.Textarea(attrs={"rows": 3}),
         help_text='JSON criteria, e.g. {"pid": 4820, "name": "svchost.exe"} or {"foreign_ip": "198.51.100.23", "foreign_port": 4444}',
@@ -87,6 +94,15 @@ class CTFObjectiveForm(forms.Form):
         required=False,
         help_text='One hint per line, optional cost before a "|": "25 | Check netscan for unusual ports".',
     )
+
+    def __init__(self, *args, case=None, **kwargs):
+        """Offer the categories of ``case``; without any, the field is left out."""
+        super().__init__(*args, **kwargs)
+        categories = CTFCategory.objects.filter(case=case) if case is not None else CTFCategory.objects.none()
+        if categories.exists():
+            self.fields["category"].queryset = categories
+        else:
+            del self.fields["category"]
 
     def clean_hints(self):
         """Parse the hint lines into ``(text, cost)`` pairs."""
