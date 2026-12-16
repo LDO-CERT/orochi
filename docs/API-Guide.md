@@ -1009,7 +1009,7 @@ Maintained for backward compatibility and utility lookups:
 - **Universal Retry (`POST /api/tasks/{task_id}/retry`)**:
   Accepts a terminal `TaskLog` ID, `Result` ID (`result_<id>`), or `Dump` ID (`dump_<id>`). Already queued or running tasks are rejected to prevent duplicate execution.
 - **Priority (`POST /api/tasks/{task_id}/prioritize?priority=100`)**:
-  Reprioritizes only queued work. The task is moved ahead in place on the scheduler: nothing is cancelled or submitted again, and a running plugin is not affected. Priorities must be between `1` and `100`.
+  Reprioritizes only queued work. The task is moved ahead in place on the scheduler: nothing is cancelled or submitted again, and a running plugin is not affected. Priorities must be between `1` and `100`; for users who are not administrators they are lowered to `PLUGIN_MAX_USER_PRIORITY`, and refused (`403`) when it is `0`.
 - **Worker Recycling (`POST /api/tasks/workers/restart`)**:
   Gracefully restarts worker child processes to clear memory fragmentation after large memory dump extractions.
 

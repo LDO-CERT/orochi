@@ -421,7 +421,7 @@ Clicking the **Activity** button (at the right end of the top bar; below 640 px 
   - Maintenance & caching tasks (`TaskLog`)
 - **Task Details Inspection**: Click the info icon (`ℹ️`) on any active task to inspect execution runtime duration, assigned worker node, dump OS/index metadata, plugin parameters, and live logs in a formatted inspection modal.
 - **Kill / Cancel Task**: Users can safely cancel their own running tasks (and superusers can cancel any task) by clicking the cancel icon (`🚫`). The database status becomes cancelled at once and a queued plugin does not start. A plugin that is already computing stops at its next progress step; if it reports none, it runs to the end and its rows are discarded.
-- **Prioritize Queued Plugins**: A queued plugin task is shown with a clock badge. Click its upward-arrow action to move it ahead in the Dask queue; this does not interrupt tasks that are already running.
+- **Prioritize Queued Plugins**: A queued plugin task is shown with a clock badge. Click its upward-arrow action to move it ahead in the Dask queue; this does not interrupt tasks that are already running. Between plugins of equal priority the users take turns, and an administrator can limit how many plugins each user runs at once: a plugin over the limit stays queued even if a worker is free.
 - **Connected Workers**: View worker hostnames, CPU thread capacity, memory utilization, and busy/idle states.
 - **Task History & Rerun**: Review recent background operations and click **Retry** to re-submit supported failed or completed tasks. Active tasks cannot be submitted again.
 

@@ -17,14 +17,15 @@ CONNECT_BACKOFF_SECONDS = 15.0
 _last_connect_failure: float | None = None
 
 
-def plugin_task_key(result_pk: int, *, automatic: bool = False) -> str:
-    """Dask key of one execution of the plugin ``Result`` ``result_pk`` (#1564).
+def plugin_task_key(result_pk: int, user_pk: int | None = None, *, automatic: bool = False) -> str:
+    """Dask key of one execution of the plugin ``Result`` ``result_pk`` for the user ``user_pk`` (#1564).
 
     ``orochi.backends.dask_queue`` recognizes the ``run_plugin-`` prefix and keeps these tasks in the scheduler queue,
-    where they can be reprioritized. ``automatic`` marks the plugins ``finalize_dump`` depends on: cancelling one of
+    where they can be reprioritized and shared fairly between the users. ``automatic`` marks the plugins ``finalize_dump`` depends on: cancelling one of
     them in Dask would cancel the whole batch.
     """
-    return f"run_plugin-{result_pk}-{'auto-' if automatic else ''}{uuid.uuid4().hex}"
+    owner = f"u{user_pk}-" if user_pk else ""
+    return f"run_plugin-{result_pk}-{'auto-' if automatic else ''}{owner}{uuid.uuid4().hex}"
 
 
 def is_plugin_task_key(key, result_pk: int) -> bool:

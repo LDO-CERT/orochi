@@ -76,6 +76,19 @@ def is_role_admin(request) -> bool:
     return bool(user and get_user_role(user) == ROLE_ADMIN and token_allows_admin(request))
 
 
+def allowed_priority(request, priority: int) -> int:
+    """``priority`` capped to ``PLUGIN_MAX_USER_PRIORITY`` for whoever is not an administrator (#1564)."""
+    if is_role_admin(request):
+        return priority
+    from orochi.website.runtime_settings import _get
+
+    try:
+        limit = int(_get("PLUGIN_MAX_USER_PRIORITY", 100))
+    except (TypeError, ValueError):
+        limit = 100
+    return min(priority, max(0, limit))
+
+
 def has_role(user, min_role: str) -> bool:
     """
     Check whether the user's role satisfies the minimum required role.
