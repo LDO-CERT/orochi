@@ -323,7 +323,8 @@ ${COMPOSE_CMD} "${COMPOSE_ARGS[@]}" up -d postgres
 log_info "Waiting for new PostgreSQL instance to be ready..."
 READY=false
 for i in {1..30}; do
-    if docker exec "${CONTAINER_NAME}" pg_isready -U "${PG_USER}" &> /dev/null; then
+    # Over TCP: the temporary server of the first start only listens on the socket and stops after the setup
+    if docker exec "${CONTAINER_NAME}" pg_isready -h 127.0.0.1 -U "${PG_USER}" &> /dev/null; then
         READY=true
         break
     fi
