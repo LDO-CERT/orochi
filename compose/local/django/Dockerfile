@@ -1,6 +1,6 @@
 ARG TARGETARCH
 
-FROM python:3.15.2-slim-bookworm AS common-base
+FROM python:3.15.3-slim-bookworm AS common-base
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
