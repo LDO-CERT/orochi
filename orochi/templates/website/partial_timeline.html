@@ -333,11 +333,19 @@
                     <!-- CARD TOP ROW -->
                     <div class="flex flex-wrap items-center justify-between gap-2.5 mb-2">
                         <div class="flex flex-wrap items-center gap-2">
-                            <!-- DUMP BADGE -->
+                            {% if ev.dump_name %}<!-- DUMP BADGE -->
                             <span class="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60">
                                 <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ ev.dump_color }};"></span>
                                 <span>{{ ev.dump_name }}</span>
                             </span>
+                            {% endif %}
+                            {% if ev.case_name %}
+                            <!-- CASE ORIGIN -->
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60" title="Event of the case timeline">
+                                <i class="fas fa-briefcase text-[10px]"></i>
+                                <span>{{ ev.case_name }} &bull; {{ ev.source }}</span>
+                            </span>
+                            {% endif %}
 
                             <!-- TIMESTAMP WITH RELATIVE DELTA -->
                             <span class="font-mono text-xs font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5">
@@ -406,7 +414,7 @@
 
                             <!-- PIVOT FILTER -->
                             <button type="button"
-                                    onclick="filterTimelineByText('{{ ev.plugin }}')"
+                                    onclick="filterTimelineByText('{{ ev.plugin|escapejs }}')"
                                     class="p-1.5 text-xs text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
                                     title="Filter by this plugin">
                                 <i class="fa-solid fa-filter"></i>
@@ -497,6 +505,7 @@
         command: { name: "Command Line / Terminal", icon: "fa-solid fa-terminal", color: "#ec4899", bg: "bg-pink-50 dark:bg-pink-950/40", text: "text-pink-700 dark:pink-300", border: "border-pink-200 dark:border-pink-800/60" },
         service: { name: "Services & Drivers", icon: "fa-solid fa-gears", color: "#06b6d4", bg: "bg-cyan-50 dark:bg-cyan-950/40", text: "text-cyan-700 dark:cyan-300", border: "border-cyan-200 dark:border-cyan-800/60" },
         memory: { name: "Memory & Injections", icon: "fa-solid fa-memory", color: "#ef4444", bg: "bg-red-50 dark:bg-red-950/40", text: "text-red-700 dark:red-300", border: "border-red-200 dark:border-red-800/60" },
+        manual: { name: "Manual Entries", icon: "fa-solid fa-pen", color: "#d97706", bg: "bg-amber-50 dark:bg-amber-950/40", text: "text-amber-700 dark:text-amber-300", border: "border-amber-200 dark:border-amber-800/60" },
         system: { name: "System & Hardware", icon: "fa-solid fa-server", color: "#6b7280", bg: "bg-zinc-100 dark:bg-zinc-800", text: "text-zinc-700 dark:zinc-300", border: "border-zinc-200 dark:border-zinc-700" }
     };
 
@@ -508,6 +517,11 @@
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#039;');
+    }
+
+    // String literal for an inline handler: the browser decodes the HTML entities before it runs the script
+    function jsArgument(str) {
+        return escapeHtml(JSON.stringify(String(str)));
     }
 
     let allEvents = [];
@@ -566,6 +580,20 @@
         const ts = escapeHtml(ev.ts || '');
         const deltaSec = typeof ev.delta === 'number' ? ev.delta.toFixed(1) : '0.0';
         const caseId = (typeof $ !== 'undefined' && $('#case_detail_view').length) ? ($('#case_detail_view').data('case-id') || '') : '';
+
+        let originHtml = '';
+        if (ev.dump || !ev.case) {
+            originHtml += `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${dumpColor};"></span>
+                <span>${dumpName}</span>
+            </span>`;
+        }
+        if (ev.case) {
+            originHtml += `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60" title="Event of the case timeline">
+                <i class="fas fa-briefcase text-[10px]"></i>
+                <span>${escapeHtml(ev.case)} &bull; ${escapeHtml(ev.src)}</span>
+            </span>`;
+        }
 
         let macbHtml = '';
         if (ev.m) {
@@ -630,13 +658,13 @@
 
         actionButtons += `
             <button type="button"
-                    onclick="copyEventText('${desc.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"
+                    onclick="copyEventText(${jsArgument(ev.desc || '')})"
                     class="p-1.5 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
                     title="Copy Description">
                 <i class="fa-regular fa-copy"></i>
             </button>
             <button type="button"
-                    onclick="filterTimelineByText('${plugin.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"
+                    onclick="filterTimelineByText(${jsArgument(ev.p || 'Unknown')})"
                     class="p-1.5 text-xs text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
                     title="Filter by this plugin">
                 <i class="fa-solid fa-filter"></i>
@@ -666,10 +694,7 @@
                 ${threatHtml}
                 <div class="flex flex-wrap items-center justify-between gap-2.5 mb-2">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60">
-                            <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${dumpColor};"></span>
-                            <span>${dumpName}</span>
-                        </span>
+                        ${originHtml}
                         <span class="font-mono text-xs font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5">
                             <i class="fa-regular fa-clock text-zinc-400 text-[11px]"></i>
                             <span>${ts}</span>
@@ -776,7 +801,8 @@
             if (q) {
                 const desc = (ev.desc || '').toLowerCase();
                 const plugin = (ev.p || '').toLowerCase();
-                if (!desc.includes(q) && !plugin.includes(q)) return false;
+                const origin = ev.case ? `${ev.case} ${ev.src}`.toLowerCase() : '';
+                if (!desc.includes(q) && !plugin.includes(q) && !origin.includes(q)) return false;
             }
             return true;
         });
@@ -863,7 +889,7 @@
         if (format === 'csv') {
             mimeType = 'text/csv;charset=utf-8;';
             filename += '.csv';
-            const headers = ['Timestamp', 'RelativeDelta', 'Dump', 'Plugin', 'Category', 'Description', 'MACB', 'ThreatSeverity', 'ThreatRule'];
+            const headers = ['Timestamp', 'RelativeDelta', 'Dump', 'Plugin', 'Category', 'Description', 'MACB', 'ThreatSeverity', 'ThreatRule', 'Source', 'Case'];
             const rows = [headers.join(',')];
             for (const ev of events) {
                 const escapeCsv = (str) => `"${String(str || '').replace(/"/g, '""')}"`;
@@ -878,7 +904,9 @@
                     escapeCsv(ev.desc),
                     escapeCsv(ev.m || ''),
                     escapeCsv(thSev),
-                    escapeCsv(thRule)
+                    escapeCsv(thRule),
+                    escapeCsv(ev.src || 'timeliner'),
+                    escapeCsv(ev.case || '')
                 ].join(','));
             }
             content = rows.join('\r\n');
@@ -908,6 +936,10 @@
                     category: ev.c,
                     relative_delta: ev.rel
                 };
+                if (ev.case) {
+                    doc.data_type = `orochi:case:${ev.src}`;
+                    doc.case_name = ev.case;
+                }
                 if (ev.th) doc.threat = ev.th;
                 lines.push(JSON.stringify(doc));
             }

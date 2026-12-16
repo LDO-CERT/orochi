@@ -830,6 +830,7 @@ Traditional tabular outputs from Volatility's `timeliner.Timeliner` plugin can b
   - `A` (Sky Blue): File / Record Accessed
   - `C` (Purple): MFT / Metadata Changed
   - `B` (Emerald): File / Record Created / Born
+- **Case Events**: The manual and artefact events of the cases the dump belongs to are listed in the stream, marked with the case name and their source; type the case name, `manual` or `artefact` in the search box to isolate them. You see only the cases you can open and the artefacts of dumps you can see. The scatter view and the table show the Timeliner results only.
 - **Findings Overlay**: Events that explicitly name the PID of a process with triage findings (`TriageFinding`) or extracted secrets (`DumpSecret`), e.g. `Pid 620` or `Process: 620 winlogon.exe`, are marked with the finding and counted in **Linked to findings**; histogram bars containing them are highlighted.
 - **Invalid timestamps**: Pre-1970 dates (null or corrupt FILETIMEs such as 1601) are listed after the dated events, left out of the time span and histogram, and counted under **Total Events**.
 - **Incident-Adaptive Plotly Scatter & Swimlanes**: Dynamic zoom range buttons (`10s`, `30s`, `1m`, `2m`, `All` for short bursts ≤ 300s, up to days/weeks for long timelines) with Timesketch categorical color coding and outlier-preserving decimation prioritizing rare process, network, and registry anomalies.

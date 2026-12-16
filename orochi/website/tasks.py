@@ -5,7 +5,6 @@ import os
 import shutil
 import tempfile
 import time
-from datetime import datetime
 from glob import glob
 from pathlib import Path
 from zipfile import ZipFile
@@ -942,43 +941,11 @@ manage_upload = manage_upload_task
 _manage_upload = manage_upload_task
 
 
-def _parse_forensic_timestamp(val):
-    """Parse a plugin timestamp (datetime, ISO 8601 or ``YYYY-MM-DD HH:MM:SS[.f]`` with optional UTC/Z) as aware UTC datetime.
-
-    Unparseable values give ``None``.
-    """
-    if not val:
-        return None
-    if isinstance(val, datetime):
-        return val
-    if isinstance(val, str):
-        val = val.strip()
-        from django.utils import timezone
-
-        for fmt in (
-            "%Y-%m-%d %H:%M:%S.%f",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%dT%H:%M:%S.%fZ",
-            "%Y-%m-%dT%H:%M:%SZ",
-            "%Y-%m-%dT%H:%M:%S",
-        ):
-            try:
-                clean_val = val.replace(" UTC", "").replace("Z", "").strip()
-                dt = datetime.strptime(clean_val, fmt)
-                return timezone.make_aware(dt, timezone.utc) if timezone.is_naive(dt) else dt
-            except Exception:
-                continue
-        with contextlib.suppress(Exception):
-            from django.utils.dateparse import parse_datetime
-
-            return parse_datetime(val)
-    return None
-
-
 def _build_case_forensic_graph_impl(case_pk: int):
     """
     Extracts process lineage, network sockets, and injections across all dumps in a case.
     """
+    from orochi.website.case_timeline import parse_forensic_timestamp, save_registry_nodes
     from orochi.website.models import Case, Dump, ForensicEdge, ForensicNode, Result, Value
 
     case = Case.objects.get(pk=int(case_pk))
@@ -1006,7 +973,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
                 ppid = val.get("PPID") or val.get("ppid")
                 image = val.get("ImageFileName") or val.get("Image") or val.get("Process") or f"PID {pid}"
                 canon_id = f"dump:{dump.pk}|pid:{pid}"
-                first_seen = _parse_forensic_timestamp(val.get("CreateTime") or val.get("Created"))
+                first_seen = parse_forensic_timestamp(val.get("CreateTime") or val.get("Created"))
 
                 node, _ = ForensicNode.objects.update_or_create(
                     case=case,
@@ -1053,7 +1020,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
                 local_port = val.get("LocalPort")
                 pid = val.get("PID") or val.get("pid")
                 state = val.get("State") or "UNKNOWN"
-                created = _parse_forensic_timestamp(val.get("Created") or val.get("CreateTime"))
+                created = parse_forensic_timestamp(val.get("Created") or val.get("CreateTime"))
 
                 if foreign_addr and foreign_addr not in ("0.0.0.0", "::", "*", "-", ""):
                     sock_canon = f"socket:{foreign_addr}:{foreign_port}"
@@ -1127,6 +1094,9 @@ def _build_case_forensic_graph_impl(case_pk: int):
                             defaults={"metadata": val},
                         )
                         edges_count += 1
+
+        # 4. Registry artefacts with a time (printkey, userassist)
+        nodes_count += save_registry_nodes(case, dump)
 
     logger.info("Forensic graph generated for case %s: %s nodes, %s edges", case_pk, nodes_count, edges_count)
     return {"nodes": nodes_count, "edges": edges_count}

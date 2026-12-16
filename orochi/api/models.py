@@ -1348,6 +1348,9 @@ class TimelineEventOut(Schema):
     description: str
     macb: str | None = None
     threat: TimelineThreatOut | None = None
+    source: str = "timeliner"  # timeliner, or manual / artefact for the events of a case
+    case_id: int | None = None
+    case_name: str | None = None
 
 
 class TimelineBucketOut(Schema):
