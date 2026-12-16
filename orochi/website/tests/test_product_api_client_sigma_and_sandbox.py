@@ -52,7 +52,7 @@ def test_python_client_package_imports_and_cli_parser_works():
     parser = build_parser()
     args = parser.parse_args(["playbook", "run", "win_malware_quick", "abc-123"])
     assert args.command == "playbook"
-    assert args.pb_action == "run"
+    assert args.subcommand == "run"
     assert args.playbook_id == "win_malware_quick"
 
 
@@ -292,7 +292,7 @@ def test_python_client_cli_covers_2_8_3_commands():
     args = parser.parse_args(["triage", "bulk", "idx", "promote", "--ids", "1", "2", "--case-id", "3"])
     assert (args.action, args.ids, args.case_id) == ("promote", [1, 2], 3)
     args = parser.parse_args(["hunt", "start", "powershell", "--kind", "text", "--wait"])
-    assert args.hunt_action == "start" and args.wait
+    assert args.subcommand == "start" and args.wait
     assert parser.parse_args(["pack", "import", "p.json", "--dry-run"]).dry_run
     assert parser.parse_args(["playbook", "run-status", "5"]).run_id == 5
 

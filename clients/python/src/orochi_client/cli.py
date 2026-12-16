@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from .client import OrochiClient
@@ -25,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--token", default=os.environ.get("OROCHI_TOKEN", ""), help="Orochi Bearer API token")
     parser.add_argument("--insecure", action="store_true", help="Disable TLS certificate verification")
 
+    parser.set_defaults(subcommand=None)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_up = sub.add_parser("upload", help="Upload a memory dump")
@@ -45,14 +47,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_du.add_argument("--os", choices=["Windows", "Linux", "Mac"], help="Only this operating system")
 
     p_ca = sub.add_parser("cases", help="List or create cases")
-    ca_sub = p_ca.add_subparsers(dest="case_action", required=True)
+    ca_sub = p_ca.add_subparsers(dest="subcommand", required=True)
     ca_sub.add_parser("list", help="Cases you can open")
     p_ca_new = ca_sub.add_parser("create", help="Create a case")
     p_ca_new.add_argument("name")
     p_ca_new.add_argument("--description", default="")
 
     p_pl = sub.add_parser("plugin", help="List, inspect or run single plugins")
-    pl_sub = p_pl.add_subparsers(dest="plugin_action", required=True)
+    pl_sub = p_pl.add_subparsers(dest="subcommand", required=True)
     p_pl_list = pl_sub.add_parser("list", help="Plugins installed on the server")
     p_pl_list.add_argument("--os", choices=["Windows", "Linux", "Mac", "Other"], help="Only this operating system")
     p_pl_par = pl_sub.add_parser("params", help="Parameters a plugin accepts")
@@ -66,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pl_run.add_argument("--wait", action="store_true", help="Wait until the plugin ends")
 
     p_ta = sub.add_parser("task", help="Follow and manage the task queue")
-    ta_sub = p_ta.add_subparsers(dest="task_action", required=True)
+    ta_sub = p_ta.add_subparsers(dest="subcommand", required=True)
     p_ta_list = ta_sub.add_parser("list", help="Tasks of the queue")
     p_ta_list.add_argument("--status", choices=["Running", "Queued", "Completed", "Failed"])
     p_ta_list.add_argument("--type", choices=["dump", "plugin", "system_task", "dask_task"])
@@ -90,7 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--plugin", help="Specific plugin name to poll")
 
     p_pb = sub.add_parser("playbook", help="List or run auto-triage playbooks")
-    pb_sub = p_pb.add_subparsers(dest="pb_action", required=True)
+    pb_sub = p_pb.add_subparsers(dest="subcommand", required=True)
     pb_sub.add_parser("list", help="List playbooks")
     p_pb_run = pb_sub.add_parser("run", help="Launch a playbook on a dump")
     p_pb_run.add_argument("playbook_id", help="Playbook ID")
@@ -99,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pb_wf.add_argument("run_id", type=int, help="Workflow run id (workflow_run.id in the playbook status)")
 
     p_pack = sub.add_parser("pack", help="Export or import an automation pack")
-    pack_sub = p_pack.add_subparsers(dest="pack_action", required=True)
+    pack_sub = p_pack.add_subparsers(dest="subcommand", required=True)
     p_pack_exp = pack_sub.add_parser("export", help="Export playbooks, watchlists (and rules for admins)")
     p_pack_exp.add_argument("--ids", nargs="*", help="Only these playbook ids")
     p_pack_exp.add_argument("--no-rules", action="store_true", help="Leave hunting and suppression rules out")
@@ -109,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pack_imp.add_argument("--dry-run", action="store_true", help="Validate only, save nothing")
 
     p_tr = sub.add_parser("triage", help="Show a triage report or act on findings")
-    tr_sub = p_tr.add_subparsers(dest="triage_action", required=True)
+    tr_sub = p_tr.add_subparsers(dest="subcommand", required=True)
     p_tr_show = tr_sub.add_parser("show", help="Triage report of a dump")
     p_tr_show.add_argument("dump_index")
     p_tr_bulk = tr_sub.add_parser("bulk", help="Apply a status, or promote to a case, to many findings")
@@ -123,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr_bulk.add_argument("--note", default="", help="Disposition note")
 
     p_hu = sub.add_parser("hunt", help="Retro-hunt with a text, YARA or Sigma query over your dumps")
-    hu_sub = p_hu.add_subparsers(dest="hunt_action", required=True)
+    hu_sub = p_hu.add_subparsers(dest="subcommand", required=True)
     p_hu_start = hu_sub.add_parser("start", help="Start a hunt")
     p_hu_start.add_argument("query", help="Text query, or @file to read YARA/Sigma from a file")
     p_hu_start.add_argument("--kind", default="text", choices=["text", "yara", "sigma"])
@@ -152,124 +154,129 @@ def _print(data) -> None:
     print(json.dumps(data, indent=2, default=str))
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    client = OrochiClient(base_url=args.url, token=args.token or None, verify_ssl=not args.insecure)
+def _upload(client: OrochiClient, args: argparse.Namespace) -> None:
+    dump = client.upload_dump(
+        args.file,
+        name=args.name,
+        operating_system=args.os,
+        comment=args.comment,
+        folder=args.folder,
+        host=args.host,
+        password=args.password,
+    )
+    _print(client.wait_for_dump(dump["index"]) if args.wait else dump)
 
-    if args.command == "upload":
-        res = client.upload_dump(
-            args.file,
-            name=args.name,
-            operating_system=args.os,
-            comment=args.comment,
-            folder=args.folder,
-            host=args.host,
-            password=args.password,
+
+def _status(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(client.get_plugin_status(args.dump_index, args.plugin) if args.plugin else client.get_dump(args.dump_index))
+
+
+def _plugin_run(client: OrochiClient, args: argparse.Namespace) -> None:
+    answer = client.run_plugin(
+        args.dump_index,
+        args.plugin,
+        parameters=dict(args.param),
+        files=dict(args.file),
+        priority=args.priority,
+    )
+    _print(client.wait_for_plugin(args.dump_index, args.plugin) if args.wait else answer)
+
+
+def _task_list(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.list_tasks(
+            status=args.status, task_type=args.type, search=args.search, limit=args.limit, offset=args.offset
         )
-        _print(client.wait_for_dump(res["index"]) if args.wait else res)
-    elif args.command == "dumps":
-        _print(client.list_dumps(operating_system=args.os))
-    elif args.command == "cases":
-        if args.case_action == "list":
-            _print(client.list_cases())
-        else:
-            _print(client.create_case(args.name, description=args.description))
-    elif args.command == "plugin":
-        if args.plugin_action == "list":
-            _print(client.list_plugins(args.os))
-        elif args.plugin_action == "params":
-            _print(client.get_plugin_parameters(args.plugin))
-        else:
-            res = client.run_plugin(
-                args.dump_index,
-                args.plugin,
-                parameters=dict(args.param),
-                files=dict(args.file),
-                priority=args.priority,
-            )
-            _print(client.wait_for_plugin(args.dump_index, args.plugin) if args.wait else res)
-    elif args.command == "task":
-        if args.task_action == "list":
-            _print(
-                client.list_tasks(
-                    status=args.status, task_type=args.type, search=args.search, limit=args.limit, offset=args.offset
-                )
-            )
-        elif args.task_action == "summary":
-            _print(client.get_tasks_summary())
-        elif args.task_action == "show":
-            _print(client.get_task(args.task_id))
-        elif args.task_action == "prioritize":
-            _print(client.prioritize_task(args.task_id, args.priority))
-        elif args.task_action == "retry":
-            _print(client.retry_task(args.task_id, priority=args.priority))
-        else:
-            _print(client.cancel_task(args.task_id))
-    elif args.command == "status":
-        res = (
-            client.get_plugin_status(args.dump_index, args.plugin) if args.plugin else client.get_dump(args.dump_index)
+    )
+
+
+def _pack_export(client: OrochiClient, args: argparse.Namespace) -> None:
+    pack = client.export_automation_pack(args.ids or None, include_rules=not args.no_rules)
+    if args.output:
+        Path(args.output).write_text(json.dumps(pack, indent=2), encoding="utf-8")
+        print(f"Saved automation pack to {args.output}")
+    else:
+        _print(pack)
+
+
+def _pack_import(client: OrochiClient, args: argparse.Namespace) -> None:
+    pack = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    _print(client.import_automation_pack(pack, dry_run=args.dry_run))
+
+
+def _triage_bulk(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.triage_bulk(
+            args.dump_index,
+            args.action,
+            finding_ids=args.ids,
+            fingerprints=args.fingerprints,
+            note=args.note,
+            case_id=args.case_id,
         )
-        print(json.dumps(res, indent=2))
-    elif args.command == "playbook":
-        if args.pb_action == "list":
-            _print(client.list_playbooks())
-        elif args.pb_action == "run-status":
-            _print(client.get_workflow_run(args.run_id))
-        else:
-            _print(client.launch_playbook(args.playbook_id, args.dump_index))
-    elif args.command == "pack":
-        if args.pack_action == "export":
-            pack = client.export_automation_pack(args.ids or None, include_rules=not args.no_rules)
-            if args.output:
-                Path(args.output).write_text(json.dumps(pack, indent=2), encoding="utf-8")
-                print(f"Saved automation pack to {args.output}")
-            else:
-                _print(pack)
-        else:
-            pack = json.loads(Path(args.file).read_text(encoding="utf-8"))
-            _print(client.import_automation_pack(pack, dry_run=args.dry_run))
-    elif args.command == "triage":
-        if args.triage_action == "show":
-            _print(client.get_triage(args.dump_index))
-        else:
-            _print(
-                client.triage_bulk(
-                    args.dump_index,
-                    args.action,
-                    finding_ids=args.ids,
-                    fingerprints=args.fingerprints,
-                    note=args.note,
-                    case_id=args.case_id,
-                )
-            )
-    elif args.command == "hunt":
-        if args.hunt_action == "start":
-            query = Path(args.query[1:]).read_text(encoding="utf-8") if args.query.startswith("@") else args.query
-            hunt = client.start_hunt(
-                args.kind,
-                query,
-                name=args.name,
-                host_id=args.host_id,
-                case_id=args.case_id,
-                plugin_filter=args.plugin_filter,
-            )
-            _print(client.wait_for_hunt(hunt["id"]) if args.wait else hunt)
-        elif args.hunt_action == "list":
-            _print(client.list_hunts())
-        elif args.hunt_action == "status":
-            _print(client.get_hunt(args.hunt_id))
-        elif args.hunt_action == "hits":
-            _print(client.get_hunt_hits(args.hunt_id, limit=args.limit, offset=args.offset))
-        else:
-            _print(client.cancel_hunt(args.hunt_id))
-    elif args.command == "export-report":
-        data = client.export_case_report(args.case_id, fmt=args.format)
-        if args.output:
-            Path(args.output).write_bytes(data)
-            print(f"Saved {len(data)} bytes to {args.output}")
-        else:
-            sys.stdout.buffer.write(data)
+    )
+
+
+def _hunt_start(client: OrochiClient, args: argparse.Namespace) -> None:
+    query = Path(args.query[1:]).read_text(encoding="utf-8") if args.query.startswith("@") else args.query
+    hunt = client.start_hunt(
+        args.kind,
+        query,
+        name=args.name,
+        host_id=args.host_id,
+        case_id=args.case_id,
+        plugin_filter=args.plugin_filter,
+    )
+    _print(client.wait_for_hunt(hunt["id"]) if args.wait else hunt)
+
+
+def _export_report(client: OrochiClient, args: argparse.Namespace) -> None:
+    data = client.export_case_report(args.case_id, fmt=args.format)
+    if args.output:
+        Path(args.output).write_bytes(data)
+        print(f"Saved {len(data)} bytes to {args.output}")
+    else:
+        sys.stdout.buffer.write(data)
+
+
+# Command and its action, as in build_parser
+COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
+    ("upload", None): _upload,
+    ("status", None): _status,
+    ("dumps", None): lambda client, args: _print(client.list_dumps(operating_system=args.os)),
+    ("cases", "list"): lambda client, args: _print(client.list_cases()),
+    ("cases", "create"): lambda client, args: _print(client.create_case(args.name, description=args.description)),
+    ("plugin", "list"): lambda client, args: _print(client.list_plugins(args.os)),
+    ("plugin", "params"): lambda client, args: _print(client.get_plugin_parameters(args.plugin)),
+    ("plugin", "run"): _plugin_run,
+    ("task", "list"): _task_list,
+    ("task", "summary"): lambda client, args: _print(client.get_tasks_summary()),
+    ("task", "show"): lambda client, args: _print(client.get_task(args.task_id)),
+    ("task", "prioritize"): lambda client, args: _print(client.prioritize_task(args.task_id, args.priority)),
+    ("task", "retry"): lambda client, args: _print(client.retry_task(args.task_id, priority=args.priority)),
+    ("task", "cancel"): lambda client, args: _print(client.cancel_task(args.task_id)),
+    ("playbook", "list"): lambda client, args: _print(client.list_playbooks()),
+    ("playbook", "run"): lambda client, args: _print(client.launch_playbook(args.playbook_id, args.dump_index)),
+    ("playbook", "run-status"): lambda client, args: _print(client.get_workflow_run(args.run_id)),
+    ("pack", "export"): _pack_export,
+    ("pack", "import"): _pack_import,
+    ("triage", "show"): lambda client, args: _print(client.get_triage(args.dump_index)),
+    ("triage", "bulk"): _triage_bulk,
+    ("hunt", "start"): _hunt_start,
+    ("hunt", "list"): lambda client, args: _print(client.list_hunts()),
+    ("hunt", "status"): lambda client, args: _print(client.get_hunt(args.hunt_id)),
+    ("hunt", "hits"): lambda client, args: _print(
+        client.get_hunt_hits(args.hunt_id, limit=args.limit, offset=args.offset)
+    ),
+    ("hunt", "cancel"): lambda client, args: _print(client.cancel_hunt(args.hunt_id)),
+    ("export-report", None): _export_report,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    client = OrochiClient(base_url=args.url, token=args.token or None, verify_ssl=not args.insecure)
+    COMMANDS[args.command, args.subcommand](client, args)
     return 0
 
 

@@ -1,5 +1,6 @@
 """The official Python client and CLI against the real API: each request goes through Django, encoding included."""
 
+import argparse
 import io
 import json
 import sys
@@ -172,7 +173,7 @@ def test_list_dumps_shows_only_visible_ones_and_filters(api, user, dump):
     assert api.list_dumps() == []
     assign_perm("website.can_see", user, dump)
     assert [item["index"] for item in api.list_dumps()] == [str(dump.index)]
-    other = next(name for name in ("Windows", "Linux") if name != dump.operating_system)
+    other = "Linux" if dump.operating_system == "Windows" else "Windows"
     assert api.list_dumps(operating_system=other) == []
     assert api.list_dumps(limit=1, offset=1) == []
 
@@ -339,6 +340,22 @@ def test_cli_manages_tasks(cli, api, monkeypatch):
         ("retry_task", ("result_1",)),
         ("cancel_task", ("result_1",)),
     ]
+
+
+def test_every_cli_command_has_a_handler():
+    """Each command and action of the parser is in COMMANDS, and the other way round."""
+
+    def actions(parser):
+        """Names and parsers of the subcommands of ``parser``."""
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                return action.choices
+        return {None: None}
+
+    parsed = {
+        (command, name) for command, parser in actions(orochi_cli.build_parser()).items() for name in actions(parser)
+    }
+    assert parsed == set(orochi_cli.COMMANDS)
 
 
 def test_cli_rejects_a_parameter_without_value(capsys):
