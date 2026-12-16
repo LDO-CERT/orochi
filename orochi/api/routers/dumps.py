@@ -96,10 +96,13 @@ def plugin_f_and_f(dump, plugin, params, user_pk=None, priority: int = 0, dask_c
     Returns:
     - None
     """
-    from orochi.backends.dask_client import wait_for_scheduler
+    from orochi.backends.dask_client import plugin_task_key, wait_for_scheduler
 
     client = dask_client or get_dask_client()
     submit_kwargs = {"priority": int(priority)} if priority else {}
+    # The key names the result, so the task can be found again to show, prioritize or cancel it (#1564)
+    if result_pk := Result.objects.filter(dump=dump, plugin=plugin).values_list("pk", flat=True).first():
+        submit_kwargs["key"] = plugin_task_key(result_pk)
     future = client.submit(run_plugin, dump, plugin, params, user_pk, pure=False, **submit_kwargs)
     fire_and_forget(future)
     # Fire-and-forget futures are lost when the submitting process exits before the scheduler has them

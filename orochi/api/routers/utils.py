@@ -22,14 +22,16 @@ from orochi.api.models import (
     WorkerInfo,
 )
 from orochi.api.security import dual_auth, dual_auth_superuser
+from orochi.backends.dask_client import cancel_plugin_tasks, is_plugin_task_key
 from orochi.website.defaults import (
+    CANCELLED_BY_USER,
     DUMP_STATUS_CREATED,
     DUMP_STATUS_ERROR,
     DUMP_STATUS_UNZIPPING,
-    RESULT_STATUS_ERROR,
     RESULT_STATUS_RUNNING,
 )
 from orochi.website.models import Dump, Result, TaskLog
+from orochi.website.result_history import cancel_results
 from orochi.website.roles import is_platform_admin
 from orochi.website.views.common import user_can_see_dump
 
@@ -107,7 +109,7 @@ def dask_status(request):
             dask_running += executing
             workers_data.append(
                 WorkerInfo(
-                    name=w_info.get("name", w_addr.split("//")[-1]),
+                    name=str(w_info.get("name", w_addr.split("//")[-1])),
                     address=w_addr,
                     nthreads=w_info.get("nthreads", 1),
                     memory_limit=w_info.get("memory_limit", 0),
@@ -203,14 +205,9 @@ def dask_status(request):
 
     for res in active_results:
         worker = None
-        result_task_prefix = f"run_plugin_{res.pk}"
-        result_tasks = {
-            key: info
-            for key, info in scheduler_tasks.items()
-            if str(key) == result_task_prefix or str(key).startswith(f"{result_task_prefix}-")
-        }
+        result_tasks = {key: info for key, info in scheduler_tasks.items() if is_plugin_task_key(key, res.pk)}
         for k, w_addr in task_to_worker.items():
-            if str(k) == result_task_prefix or str(k).startswith(f"{result_task_prefix}-"):
+            if is_plugin_task_key(k, res.pk):
                 worker = w_addr
                 break
         is_queued = any(info.get("state") in ("queued", "waiting", "no-worker") for info in result_tasks.values())
@@ -554,6 +551,12 @@ def kill_task(request, task_id: str):
             if keys_to_cancel:
                 futures = [Future(k, client=client) for k in keys_to_cancel]
                 client.cancel(futures, force=True)
+            cancel_plugin_tasks(
+                client,
+                dump.result_set.filter(result=RESULT_STATUS_RUNNING).values_list("pk", flat=True),
+                whole_batch=True,
+                extra_keys=(f"finalize_dump_{dump.pk}",),
+            )
             _safe_close_client(client)
         except Exception as e:
             logger.error(f"Error querying Dask during dump kill: {e}")
@@ -561,9 +564,7 @@ def kill_task(request, task_id: str):
         dump.status = DUMP_STATUS_ERROR
         dump.comment = "Cancelled by user"
         dump.save()
-        dump.result_set.filter(result=RESULT_STATUS_RUNNING).update(
-            result=RESULT_STATUS_ERROR, description="Cancelled by user"
-        )
+        cancel_results(dump.result_set.all(), CANCELLED_BY_USER)
         return Status(
             200,
             {"message": f"Dump '{dump.name}' processing was cancelled successfully"},
@@ -582,23 +583,12 @@ def kill_task(request, task_id: str):
 
         try:
             client = _get_dask_client(timeout="2s")
-            proc_info = client.processing()
-            keys_to_cancel = [
-                k
-                for keys in proc_info.values()
-                for k in keys
-                if (f"run_plugin_{result_pk}" in k or f"run_plugin-{result_pk}" in k or f"result_{result_pk}" in k)
-            ]
-            if keys_to_cancel:
-                futures = [Future(k, client=client) for k in keys_to_cancel]
-                client.cancel(futures, force=True)
+            cancel_plugin_tasks(client, [result.pk])
             _safe_close_client(client)
         except Exception as e:
             logger.error(f"Error querying Dask during plugin kill: {e}")
 
-        result.result = RESULT_STATUS_ERROR
-        result.description = "Cancelled by user"
-        result.save()
+        cancel_results(Result.objects.filter(pk=result.pk), CANCELLED_BY_USER)
         return Status(
             200,
             {"message": f"Plugin task '{result.plugin.name}' cancelled successfully"},

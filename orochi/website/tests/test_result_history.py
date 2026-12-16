@@ -9,14 +9,14 @@ import pytest
 from django.urls import reverse
 
 from orochi.utils.volatility_dask_elk import run_plugin
-from orochi.website.defaults import RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
+from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_RUNNING, RESULT_STATUS_SUCCESS
 from orochi.website.models import Plugin, Result, ResultRun, Value
 from orochi.website.result_history import (
-    ResultRunAlreadyActiveError,
     archive_and_clear,
     canonical_rows_hash,
     read_snapshot,
     start_run,
+    store_rows,
 )
 
 pytestmark = pytest.mark.django_db
@@ -83,29 +83,87 @@ def test_rows_from_before_history_are_archived_too(dump, cmdline, tmp_path, sett
     assert not Value.objects.filter(result=result).exists()
 
 
-def test_result_run_lock_rejects_an_overlapping_execution(dump, admin, cmdline, tmp_path, settings):
+def test_only_the_latest_overlapping_run_stores_rows(dump, admin, cmdline, tmp_path, settings):
+    """#1685: two runs of the same result overlap; the result holds the rows of the latest one only."""
+    from orochi.utils.volatility_dask_elk import save_result_status
+
     settings.MEDIA_ROOT = str(tmp_path)
     result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
-    Value.objects.create(result=result, value={"PID": 1})
-    ResultRun.objects.create(result=result, number=1, status=RESULT_STATUS_RUNNING, user=admin)
+    first = start_run(result, user_pk=admin.pk)
+    second = start_run(result, user_pk=admin.pk)
 
-    with pytest.raises(ResultRunAlreadyActiveError):
-        start_run(result, user_pk=admin.pk)
+    assert store_rows(result, second, [{"PID": 2}])
+    assert not store_rows(result, first, [{"PID": 1}])
+    assert list(Value.objects.filter(result=result).values_list("value", flat=True)) == [{"PID": 2}]
 
-    assert list(Value.objects.filter(result=result).values_list("value", flat=True)) == [{"PID": 1}]
-    assert result.runs.count() == 1
+    # The late end of the superseded run does not change the result of the latest one either
+    stale = Result.objects.get(pk=result.pk)
+    stale._run = first
+    save_result_status(stale, RESULT_STATUS_ERROR, "late failure", "Error")
+    result.refresh_from_db()
+    assert result.result == RESULT_STATUS_RUNNING
+    assert list(result.runs.order_by("number").values_list("status", flat=True)) == [
+        RESULT_STATUS_ERROR,
+        RESULT_STATUS_RUNNING,
+    ]
 
 
-def test_overlapping_worker_does_not_replace_active_run_rows(dump, admin, cmdline, tmp_path, settings):
+@pytest.mark.parametrize("reconciled", [False, True])
+def test_a_run_lost_with_its_worker_does_not_block_the_next_one(dump, admin, cmdline, tmp_path, settings, reconciled):
+    """A lost run stays open: both a Dask redelivery and a re-run after ``stalled_results`` must complete."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from orochi.website.operations import fail_stalled_results
+
     settings.MEDIA_ROOT = str(tmp_path)
     result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
-    Value.objects.create(result=result, value={"PID": 1, "__children": []})
-    ResultRun.objects.create(result=result, number=1, status=RESULT_STATUS_RUNNING, user=admin)
+    lost = start_run(result, user_pk=admin.pk)
+    if reconciled:
+        Result.objects.filter(pk=result.pk).update(updated_at=timezone.now() - timedelta(days=1))
+        assert fail_stalled_results() == 1
 
-    _run(dump, cmdline, [{"PID": 1, "__children": []}, {"PID": 2, "__children": []}], tmp_path, user_pk=admin.pk)
+    result = _run(dump, cmdline, [{"PID": 1, "__children": []}], tmp_path, user_pk=admin.pk)
 
-    assert list(Value.objects.filter(result=result).values_list("value", flat=True)) == [{"PID": 1, "__children": []}]
-    assert result.runs.count() == 1
+    assert result.result == RESULT_STATUS_SUCCESS
+    assert result.value_set.count() == 1
+    lost.refresh_from_db()
+    assert lost.status == RESULT_STATUS_ERROR and lost.finished_at is not None
+    assert result.runs.get(number=2).row_count == 1
+
+
+def test_a_cancelled_run_neither_starts_nor_stores_rows(dump, admin, cmdline, tmp_path, settings):
+    from orochi.utils.volatility_dask_elk import CancellableProgress, RunCancelledError
+    from orochi.website.defaults import CANCELLED_BY_USER
+    from orochi.website.result_history import cancel_results
+
+    settings.MEDIA_ROOT = str(tmp_path)
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_RUNNING)
+    run = start_run(result, user_pk=admin.pk)
+    progress = CancellableProgress(run)
+    progress.CHECK_SECONDS = progress._next_check = 0
+    progress(10, "still active")
+
+    assert cancel_results(Result.objects.filter(pk=result.pk), CANCELLED_BY_USER) == 1
+
+    with pytest.raises(RunCancelledError):
+        progress(20, "cancelled")
+    assert not store_rows(result, run, [{"PID": 1}])
+
+    # Still queued in Dask when it was cancelled: the task must not start
+    result = _run(dump, cmdline, [{"PID": 1, "__children": []}], tmp_path, user_pk=admin.pk)
+    assert (result.result, result.description) == (RESULT_STATUS_ERROR, CANCELLED_BY_USER)
+    assert result.runs.count() == 1 and not result.value_set.exists()
+
+
+def test_cancelling_leaves_a_finished_result_alone(dump, cmdline):
+    from orochi.website.result_history import cancel_results
+
+    result = Result.objects.create(dump=dump, plugin=cmdline, result=RESULT_STATUS_SUCCESS)
+    assert cancel_results(Result.objects.filter(pk=result.pk), "Cancelled by user") == 0
+    result.refresh_from_db()
+    assert result.result == RESULT_STATUS_SUCCESS
 
 
 def test_playbook_keeps_completed_results_unless_forced(dump, admin, tmp_path, settings):

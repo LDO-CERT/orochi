@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,8 @@ from volatility3.framework.symbols import intermed
 
 from orochi.utils.symbol_sources import get_path_from_banner  # noqa: F401  (re-exported)
 from orochi.website.defaults import (
+    CANCELLED_BY_ADMIN,
+    CANCELLED_BY_USER,
     DUMP_STATUS_COMPLETED,
     DUMP_STATUS_CREATED,
     DUMP_STATUS_ERROR,
@@ -556,6 +559,30 @@ def _apply_runtime_isf_url() -> None:
         logging.debug(f"Remote ISF setting not applied: {exc}")
 
 
+class RunCancelledError(Exception):
+    """The run was cancelled, or superseded by a later one, while the plugin was computing."""
+
+
+class CancellableProgress(cli.MuteProgress):
+    """Silent Volatility progress callback that stops a cancelled run: a Dask task cannot be interrupted."""
+
+    CHECK_SECONDS = 5.0
+
+    def __init__(self, run):
+        super().__init__()
+        self._run = run
+        self._next_check = time.monotonic() + self.CHECK_SECONDS
+
+    def __call__(self, progress, description=None):
+        if time.monotonic() < self._next_check:
+            return
+        from orochi.website.result_history import run_is_active
+
+        self._next_check = time.monotonic() + self.CHECK_SECONDS
+        if not run_is_active(self._run):
+            raise RunCancelledError(f"run {self._run.number} cancelled or superseded")
+
+
 def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=False):
     """
     Execute a single plugin on a dump with optional params.
@@ -564,12 +591,20 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
     close_old_connections()
     logging.info(f"[dump {dump_obj.name} - plugin {plugin_obj.name}] start")
 
-    from django.contrib.auth import get_user_model
+    # An automatic plugin cancelled while queued stays in Dask (see cancel_plugin_tasks): do not start it
+    if Result.objects.filter(
+        plugin=plugin_obj,
+        dump=dump_obj,
+        result=RESULT_STATUS_ERROR,
+        description__in=(CANCELLED_BY_USER, CANCELLED_BY_ADMIN),
+    ).exists():
+        logging.info(f"[dump {dump_obj.name} - plugin {plugin_obj.name}] cancelled before it started")
+        return 0
 
     from orochi.website.integrity import verify_dump
 
     user = get_user_model().objects.filter(pk=user_pk).first() if user_pk else None
-    check = verify_dump(dump_obj, user=user)
+    check = verify_dump(dump_obj, user=user, reuse=True)
     if not check.ok:
         result, _ = Result.objects.get_or_create(plugin=plugin_obj, dump=dump_obj)
         save_result_status(
@@ -588,15 +623,11 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
         result.result = RESULT_STATUS_RUNNING
         result.save()
         # Record the run; rows of a previous run are archived as a snapshot first (#1674)
-        from orochi.website.result_history import ResultRunAlreadyActiveError, start_run
+        from orochi.website.result_history import start_run, store_rows
 
-        try:
-            result._run = start_run(
-                result, user_pk=user_pk, parameters=params or {}, reason="regipy" if regipy_plugins else "run"
-            )
-        except ResultRunAlreadyActiveError as exc:
-            logging.info("[dump %s - plugin %s] duplicate execution ignored: %s", dump_obj.name, plugin_obj.name, exc)
-            return 0
+        result._run = start_run(
+            result, user_pk=user_pk, parameters=params or {}, reason="regipy" if regipy_plugins else "run"
+        )
 
         ctx = contexts.Context()
         constants.PARALLELISM = constants.Parallelism.Off
@@ -706,7 +737,7 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
                 automagics,
                 plugin,
                 base_config_path,
-                cli.MuteProgress(),
+                CancellableProgress(result._run),
                 file_handler,
             )
         except exceptions.UnsatisfiedException as excp:
@@ -727,7 +758,7 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
                         fresh_automagics,
                         plugin,
                         base_config_path,
-                        cli.MuteProgress(),
+                        CancellableProgress(result._run),
                         file_handler,
                     )
                 except exceptions.UnsatisfiedException as retry_excp:
@@ -806,8 +837,14 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
 
             # Persist all Value rows BEFORE marking the Result as SUCCESS so any API client,
             # export, report, or notification observing SUCCESS immediately sees all rows (#1666).
-            values_create_list = [Value(value=x, result=result) for x in json_data]
-            Value.objects.bulk_create(values_create_list, batch_size=5000)
+            if not store_rows(result, result._run, json_data):
+                logging.warning(
+                    "[dump %s - plugin %s] run %s cancelled or superseded: rows discarded",
+                    dump_obj.name,
+                    plugin_obj.name,
+                    result._run.number,
+                )
+                return 0
             try:
                 from orochi.website.result_history import reattach_annotations
 
@@ -860,14 +897,23 @@ def run_plugin(dump_obj, plugin_obj, params=None, user_pk=None, regipy_plugins=F
 
 
 def save_result_status(result, status, description, message):
-    """Store status and description of a plugin Result, close its run record and log the message."""
+    """Store status and description of a plugin Result, close its run record and log the message.
+
+    The outcome of a run that was cancelled or superseded by a later one is ignored (#1685).
+    """
+    from orochi.website.result_history import finish_run, run_is_active
+
+    run = getattr(result, "_run", None)
+    if run is not None and not run_is_active(run):
+        logging.warning(
+            f"[dump {result.dump.name} - plugin {result.plugin.name}] cancelled or superseded run ignored: {message}"
+        )
+        return
     result.result = status
     result.description = description
     result.save()
-    if (run := getattr(result, "_run", None)) is not None and status not in (RESULT_STATUS_RUNNING,):
+    if run is not None and status not in (RESULT_STATUS_RUNNING,):
         try:
-            from orochi.website.result_history import finish_run
-
             finish_run(
                 run,
                 status=status,
@@ -1072,12 +1118,16 @@ def dispatch_automatic_plugins(dump, user_pk, restart=None, dask_client=None) ->
 
     logging.debug(f"[dump {dump_pk}] tasks submitted")
     tasks_len = len(tasks_list)
+    from orochi.backends.dask_client import plugin_task_key
+
+    tasks_list = list(tasks_list.select_related("plugin"))
     futures = dask_client.map(
         run_plugin,
         [dump] * tasks_len,
         [result.plugin for result in tasks_list],
         [None] * tasks_len,
         [user_pk] * tasks_len,
+        key=[plugin_task_key(result.pk, automatic=True) for result in tasks_list],
     )
     # Chain finalize_dump non-blockingly so manage_upload frees its worker slot immediately
     if type(dask_client).__name__ in ("MagicMock", "Mock") or getattr(dask_client, "_is_mock", False):
@@ -1257,7 +1307,13 @@ def manage_upload(dump_pk, user_pk, password, restart, move):
                 try:
                     regipy = dump.result_set.get(plugin__name="windows.registry.hivelist.HiveList")
                     logging.info(f"[dump {dump_pk}] Running regipy plugins")
-                    fire_and_forget(dask_client.submit(run_plugin, dump, regipy.plugin, regipy_plugins=True))
+                    from orochi.backends.dask_client import plugin_task_key
+
+                    fire_and_forget(
+                        dask_client.submit(
+                            run_plugin, dump, regipy.plugin, regipy_plugins=True, key=plugin_task_key(regipy.pk)
+                        )
+                    )
                 except ObjectDoesNotExist:
                     logging.error(f"[dump {dump_pk}] HiveList plugin missing")
 

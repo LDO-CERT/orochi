@@ -1,4 +1,5 @@
 import json
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -7,7 +8,7 @@ import pytest
 from orochi.website.defaults import (
     RESULT_STATUS_RUNNING,
 )
-from orochi.website.models import Result, TaskLog
+from orochi.website.models import Plugin, Result, TaskLog
 
 pytestmark = pytest.mark.django_db
 
@@ -220,7 +221,7 @@ def test_readonly_user_sees_no_task_control_actions(client, readonly_user, sampl
     result = sample_tasks["result"]
     assign_perm("website.can_see", readonly_user, result.dump)
     scheduler = SimpleNamespace(
-        tasks={f"run_plugin_{result.pk}-queued": SimpleNamespace(state="queued", processing_on=None)}
+        tasks={f"run_plugin-{result.pk}-queued": SimpleNamespace(state="queued", processing_on=None)}
     )
     fake = MagicMock()
     fake.scheduler_info.return_value = {"workers": {}}
@@ -246,37 +247,153 @@ def test_prioritize_only_updates_queued_plugin_tasks(client, admin, sample_tasks
     unrelated = SimpleNamespace(state="queued", priority=(0, 0))
     scheduler = SimpleNamespace(
         tasks={
-            f"run_plugin_{result.pk}-queued": queued,
-            f"run_plugin_{result.pk}-running": running,
-            "run_plugin_999-queued": unrelated,
+            f"run_plugin-{result.pk}-queued": queued,
+            f"run_plugin-{result.pk}-running": running,
+            "run_plugin-999-queued": unrelated,
         }
     )
     fake = MagicMock()
     fake.run_on_scheduler.side_effect = lambda callback: callback(scheduler)
-    fake.submit.return_value = MagicMock(key=f"run_plugin_{result.pk}-urgent")
 
     with (
         patch("orochi.api.routers.tasks._get_dask_client", return_value=fake),
         patch("orochi.api.routers.tasks._safe_close_client"),
-        patch("orochi.api.routers.tasks.fire_and_forget"),
-        patch("orochi.backends.dask_client.wait_for_scheduler", return_value=True),
     ):
         response = client.post(f"/api/tasks/result_{result.pk}/prioritize?priority=100")
 
     assert response.status_code == 200
-    fake.cancel.assert_called_once_with([f"run_plugin_{result.pk}-queued"], force=True)
-    submitted = fake.submit.call_args
-    assert submitted.args[1:4] == (result.dump, result.plugin, result.parameter or {})
-    assert submitted.kwargs["priority"] == 100
+    assert queued.priority == (-100, 0)
     assert running.priority == (0, 0)
     assert unrelated.priority == (0, 0)
+    fake.cancel.assert_not_called()
+    fake.submit.assert_not_called()
+
+
+@pytest.fixture
+def real_queue(dump, tmp_path):
+    """Real Dask cluster with one thread and the production queue plugin; plugins log their name and wait for a gate."""
+    from distributed import Client, Event, LocalCluster
+
+    from orochi.backends.dask_queue import PluginQueue
+
+    # Dask sends functions by value: the order is collected in a file, not in a shared list
+    log = tmp_path / "order.txt"
+
+    def fake_run_plugin(dump_obj, plugin_obj, params=None, user_pk=None):
+        with log.open("a") as fh:
+            fh.write(f"{plugin_obj.name}\n")
+        Event("orochi-gate").wait(30)
+
+    def finalize(_results, _dump_pk):
+        with log.open("a") as fh:
+            fh.write("finalized\n")
+
+    def started(count):
+        """Open the gate and return the plugins in start order, once there are ``count`` (or after 15 s)."""
+        Event("orochi-gate", client=dask_client).set()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            names = log.read_text().split() if log.exists() else []
+            if len(names) >= count:
+                break
+            time.sleep(0.05)
+        time.sleep(0.3)  # anything that should not start would show up now
+        return log.read_text().split()
+
+    # Fewer plugins than Dask would queue by itself (twice the threads, plus one)
+    plugins = [Plugin.objects.create(name=f"linux.queue{i}.Queue", operating_system="Linux") for i in range(3)]
+    results = [Result.objects.create(dump=dump, plugin=p, result=RESULT_STATUS_RUNNING) for p in plugins]
+    with (
+        LocalCluster(n_workers=1, threads_per_worker=1, processes=False, dashboard_address=None) as cluster,
+        Client(cluster, set_as_default=False) as dask_client,
+        patch("orochi.api.routers.dumps.run_plugin", fake_run_plugin),
+        patch("orochi.utils.volatility_dask_elk.run_plugin", fake_run_plugin),
+        patch("orochi.utils.volatility_dask_elk.finalize_dump", finalize),
+        patch("orochi.api.routers.tasks._get_dask_client", return_value=dask_client),
+        patch("orochi.api.routers.utils._get_dask_client", return_value=dask_client),
+    ):
+        dask_client.register_plugin(PluginQueue())
+        yield SimpleNamespace(client=dask_client, plugins=plugins, results=results, started=started)
+
+
+def _launch(queue, dump, admin):
+    from orochi.api.routers.dumps import plugin_f_and_f
+
+    for plugin in queue.plugins:
+        plugin_f_and_f(dump, plugin, {}, admin.pk, dask_client=queue.client)
+
+
+def test_prioritize_moves_a_normally_launched_plugin_ahead(client, admin, dump, real_queue):
+    """#1564: keys from the real submission path, order from a real scheduler, only three plugins."""
+    client.force_login(admin)
+    _launch(real_queue, dump, admin)
+    last = real_queue.results[-1]
+
+    live = client.get("/api/utils/dask_status").json()["live_tasks"]
+    states = {t["task_id"]: t["state"] for t in live}
+    assert [states[f"result_{r.pk}"] for r in real_queue.results] == ["Running", "Queued", "Queued"]
+    assert client.post(f"/api/tasks/result_{last.pk}/prioritize?priority=100").status_code == 200
+
+    first, second, third = (p.name for p in real_queue.plugins)
+    assert real_queue.started(3) == [first, third, second]
+
+
+def test_prioritizing_an_upload_plugin_keeps_the_batch_and_its_finalization(client, admin, dump, real_queue):
+    from orochi.utils.volatility_dask_elk import dispatch_automatic_plugins
+
+    client.force_login(admin)
+    assert dispatch_automatic_plugins(dump, admin.pk, dask_client=real_queue.client) == 3
+    time.sleep(0.3)
+    queued = real_queue.client.run_on_scheduler(
+        lambda dask_scheduler: [k for k, t in dask_scheduler.tasks.items() if t.state == "queued"]
+    )
+    assert len(queued) == 2
+    target = int(queued[-1].split("-")[1])
+    assert client.post(f"/api/tasks/result_{target}/prioritize?priority=100").status_code == 200
+
+    names = real_queue.started(4)
+    assert names[1] == Result.objects.get(pk=target).plugin.name
+    assert len(names) == 4 and names[-1] == "finalized"
+
+
+def test_cancelling_a_queued_plugin_removes_only_that_plugin(client, admin, dump, real_queue):
+    client.force_login(admin)
+    _launch(real_queue, dump, admin)
+    target = real_queue.results[1]
+
+    assert client.post(f"/api/tasks/result_{target.pk}/kill").status_code == 200
+
+    target.refresh_from_db()
+    assert target.description == "Cancelled by user"
+    assert real_queue.started(2) == [real_queue.plugins[0].name, real_queue.plugins[2].name]
+
+
+def test_cancelling_an_upload_plugin_keeps_the_rest_of_the_batch(client, admin, dump, real_queue):
+    """Dask would cancel finalize_dump and every sibling with it: run_plugin skips the cancelled result instead."""
+    from orochi.utils.volatility_dask_elk import dispatch_automatic_plugins
+
+    client.force_login(admin)
+    dispatch_automatic_plugins(dump, admin.pk, dask_client=real_queue.client)
+    assert client.post(f"/api/tasks/result_{real_queue.results[1].pk}/kill").status_code == 200
+    assert real_queue.started(4)[-1] == "finalized"
+
+
+def test_bulk_cancel_by_dump_stops_its_queued_plugins(client, admin, dump, real_queue):
+    client.force_login(admin)
+    _launch(real_queue, dump, admin)
+
+    response = client.post("/api/tasks/bulk/kill", data={"dump_id": dump.pk}, content_type="application/json")
+
+    assert response.status_code == 200
+    assert not dump.result_set.filter(result=RESULT_STATUS_RUNNING).exists()
+    assert real_queue.started(1) == [real_queue.plugins[0].name]
 
 
 def test_prioritize_does_not_resubmit_a_running_plugin(client, admin, sample_tasks):
     client.force_login(admin)
     result = sample_tasks["result"]
     scheduler = SimpleNamespace(
-        tasks={f"run_plugin_{result.pk}-running": SimpleNamespace(state="processing", priority=(0, 0))}
+        tasks={f"run_plugin-{result.pk}-running": SimpleNamespace(state="processing", priority=(0, 0))}
     )
     fake = MagicMock()
     fake.run_on_scheduler.side_effect = lambda callback: callback(scheduler)
@@ -306,7 +423,7 @@ def test_dask_status_marks_queued_plugin_tasks_for_prioritization(client, admin,
     client.force_login(admin)
     result = sample_tasks["result"]
     scheduler = SimpleNamespace(
-        tasks={f"run_plugin_{result.pk}-queued": SimpleNamespace(state="queued", processing_on=None)}
+        tasks={f"run_plugin-{result.pk}-queued": SimpleNamespace(state="queued", processing_on=None)}
     )
     fake = MagicMock()
     fake.scheduler_info.return_value = {"workers": {}}
@@ -403,7 +520,7 @@ def test_retry_resubmits_the_plugin_with_objects_and_a_fresh_key(client, admin, 
     assert fn.__name__ == "run_plugin" and dump_arg == dump and plugin_arg == plugin and params == {"pid": [1]}
     assert user_pk == admin.pk
     keys = [c.kwargs["key"] for c in fake.submit.call_args_list]
-    assert keys[0] != keys[1] and all(k.startswith(f"run_plugin_{res.pk}-") for k in keys)
+    assert keys[0] != keys[1] and all(k.startswith(f"run_plugin-{res.pk}-") for k in keys)
 
 
 def test_retry_reports_when_the_scheduler_does_not_receive_it(client, admin, dump):

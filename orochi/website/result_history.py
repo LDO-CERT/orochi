@@ -27,10 +27,6 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
-class ResultRunAlreadyActiveError(RuntimeError):
-    """Raised when a Result already has a plugin run in progress."""
-
-
 def canonical_rows_hash(rows: Iterable[dict]) -> tuple[str, int]:
     """SHA-256 and count of ``rows`` in canonical JSON (see module docstring)."""
     digest = hashlib.sha256()
@@ -94,17 +90,19 @@ def _next_number(result) -> int:
 
 
 def start_run(result, *, user_pk=None, parameters=None, reason: str = "run"):
-    """Record the start of a run; previous rows, if any, are archived first."""
+    """Record the start of a run; previous rows, if any, are archived first.
+
+    A run still open at this point is superseded: its worker was lost, it was cancelled, or Dask delivered the task
+    again. It is closed as failed and can no longer store rows (see :func:`store_rows`), so the latest run always wins
+    and an orphaned run never blocks the result (#1685).
+    """
     from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_RUNNING
     from orochi.website.models import Result, ResultRun
 
     with transaction.atomic():
         locked_result = Result.objects.select_for_update().get(pk=result.pk)
         active_runs = ResultRun.objects.select_for_update().filter(result=locked_result, status=RESULT_STATUS_RUNNING)
-        if locked_result.result == RESULT_STATUS_RUNNING and active_runs.exists():
-            raise ResultRunAlreadyActiveError(f"Result {locked_result.pk} already has an active plugin run.")
-        if active_runs.exists():
-            active_runs.update(status=RESULT_STATUS_ERROR, finished_at=timezone.now())
+        active_runs.update(status=RESULT_STATUS_ERROR, finished_at=timezone.now())
         if locked_result.value_set.exists():
             archive_and_clear(locked_result, user_pk=user_pk, reason=f"before {reason}")
         return ResultRun.objects.create(
@@ -116,6 +114,46 @@ def start_run(result, *, user_pk=None, parameters=None, reason: str = "run"):
             reason=reason,
             parameters=parameters or {},
         )
+
+
+def cancel_results(results, message: str) -> int:
+    """Mark the running ``results`` (a queryset) as cancelled and close their open runs; returns how many.
+
+    A closed run can no longer store rows or change its result, even if its worker is still computing.
+    """
+    from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_RUNNING
+    from orochi.website.models import Result, ResultRun
+
+    with transaction.atomic():
+        pks = list(
+            results.filter(result=RESULT_STATUS_RUNNING).select_for_update(of=("self",)).values_list("pk", flat=True)
+        )
+        now = timezone.now()
+        ResultRun.objects.filter(result__in=pks, status=RESULT_STATUS_RUNNING).update(
+            status=RESULT_STATUS_ERROR, finished_at=now
+        )
+        return Result.objects.filter(pk__in=pks).update(result=RESULT_STATUS_ERROR, description=message, updated_at=now)
+
+
+def run_is_active(run) -> bool:
+    """True while ``run`` is open, i.e. not cancelled nor superseded by a later run of the same result."""
+    from orochi.website.defaults import RESULT_STATUS_RUNNING
+    from orochi.website.models import ResultRun
+
+    return ResultRun.objects.filter(pk=run.pk, status=RESULT_STATUS_RUNNING).exists()
+
+
+def store_rows(result, run, rows: list[dict]) -> bool:
+    """Store the rows of ``run``; False, storing nothing, when it was cancelled or superseded (#1685)."""
+    from orochi.website.models import Result, Value
+
+    with transaction.atomic():
+        # Same lock as start_run: a new run starts either before this check or after the rows are stored
+        Result.objects.select_for_update().get(pk=result.pk)
+        if not run_is_active(run):
+            return False
+        Value.objects.bulk_create([Value(value=row, result=result) for row in rows], batch_size=5000)
+    return True
 
 
 def finish_run(run, *, status: int, rows: list[dict] | None = None, constructed=None, plugin=None) -> None:

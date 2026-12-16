@@ -172,9 +172,11 @@ def test_p1_dask_kill_wraps_futures_and_scopes_plugin_key(client, admin, dump):
     headers = {"HTTP_AUTHORIZATION": f"Bearer {raw_token}"}
 
     mock_client = MagicMock()
-    mock_client.processing.return_value = {
-        "tcp://w1:1": [f"run_plugin_{res_target.pk}", "run_plugin_999999"],
-    }
+    mock_client.run_on_scheduler.return_value = [
+        f"run_plugin-{res_target.pk}-abc",
+        f"run_plugin-{res_target.pk}9-abc",
+        f"run_plugin-{res_target.pk}-auto-abc",
+    ]
     created_futures = []
 
     def fake_future(k, client=None):
@@ -184,12 +186,12 @@ def test_p1_dask_kill_wraps_futures_and_scopes_plugin_key(client, admin, dump):
 
     with (
         patch("orochi.api.routers.utils._get_dask_client", return_value=mock_client),
-        patch("orochi.api.routers.utils.Future", side_effect=fake_future),
+        patch("orochi.backends.dask_client.Future", side_effect=fake_future),
     ):
         resp = client.post(f"/api/utils/tasks/kill/result_{res_target.pk}", **headers)
 
     assert resp.status_code == 200
-    assert created_futures == [f"run_plugin_{res_target.pk}"]
+    assert created_futures == [f"run_plugin-{res_target.pk}-abc"]
     mock_client.cancel.assert_called_once()
 
 

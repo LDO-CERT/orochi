@@ -17,3 +17,13 @@ os.environ["DATABASE_URL"] = f"postgres://{os.environ['POSTGRES_USER']}:{os.envi
 sys.path.insert(0, "/app/orochi")
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")
 django.setup()
+
+
+async def dask_setup(server):
+    """Called by Dask for the scheduler and for each worker that preloads this file."""
+    from distributed import Scheduler
+
+    if isinstance(server, Scheduler):
+        from orochi.backends.dask_queue import install
+
+        await install(server)

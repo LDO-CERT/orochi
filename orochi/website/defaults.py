@@ -605,3 +605,7 @@ class IconEnum(models.TextChoices):
 
 
 DEFAULT_YARA_PATH = "/yara/default.yara"
+
+# Descriptions of a cancelled plugin Result: run_plugin does not start a queued task whose result has one of these
+CANCELLED_BY_USER = "Cancelled by user"
+CANCELLED_BY_ADMIN = "Bulk cancelled by administrator"
