@@ -20,10 +20,13 @@ class PluginQueue(SchedulerPlugin):
     name = "orochi-plugin-queue"
     CHECK_SECONDS = 60
 
+    def __init__(self):
+        self._stuck: set[str] = set()
+        self._watch: PeriodicCallback | None = None
+
     async def start(self, scheduler):
         """Give each worker only what it can run now (the default hands out one task more per worker)."""
         scheduler.WORKER_SATURATION = 1.0
-        self._stuck: set[str] = set()
         self._watch = PeriodicCallback(lambda: self.restart_stuck_workers(scheduler), self.CHECK_SECONDS * 1000)
         self._watch.start()
 
@@ -48,7 +51,8 @@ class PluginQueue(SchedulerPlugin):
 
     async def close(self):
         """Stop the periodic check with the scheduler."""
-        self._watch.stop()
+        if self._watch is not None:
+            self._watch.stop()
 
     def update_graph(self, scheduler, *, tasks, **kwargs):
         """Mark the new plugin runs as "data producers", the tasks Dask always queues."""

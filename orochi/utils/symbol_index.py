@@ -72,8 +72,6 @@ def pending_symbols() -> dict[str, float]:
 
 def ensure_symbol_index() -> bool:
     """Bring the index up to date; False when the build failed (Volatility then indexes by itself)."""
-    global _unreadable
-
     pending = pending_symbols()
     if not pending or pending.items() <= _unreadable.items():
         return True
@@ -81,12 +79,16 @@ def ensure_symbol_index() -> bool:
     paths = {"cache": constants.CACHE_PATH, "symbols": [str(path) for path in volatility3.symbols.__path__]}
     # -P: the folder of this script must not shadow other modules
     build = subprocess.run(
-        [sys.executable, "-P", os.path.abspath(__file__), json.dumps(paths)], capture_output=True, text=True
+        [sys.executable, "-P", os.path.abspath(__file__), json.dumps(paths)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if build.returncode:
         logger.error("Symbol index build failed (exit %s): %s", build.returncode, build.stderr[-2000:])
         return False
-    _unreadable = pending_symbols()
+    _unreadable.clear()
+    _unreadable.update(pending_symbols())
     if _unreadable:
         logger.warning("%d symbol files cannot be indexed, e.g. %s", len(_unreadable), next(iter(_unreadable)))
     return True
