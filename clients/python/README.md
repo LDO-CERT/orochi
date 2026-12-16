@@ -34,6 +34,47 @@ orochi-cli status <dump_index> --plugin windows.pslist.PsList
 orochi-cli export-report 1 --format markdown -o report.md
 ```
 
+## Dumps, cases, plugins and the task queue (0.3.0)
+
+```python
+# Upload into a folder, linked to a host; the password opens an encrypted archive
+dump = client.upload_dump("memory.zip", name="WS-02", folder="IR-7", host="ws-02", password="...")
+client.wait_for_dump(dump["index"])                          # until the dump is processed
+
+client.list_dumps(operating_system="Windows")
+client.list_dumps(limit=100, offset=100)                     # one page; without limit, all of them
+case = client.create_case("IR-7", description="Phishing")    # returns yours if the name is taken
+client.list_cases()
+
+# One plugin, with its parameters
+client.get_plugin_parameters("windows.pslist.PsList")
+client.run_plugin(dump["index"], "windows.pslist.PsList", parameters={"pid": [4, 8]}, priority=20)
+client.run_plugin(dump["index"], "yarascan.YaraScan", files={"yara_file": "rules.yar"})
+client.wait_for_plugin(dump["index"], "windows.pslist.PsList")
+
+# Task queue
+queue = client.list_tasks(status="Queued", task_type="plugin")["tasks"]
+client.prioritize_task(queue[0]["task_id"], 50)
+client.cancel_task(queue[-1]["task_id"])
+```
+
+Uploads are read from disk while they are sent, so an image can be larger than the RAM.
+
+Other helpers: `list_folders`, `list_plugins`, `get_tasks_summary`, `get_task`, `retry_task`. Running a plugin again replaces its rows. The server caps the priority of users who are not administrators (`PLUGIN_MAX_USER_PRIORITY`), and Read-only users cannot change the queue.
+
+```bash
+export OROCHI_DUMP_PASSWORD="..."      # instead of --password, which shows in the process list
+orochi-cli upload memory.zip --name WS-02 --folder IR-7 --host ws-02 --wait
+orochi-cli dumps --os Windows
+orochi-cli cases create IR-7 --description "Phishing"
+orochi-cli plugin params windows.pslist.PsList
+orochi-cli plugin run <dump_index> windows.pslist.PsList --param pid=4,8 --priority 20 --wait
+orochi-cli plugin run <dump_index> yarascan.YaraScan --file yara_file=rules.yar
+orochi-cli task list --status Queued
+orochi-cli task prioritize result_12 --priority 50
+orochi-cli task cancel result_12
+```
+
 ## Triage, Retro-Hunt and automation (0.2.0, Orochi 2.8.3)
 
 ```python

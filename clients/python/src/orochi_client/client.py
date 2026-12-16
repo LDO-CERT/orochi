@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
+from urllib.parse import quote
 
 import requests
+from urllib3.filepost import encode_multipart_formdata
 
 
 class OrochiAPIError(RuntimeError):
@@ -16,6 +20,54 @@ class OrochiAPIError(RuntimeError):
     def __init__(self, status_code: int, message: str):
         super().__init__(f"HTTP {status_code}: {message}")
         self.status_code = status_code
+
+
+class _MultipartUpload:
+    """Multipart body read from disk while it is sent: ``requests`` would load the whole file in memory."""
+
+    def __init__(self, fields: dict[str, str], name: str, filename: str, handle: BinaryIO):
+        empty = (filename, b"", "application/octet-stream")
+        envelope, self.content_type = encode_multipart_formdata([*fields.items(), (name, empty)])
+        boundary = self.content_type.partition("boundary=")[2]
+        self._tail = f"\r\n--{boundary}--\r\n".encode()
+        self._head = envelope.removesuffix(self._tail)
+        self._handle = handle
+        self._size = os.fstat(handle.fileno()).st_size
+        self._position = 0
+
+    def __len__(self) -> int:
+        return len(self._head) + self._size + len(self._tail)
+
+    def __iter__(self) -> Iterator[bytes]:
+        while block := self.read(1024 * 1024):
+            yield block
+
+    def tell(self) -> int:
+        """Position in the body."""
+        return self._position
+
+    def seek(self, position: int) -> int:
+        """Move in the body: ``requests`` sends it again from the start after a redirect."""
+        self._position = position
+        return position
+
+    def read(self, size: int = -1) -> bytes:
+        """Next ``size`` bytes of head, file and tail; a block may be shorter at their borders."""
+        if size is None or size < 0:
+            return b"".join(self)
+        offset = self._position
+        if offset < len(self._head):
+            block = self._head[offset : offset + size]
+        elif (offset := offset - len(self._head)) < self._size:
+            self._handle.seek(offset)
+            block = self._handle.read(min(size, self._size - offset))
+            if size and not block:
+                raise OSError("The file became shorter during the upload")
+        else:
+            offset -= self._size
+            block = self._tail[offset : offset + size]
+        self._position += len(block)
+        return block
 
 
 class OrochiClient:
@@ -53,24 +105,39 @@ class OrochiClient:
         name: str,
         operating_system: str = "Windows",
         comment: str = "",
+        folder: str | None = None,
+        host: str | None = None,
+        password: str | None = None,
     ) -> dict[str, Any]:
-        """Upload a memory image to POST /api/dumps/."""
+        """Upload a memory image to POST /api/dumps/.
+
+        ``folder`` and ``host`` are names, created when missing; ``password`` opens an encrypted archive.
+        """
         path = Path(file_path)
-        payload = json.dumps(
-            {
-                "name": name,
-                "operating_system": operating_system,
-                "comment": comment,
-            }
-        )
+        fields = {
+            "name": name,
+            "operating_system": operating_system,
+            "comment": comment,
+            "folder": folder,
+            "host": host,
+            "password": password,
+        }
+        payload = json.dumps({key: value for key, value in fields.items() if value is not None})
         with path.open("rb") as fh:
-            resp = self._request(
-                "POST",
-                "/api/dumps/",
-                data={"payload": payload},
-                files={"upload": (path.name, fh, "application/octet-stream")},
-            )
+            body = _MultipartUpload({"payload": payload}, "upload", path.name, fh)
+            resp = self._request("POST", "/api/dumps/", data=body, headers={"Content-Type": body.content_type})
         return resp.json()
+
+    def list_dumps(
+        self, *, operating_system: str | None = None, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """Dumps you can see: all of them, or a page of ``limit`` (max 500) from ``offset``."""
+        params: dict[str, Any] = {}
+        if operating_system:
+            params["operating_system"] = operating_system
+        if limit is not None:
+            params.update(limit=limit, offset=offset)
+        return self._request("GET", "/api/dumps/", params=params).json()
 
     def get_dump(self, dump_index: str) -> dict[str, Any]:
         """Fetch dump details including processing status and symbol_status."""
@@ -79,6 +146,18 @@ class OrochiClient:
     def update_dump(self, dump_index: str, **fields: Any) -> dict[str, Any]:
         """PATCH /api/dumps/{dump_index} metadata (name, comment, color, status, operating_system, tlp, pap)."""
         return self._request("PATCH", f"/api/dumps/{dump_index}", json=fields).json()
+
+    def wait_for_dump(self, dump_index: str, *, poll_interval: float = 5.0, timeout: float = 3600.0) -> dict[str, Any]:
+        """Poll until a dump is no longer processing; check ``status_display`` (Completed, Error, Missing Symbols)."""
+        processing_codes = {1, 2}
+        deadline = time.monotonic() + timeout
+        while True:
+            dump = self.get_dump(dump_index)
+            if dump.get("status") not in processing_codes:
+                return dump
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for dump {dump_index}")
+            time.sleep(poll_interval)
 
     def list_dump_plugins(self, dump_index: str) -> list[dict[str, Any]]:
         """List plugins with per-plugin result state and stored row counts."""
@@ -106,6 +185,38 @@ class OrochiClient:
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"Timed out waiting for {plugin_name} on dump {dump_index}")
             time.sleep(poll_interval)
+
+    def list_plugins(self, operating_system: str | None = None) -> list[dict[str, Any]]:
+        """Plugins installed on the server."""
+        params = {"operating_system": operating_system} if operating_system else None
+        return self._request("GET", "/api/plugins/", params=params).json()
+
+    def get_plugin_parameters(self, plugin_name: str) -> list[dict[str, Any]]:
+        """Parameters a plugin accepts (name, type, mode, default...)."""
+        return self._request("GET", f"/api/plugins/{plugin_name}/parameters").json()
+
+    def run_plugin(
+        self,
+        dump_index: str,
+        plugin_name: str,
+        *,
+        parameters: dict[str, Any] | None = None,
+        files: dict[str, str | Path] | None = None,
+        priority: int = 0,
+    ) -> dict[str, Any]:
+        """Run one plugin on a dump; its previous rows are replaced. Follow it with ``wait_for_plugin``.
+
+        ``files`` maps the parameters that take a file to local paths. The server caps ``priority`` for users who
+        are not administrators.
+        """
+        path = f"/api/dumps/{dump_index}/plugin/{plugin_name}/execute"
+        payload = dict(parameters or {})
+        if priority:
+            payload["priority"] = priority
+        if not files:
+            return self._request("POST", path, json=payload).json()
+        uploads = {name: (Path(file).name, Path(file).read_bytes()) for name, file in files.items()}
+        return self._request("POST", path, data={"payload": json.dumps(payload)}, files=uploads).json()
 
     def list_playbooks(self, operating_system: str | None = None) -> list[dict[str, Any]]:
         """List available auto-triage playbooks."""
@@ -136,6 +247,52 @@ class OrochiClient:
     def import_automation_pack(self, pack: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
         """Import an automation pack; returns ``created``, ``skipped`` and ``errors`` (nothing saved on dry run)."""
         return self._request("POST", "/api/playbooks/pack/import", json={"pack": pack, "dry_run": dry_run}).json()
+
+    # ------------------------------------------------------------------ task queue
+
+    def list_tasks(
+        self,
+        *,
+        status: str | None = None,
+        task_type: str | None = None,
+        dump_id: int | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Page of the task queue: ``total``, ``filtered`` and ``tasks``.
+
+        ``status`` is Running, Queued, Completed or Failed; ``task_type`` is dump, plugin, system_task or dask_task;
+        ``dump_id`` is the numeric ``id`` of a dump, not its index.
+        """
+        filters = {"status": status, "task_type": task_type, "dump_id": dump_id, "search": search}
+        params = {key: value for key, value in filters.items() if value is not None}
+        return self._request("GET", "/api/tasks/", params={**params, "limit": limit, "offset": offset}).json()
+
+    def get_tasks_summary(self) -> dict[str, Any]:
+        """Task counts per state and the workers with their load."""
+        return self._request("GET", "/api/tasks/summary").json()
+
+    def get_task(self, task_id: str) -> dict[str, Any]:
+        """Details of one task (``task_id`` as in ``list_tasks``: ``result_<id>``, ``dump_<id>``...)."""
+        return self._request("GET", self._task_path(task_id)).json()
+
+    def prioritize_task(self, task_id: str, priority: int = 10) -> dict[str, Any]:
+        """Move a queued task ahead (1 to 100, capped by the server for users who are not administrators)."""
+        return self._request("POST", self._task_path(task_id, "/prioritize"), params={"priority": priority}).json()
+
+    def retry_task(self, task_id: str, *, priority: int = 0) -> dict[str, Any]:
+        """Submit a finished or failed task again."""
+        return self._request("POST", self._task_path(task_id, "/retry"), params={"priority": priority}).json()
+
+    def cancel_task(self, task_id: str) -> dict[str, Any]:
+        """Cancel a queued or running task."""
+        return self._request("POST", self._task_path(task_id, "/kill")).json()
+
+    @staticmethod
+    def _task_path(task_id: str, action: str = "") -> str:
+        """Path of a task; ids of raw scheduler tasks may hold characters to escape."""
+        return f"/api/tasks/{quote(task_id, safe='')}{action}"
 
     # ------------------------------------------------------------------ triage
 
@@ -261,7 +418,7 @@ class OrochiClient:
                 raise TimeoutError(f"Timed out waiting for hunt {hunt_id}")
             time.sleep(poll_interval)
 
-    # ------------------------------------------------------------------ watchlists, hosts, cases, admin
+    # ------------------------------------------------------------------ watchlists, hosts, folders, cases, admin
 
     def list_watchlists(self) -> list[dict[str, Any]]:
         """Your watchlists."""
@@ -284,6 +441,19 @@ class OrochiClient:
     def get_host_timeline(self, host_id: int) -> dict[str, Any]:
         """Visible dumps of a host with risk, and the diffs between consecutive dumps."""
         return self._request("GET", f"/api/hosts/{host_id}/timeline").json()
+
+    def list_folders(self) -> list[dict[str, Any]]:
+        """Your dump folders."""
+        return self._request("GET", "/api/folders/").json()
+
+    def list_cases(self, *, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        """Cases you can open: all of them, or a page of ``limit`` (max 500) from ``offset``."""
+        params = {"limit": limit, "offset": offset} if limit is not None else None
+        return self._request("GET", "/api/cases/", params=params).json()
+
+    def create_case(self, name: str, *, description: str = "") -> dict[str, Any]:
+        """Create a case, or return yours with the same name."""
+        return self._request("POST", "/api/cases/", json={"name": name, "description": description}).json()
 
     def update_case(self, case_id: int, **fields: Any) -> dict[str, Any]:
         """PATCH /api/cases/{case_id} (name, description, status, tlp, pap...)."""
