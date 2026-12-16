@@ -85,7 +85,7 @@ def test_case_stix_findings_use_real_observables_and_link_attack_patterns(case_w
 
     assert indicators
     assert all("T1055" not in obj["pattern"] and "000000000000" not in obj["pattern"] for obj in indicators)
-    assert any("evil.example.com" in obj["pattern"] for obj in indicators)
+    assert any(obj["pattern"] == "[domain-name:value = 'evil.example.com']" for obj in indicators)
     assert len(attack_patterns) == 1
     assert any(attack_patterns[0]["id"] in note["object_refs"] for note in finding_notes)
     assert any(

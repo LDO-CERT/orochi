@@ -904,7 +904,7 @@ def api_export_misp(request, index: str, payload: ExportMISPIn):
             res = export_iocs_to_misp(dump, iocs, request.user)
             return Status(200, res)
         except DumpIntegrityError as e:
-            return Status(409, {"errors": str(e)})
+            return Status(409, {"errors": e.public_message})
         except Exception as e:
             return Status(400, {"errors": str(e)})
 
@@ -915,7 +915,7 @@ def api_export_misp(request, index: str, payload: ExportMISPIn):
         try:
             verify_dump_for_use(dump, user=request.user)
         except DumpIntegrityError as exc:
-            return Status(409, {"errors": str(exc)})
+            return Status(409, {"errors": exc.public_message})
 
         from pymisp import MISPEvent, PyMISP
         from pymisp.tools import FileObject
@@ -1004,6 +1004,6 @@ def dump_sandbox_submit(request, index: str, filepath: str, machine: str | None 
         res = submit_file_to_sandbox(dump, filepath=filepath, machine=machine, tags=tags, user=request.user)
         return Status(200, res)
     except DumpIntegrityError as exc:
-        return Status(409, {"errors": str(exc)})
+        return Status(409, {"errors": exc.public_message})
     except Exception as exc:
         return Status(400, {"errors": str(exc)})

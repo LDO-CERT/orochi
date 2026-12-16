@@ -492,7 +492,7 @@ def export_case_bundle_api(request, case_id: int):
     try:
         bundle_bytes = export_case_bundle(case, user=request.user)
     except DumpIntegrityError as exc:
-        return Status(409, {"errors": str(exc)})
+        return Status(409, {"errors": exc.public_message})
     resp = HttpResponse(bundle_bytes, content_type="application/zip")
     resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}.orochi.zip"'
     return resp
@@ -540,7 +540,7 @@ def export_case_report(request, case_id: int, format: str = "markdown"):
         try:
             content = export_case_to_markdown(case, user=request.user)
         except DumpIntegrityError as exc:
-            return JsonResponse({"errors": str(exc)}, status=409)
+            return JsonResponse({"errors": exc.public_message}, status=409)
         resp = HttpResponse(content, content_type="text/markdown; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_report.md"'
         return resp
@@ -550,7 +550,7 @@ def export_case_report(request, case_id: int, format: str = "markdown"):
         try:
             content = export_case_to_html(case, user=request.user)
         except DumpIntegrityError as exc:
-            return JsonResponse({"errors": str(exc)}, status=409)
+            return JsonResponse({"errors": exc.public_message}, status=409)
         resp = HttpResponse(content, content_type="text/html; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_report.html"'
         return resp
@@ -563,7 +563,7 @@ def export_case_report(request, case_id: int, format: str = "markdown"):
             resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_report.pdf"'
             return resp
         except DumpIntegrityError as exc:
-            return JsonResponse({"errors": str(exc)}, status=409)
+            return JsonResponse({"errors": exc.public_message}, status=409)
         except Exception:
             logger.exception("PDF export failed for case %s", case.pk)
             return JsonResponse({"errors": "PDF compilation failed, check the server logs for details."}, status=400)
@@ -576,7 +576,7 @@ def export_case_report(request, case_id: int, format: str = "markdown"):
             resp["Content-Disposition"] = f'attachment; filename="case_{case.pk}_stix2.json"'
             return resp
         except DumpIntegrityError as exc:
-            return JsonResponse({"errors": str(exc)}, status=409)
+            return JsonResponse({"errors": exc.public_message}, status=409)
         except Exception:
             logger.exception("STIX export failed for case %s", case.pk)
             return JsonResponse({"errors": "STIX export failed, check the server logs for details."}, status=400)
@@ -613,7 +613,7 @@ def case_siem_forward(request, case_id: int, provider: str | None = None):
     try:
         res = forward_case_to_siem(case, provider=provider, user=request.user)
     except DumpIntegrityError as exc:
-        return Status(409, {"errors": str(exc)})
+        return Status(409, {"errors": exc.public_message})
     except Exception as exc:
         return Status(400, {"errors": str(exc)})
     if not res["success"]:
@@ -644,7 +644,7 @@ def case_export_thehive(request, case_id: int, push: bool = True):
         res = export_case_to_thehive(case, push=push, user=request.user)
         return Status(200, res)
     except DumpIntegrityError as exc:
-        return Status(409, {"errors": str(exc)})
+        return Status(409, {"errors": exc.public_message})
     except Exception as exc:
         return Status(400, {"errors": str(exc)})
 
@@ -686,6 +686,6 @@ def case_cortex_analyze(
         res = run_cortex_analyzer(ev.dump, filepath, analyzer_id, user=request.user)
         return Status(200, res)
     except DumpIntegrityError as exc:
-        return Status(409, {"errors": str(exc)})
+        return Status(409, {"errors": exc.public_message})
     except Exception as exc:
         return Status(400, {"errors": f"Cortex analysis failed: {exc}"})

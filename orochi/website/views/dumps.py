@@ -434,7 +434,7 @@ def result_run_snapshot(request, run_id):
     try:
         verify_dump_for_use(run.result.dump, user=request.user)
     except DumpIntegrityError as exc:
-        return HttpResponse(str(exc), status=409, content_type="text/plain")
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
     name = f"{run.result.dump.name}_{run.result.plugin.name}_run{run.number}.jsonl.gz"
     response = FileResponse(open(run.snapshot_path, "rb"), as_attachment=True, filename=name)
     response["X-Rows-SHA256"] = run.rows_sha256
@@ -545,7 +545,7 @@ def export_plugin_result(request):
     try:
         verify_dumps(dumps, user=request.user)
     except DumpIntegrityError as exc:
-        return HttpResponse(str(exc), status=409, content_type="text/plain")
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     qs = Value.objects.filter(
         result__dump__in=dumps,
@@ -1193,7 +1193,7 @@ def export(request):
         try:
             verify_dump_for_use(dump, user=request.user)
         except DumpIntegrityError as exc:
-            return JsonResponse({"detail": str(exc), "message": str(exc)}, status=409)
+            return JsonResponse({"detail": exc.public_message, "message": exc.public_message}, status=409)
 
         try:
             misp_info = Service.objects.get(name=SERVICE_MISP)
@@ -1355,7 +1355,7 @@ def download(request):
         try:
             verify_dump_for_use(_dump, user=request.user)
         except DumpIntegrityError as exc:
-            return HttpResponse(str(exc), status=409, content_type="text/plain")
+            return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     filename = real_path.name.replace('"', "")
     record_semantic_audit(

@@ -281,7 +281,7 @@ def test_case_export_multi_format(client, user):
     assert stix_data["type"] == "bundle"
     assert any(obj["type"] == "report" for obj in stix_data["objects"])
     indicators = [obj for obj in stix_data["objects"] if obj["type"] == "indicator"]
-    assert any("cobalt.example.com" in obj["pattern"] for obj in indicators)
+    assert any(obj["pattern"] == "[domain-name:value = 'cobalt.example.com']" for obj in indicators)
     assert all("T1055" not in obj["pattern"] for obj in indicators)
     attack_pattern = next(obj for obj in stix_data["objects"] if obj["type"] == "attack-pattern")
     finding_note = next(obj for obj in stix_data["objects"] if obj["type"] == "note")

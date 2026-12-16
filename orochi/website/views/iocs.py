@@ -181,7 +181,7 @@ def ioc_export_misp(request, index):
         msg = f"{tlp_label(dump.tlp)} data cannot be sent to MISP."
         return JsonResponse({"detail": msg, "message": msg}, status=403)
     except DumpIntegrityError as exc:
-        return JsonResponse({"detail": str(exc), "message": str(exc)}, status=409)
+        return JsonResponse({"detail": exc.public_message, "message": exc.public_message}, status=409)
     except Exception:
         logger.exception("MISP IOC export failed")
         msg = "MISP IOC export failed, check the server logs for details."
@@ -203,7 +203,7 @@ def ioc_export_file(request, index):
         try:
             verify_dump_for_use(dump, user=request.user)
         except DumpIntegrityError as exc:
-            return HttpResponse(str(exc), status=409, content_type="text/plain")
+            return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     iocs = list(dump.iocs.all())
 
@@ -239,7 +239,7 @@ def ioc_export_file(request, index):
         try:
             stix_bundle = export_iocs_to_stix(dump, iocs, user=request.user)
         except DumpIntegrityError as exc:
-            return HttpResponse(str(exc), status=409, content_type="text/plain")
+            return HttpResponse(exc.public_message, status=409, content_type="text/plain")
         response = HttpResponse(json.dumps(stix_bundle, indent=2), content_type="application/json")
         response["Content-Disposition"] = f'attachment; filename="stix2_iocs_{dump.index}.json"'
         return response

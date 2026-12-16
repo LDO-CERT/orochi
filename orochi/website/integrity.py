@@ -20,7 +20,14 @@ logger = logging.getLogger(__name__)
 
 
 class DumpIntegrityError(ValueError):
-    """Raised when one or more dumps fail their required integrity verification."""
+    """Raised when one or more dumps fail their required integrity verification.
+
+    ``public_message`` is the text for API and UI responses: it names dumps and hashes, never server paths.
+    """
+
+    def __init__(self, public_message: str):
+        super().__init__(public_message)
+        self.public_message = public_message
 
 
 def sha256_of(path: str | Path, block_size: int = 1024 * 1024) -> str:
@@ -143,7 +150,8 @@ def verify_dump(dump, user=None, *, reuse: bool = False):
             problems.append(f"memory image hash {actual} differs from the recorded {dump.sha256}")
     except Exception as exc:
         actual = ""
-        problems.append(f"memory image not readable: {exc}")
+        logger.error("Memory image of dump %s not readable: %s", dump.pk, exc)
+        problems.append("memory image not readable")
     if dump.original_path:
         try:
             original = sha256_of(dump.original_path)
@@ -153,7 +161,8 @@ def verify_dump(dump, user=None, *, reuse: bool = False):
             elif original.lower() != dump.received_sha256.lower():
                 problems.append(f"original upload hash {original} differs from the one received {dump.received_sha256}")
         except Exception as exc:
-            problems.append(f"original upload not readable: {exc}")
+            logger.error("Original upload of dump %s not readable: %s", dump.pk, exc)
+            problems.append("original upload not readable")
     check = IntegrityCheck.objects.create(
         dump=dump,
         kind="verify",

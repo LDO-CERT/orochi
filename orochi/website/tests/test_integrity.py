@@ -233,3 +233,19 @@ def test_archived_rows_download_from_the_ui_is_blocked_on_a_tampered_image(clien
     Path(dump.upload.path).write_bytes(b"tampered")
     assert client.get(url).status_code == 409
     assert dump.integrity_checks.filter(ok=False).exists()
+
+
+def test_integrity_error_response_never_exposes_server_paths(client, admin, dump):
+    image = Path(dump.upload.path)
+    image.unlink()
+    case = Case.objects.create(name="Missing image", user=admin)
+    Evidence.objects.create(case=case, dump=dump)
+    client.force_login(admin)
+
+    response = client.get(reverse("website:case_mitre_export", kwargs={"pk": case.pk}))
+
+    assert response.status_code == 409
+    body = response.content.decode()
+    assert dump.name in body and "memory image not readable" in body
+    assert str(image.parent) not in body
+    assert str(image.parent) not in dump.integrity_checks.get(ok=False).detail

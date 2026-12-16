@@ -563,7 +563,7 @@ def case_export(request, pk):
     try:
         bundle_bytes = export_case_bundle(case, user=request.user)
     except DumpIntegrityError as exc:
-        return HttpResponse(str(exc), status=409, content_type="text/plain")
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
     record_semantic_audit(
         request.user,
         "case_export",
@@ -591,7 +591,7 @@ def case_mitre_export(request, pk):
     try:
         verify_case_dumps(case, user=request.user)
     except DumpIntegrityError as exc:
-        return HttpResponse(str(exc), status=409, content_type="text/plain")
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     layer_data = generate_navigator_layer(case, case.findings.all(), domain=domain)
     json_bytes = json.dumps(layer_data, indent=2).encode("utf-8")
@@ -629,7 +629,7 @@ def case_report(request, pk):
     try:
         verify_case_dumps(case, user=request.user)
     except DumpIntegrityError as exc:
-        return HttpResponse(str(exc), status=409, content_type="text/plain")
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     template_id = request.POST.get("template_id")
     use_ai = request.POST.get("use_ai") == "true"

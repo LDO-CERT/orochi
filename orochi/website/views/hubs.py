@@ -444,7 +444,7 @@ def dump_narrative_export(request, index, narrative_id):
     try:
         verify_dump_for_use(dump, user=request.user)
     except DumpIntegrityError as exc:
-        return HttpResponse(str(exc), status=409, content_type="text/plain")
+        return HttpResponse(exc.public_message, status=409, content_type="text/plain")
 
     narrative = get_object_or_404(DumpNarrative, pk=narrative_id, dump=dump)
     content = format_narrative_markdown(dump, narrative)

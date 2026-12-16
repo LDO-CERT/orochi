@@ -731,7 +731,7 @@ def dumps_plugin_execute(request, pks: list[str], plugin_name: str):
         try:
             verify_dumps(dumps, user=request.user)
         except DumpIntegrityError as exc:
-            return Status(409, {"errors": str(exc)})
+            return Status(409, {"errors": exc.public_message})
         for dump in dumps:
             result = get_object_or_404(Result, dump=dump, plugin=plugin)
             params = {}
@@ -915,7 +915,7 @@ def download_plugin_run_snapshot(request, pk: str, plugin_name: str, number: int
     try:
         verify_dump_for_use(result.dump, user=request.user)
     except DumpIntegrityError as exc:
-        return Status(409, {"errors": str(exc)})
+        return Status(409, {"errors": exc.public_message})
 
     response = FileResponse(
         open(run.snapshot_path, "rb"),
