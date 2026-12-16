@@ -31,12 +31,12 @@ jobs:
     name: build-candidate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build the candidate django image (linux/amd64)
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./compose/local/django/Dockerfile
@@ -46,7 +46,7 @@ jobs:
           tags: ${{ env.CANDIDATE_IMAGE }}
           outputs: type=docker,dest=${{ runner.temp }}/orochi_django.tar
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orochi-django-candidate
           path: ${{ runner.temp }}/orochi_django.tar
@@ -61,9 +61,9 @@ jobs:
     env:
       NET: orochi-offline
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: orochi-django-candidate
           path: ${{ runner.temp }}
@@ -127,9 +127,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: orochi-django-candidate
           path: ${{ runner.temp }}
@@ -200,7 +200,7 @@ jobs:
           grep -E '^[A-Z]+_TOKEN=oro_' "$RUNNER_TEMP/shell.out" > "$RUNNER_TEMP/tokens.env"
           [ "$(wc -l < "$RUNNER_TEMP/tokens.env")" -eq 3 ] || { echo "::error::could not create the gate users"; exit 1; }
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Upload, read back and plugin status as the Analyst through OrochiClient
         run: |
@@ -262,11 +262,11 @@ jobs:
     env:
       NET: orochi-upgrade
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: orochi-django-candidate
           path: ${{ runner.temp }}
