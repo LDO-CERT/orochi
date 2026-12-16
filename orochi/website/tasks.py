@@ -1,5 +1,6 @@
 # orochi/website/tasks.py
 import contextlib
+import hashlib
 import logging
 import os
 import shutil
@@ -153,11 +154,8 @@ def sync_volatility_symbols():
                     hashes[parts[1]] = parts[0]
         return hashes
 
-    def get_hash_online(store=False):
-        """Download the remote ``MD5SUMS`` (GitHub release URLs map to raw.githubusercontent.com).
-
-        With ``store=True`` the file is also saved locally for the next comparison.
-        """
+    def get_hash_online():
+        """Download the remote ``MD5SUMS`` (GitHub release URLs map to raw.githubusercontent.com)."""
         urls_to_try = [f"{online_path}/MD5SUMS"]
 
         # Support GitHub Releases: hashes are kept under raw.githubusercontent.com/.../symbols/MD5SUMS
@@ -180,10 +178,6 @@ def sync_volatility_symbols():
             try:
                 r = requests.get(url, proxies=proxies, timeout=30)
                 if r.status_code == 200:
-                    if store:
-                        with Path(local_path, "MD5SUMS").open(mode="w") as f:
-                            f.write(r.text)
-
                     hashes = {}
                     for line in r.text.split("\n"):
                         with contextlib.suppress(Exception):
@@ -213,51 +207,65 @@ def sync_volatility_symbols():
             elif f.find("added") != -1:
                 os.remove(f)
 
-    def download(item):
-        """Download a symbol pack zip to a private temporary file and extract it into the symbol folder."""
+    def download(item, expected):
+        """Download a symbol pack, check its published MD5 and only then replace the installed one (#1674 FR-6).
+
+        Returns an error message, or None when the pack has been installed.
+        """
         logger.info(f"Downloading symbol: {item}")
         url = f"{online_path}/{item}"
         try:
-            r = requests.get(url, proxies=proxies, stream=True, timeout=120)
-            if r.status_code == 200:
-                # Private temporary file: no fixed /tmp name shared between processes
-                with tempfile.NamedTemporaryFile(suffix=".zip") as tmp_zip:
+            # Private temporary file: no fixed /tmp name shared between processes
+            with tempfile.NamedTemporaryFile(suffix=".zip") as tmp_zip:
+                digest = hashlib.md5(usedforsecurity=False)
+                with requests.get(url, proxies=proxies, stream=True, timeout=120) as r:
+                    r.raise_for_status()
                     for chunk in r.iter_content(chunk_size=1024 * 1024):
-                        if chunk:
-                            tmp_zip.write(chunk)
-                    tmp_zip.flush()
-                    with ZipFile(tmp_zip.name, "r") as zipObj:
-                        for name in zipObj.namelist():
-                            filetype = item.split(".")[0]
-                            ok_path = Path(local_path, filetype) if name.split("/")[0] != filetype else Path(local_path)
-                            zipObj.extract(name, ok_path)
-                logger.info(f"Successfully downloaded and extracted symbol: {item}")
-                return True
-            logger.error(f"Failed to download symbol from {url}: HTTP {r.status_code}")
+                        digest.update(chunk)
+                        tmp_zip.write(chunk)
+                tmp_zip.flush()
+                if digest.hexdigest() != expected.lower():
+                    raise ValueError(f"MD5 {digest.hexdigest()} does not match the published {expected}")
+                with ZipFile(tmp_zip.name, "r") as zipObj:
+                    remove(item)
+                    for name in zipObj.namelist():
+                        filetype = item.split(".")[0]
+                        ok_path = Path(local_path, filetype) if name.split("/")[0] != filetype else Path(local_path)
+                        zipObj.extract(name, ok_path)
         except Exception as e:
-            logger.error(f"Error downloading symbol {item} from {url}: {e}")
-        return False
+            logger.error(f"Symbol pack {item} from {url} not installed: {e}")
+            return f"{item}: {e}"
+        logger.info(f"Symbol pack {item} verified and installed")
+        return None
 
-    hash_local = get_hash_local()
+    def store_hashes(hashes):
+        """Save the MD5 of the installed packs, for the next comparison."""
+        Path(local_path, "MD5SUMS").write_text("".join(f"{md5}  {name}\n" for name, md5 in hashes.items()))
+
+    installed = get_hash_local() or {}
     hash_online = get_hash_online()
-
-    changed = False
 
     if not hash_online:
         err_msg = f"Failed to download remote hashes from {online_path}/MD5SUMS"
         logger.error(err_msg)
         raise RuntimeError(err_msg)
 
-    for item in hash_online:
-        if not hash_local or hash_local.get(item) != hash_online.get(item):
-            changed = True
-            remove(item)
-            download(item)
+    changed = False
+    errors = []
+    for item, expected in hash_online.items():
+        if installed.get(item) == expected:
+            continue
+        if error := download(item, expected):
+            errors.append(error)
+            continue
+        changed = True
+        # Saved after each pack: one that failed, or an interrupted sync, is tried again next time
+        installed[item] = expected
+        store_hashes(installed)
 
     if changed:
         from orochi.utils.symbol_index import clear_downloads
 
-        get_hash_online(store=True)
         clear_downloads()
 
     try:
@@ -270,6 +278,9 @@ def sync_volatility_symbols():
         distribute_symbols_to_workers()
     except Exception as exc:
         logger.warning(f"Error distributing symbols after sync: {exc}")
+
+    if errors:
+        raise RuntimeError(f"Symbol packs not updated, they will be tried again at the next sync: {'; '.join(errors)}")
 
     duration = time.time() - start_time
     summary = f"Symbols sync completed in {duration:.2f}s: {len(hash_online)} symbol packages synchronized. Changes made: {changed}"
