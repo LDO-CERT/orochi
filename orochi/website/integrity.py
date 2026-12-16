@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -60,14 +61,80 @@ def record_image(dump, user_pk=None) -> None:
     )
 
 
-def verify_dump(dump, user=None):
-    """Re-hash the memory image and the kept original upload; record and return the check."""
+def reuse_seconds() -> int:
+    """How long a successful verification may be reused for unchanged files; 0 hashes every time."""
+    from orochi.website.runtime_settings import _get
+
+    try:
+        return max(0, int(_get("INTEGRITY_REUSE_MINUTES", 60))) * 60
+    except (TypeError, ValueError):
+        return 3600
+
+
+def _file_state(path: str | Path) -> list:
+    """What changes when a file is written or replaced; ``ctime`` also reveals a ``touch`` that restores ``mtime``."""
+    st = os.stat(path)
+    return [str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def _evidence_state(dump, image: str) -> list:
+    """State of the files of ``dump`` and their reference hashes: a verification holds while it does not change."""
+    state = [dump.sha256, dump.received_sha256, _file_state(image)]
+    if dump.original_path:
+        state.append(_file_state(dump.original_path))
+    return state
+
+
+def _reusable_check(dump, user):
+    """Record a check based on the last full verification, or ``None`` when the files must be hashed again."""
+    from django.core.cache import cache
+
     from orochi.website.models import IntegrityCheck
     from orochi.website.storage import ensure_local_dump_path
 
+    if not dump.sha256 or not reuse_seconds():
+        return None
+    try:
+        known = cache.get(f"integrity-verified:{dump.pk}")
+        if not known or known["state"] != _evidence_state(dump, ensure_local_dump_path(dump)):
+            return None
+    except Exception as exc:  # hashing again is always a correct answer
+        logger.debug("No reusable verification for dump %s: %s", dump.pk, exc)
+        return None
+    full = IntegrityCheck.objects.filter(pk=known["check"], dump=dump, kind="verify", ok=True).first()
+    if full is None or full.actual_sha256.lower() != dump.sha256.lower():
+        return None
+    return IntegrityCheck.objects.create(
+        dump=dump,
+        kind="verify",
+        user=user,
+        target=full.target,
+        expected_sha256=dump.sha256,
+        actual_sha256=full.actual_sha256,
+        ok=True,
+        detail=f"files unchanged since the full verification #{full.pk} of {full.checked_at.isoformat()}",
+    )
+
+
+def verify_dump(dump, user=None, *, reuse: bool = False):
+    """Re-hash the memory image and the kept original upload; record and return the check.
+
+    With ``reuse`` (analysis and exports) a full verification of the last ``INTEGRITY_REUSE_MINUTES`` is enough while
+    the files have not been touched: a batch of plugins would otherwise read a multi-gigabyte image once per plugin.
+    """
+    from django.core.cache import cache
+
+    from orochi.website.models import IntegrityCheck
+    from orochi.website.storage import ensure_local_dump_path
+
+    if reuse and (check := _reusable_check(dump, user)) is not None:
+        return check
+
     problems, details = [], []
+    state = None
     try:
         image = ensure_local_dump_path(dump)
+        state = _evidence_state(dump, image)  # before hashing: a change during the read is noticed next time
         actual = sha256_of(image)
         details.append(f"image {Path(image).name}: {actual}")
         if not dump.sha256:
@@ -97,6 +164,8 @@ def verify_dump(dump, user=None):
         ok=not problems,
         detail="\n".join(problems or details),
     )
+    if not problems and state and reuse_seconds():
+        cache.set(f"integrity-verified:{dump.pk}", {"check": check.pk, "state": state}, reuse_seconds())
     if problems:
         logger.error("Integrity check failed for dump %s: %s", dump.pk, "; ".join(problems))
         try:
@@ -117,7 +186,7 @@ def verify_dumps(dumps, user=None):
         if dump.pk in seen:
             continue
         seen.add(dump.pk)
-        check = verify_dump(dump, user=user)
+        check = verify_dump(dump, user=user, reuse=True)
         checks.append(check)
         if not check.ok:
             failures.append(f"{dump.name} ({dump.index}): {check.detail or 'integrity verification failed'}")

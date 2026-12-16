@@ -429,6 +429,12 @@ def result_run_snapshot(request, run_id):
     run = _visible_run(request, run_id)
     if not run.has_snapshot or not Path(run.snapshot_path).is_file():
         raise Http404("No archived rows for this run")
+    from orochi.website.integrity import DumpIntegrityError, verify_dump_for_use
+
+    try:
+        verify_dump_for_use(run.result.dump, user=request.user)
+    except DumpIntegrityError as exc:
+        return HttpResponse(str(exc), status=409, content_type="text/plain")
     name = f"{run.result.dump.name}_{run.result.plugin.name}_run{run.number}.jsonl.gz"
     response = FileResponse(open(run.snapshot_path, "rb"), as_attachment=True, filename=name)
     response["X-Rows-SHA256"] = run.rows_sha256

@@ -492,6 +492,15 @@ EXTRA_SETTINGS_DEFAULTS = [
     },
     {
         "description": (
+            "Minutes a successful integrity verification is reused before an analysis or an export, as long as the "
+            "evidence files have not been touched since. 0 = hash the evidence again every time."
+        ),
+        "name": "INTEGRITY_REUSE_MINUTES",
+        "type": "int",
+        "value": env.int("INTEGRITY_REUSE_MINUTES", default=60),
+    },
+    {
+        "description": (
             "Days a deleted dump stays in the recycle bin (files and results kept, restorable) before it is "
             "purged. 0 = delete immediately, without recycle bin."
         ),

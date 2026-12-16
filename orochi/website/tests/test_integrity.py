@@ -1,11 +1,13 @@
 """Evidence integrity: hash on receipt, kept original, verification on demand (#1674 FR-1, FR-2)."""
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
 
 from orochi.utils.volatility_dask_elk import manage_upload, run_plugin
 from orochi.website.defaults import RESULT_STATUS_ERROR, RESULT_STATUS_SUCCESS
@@ -181,3 +183,53 @@ def test_verify_api_and_history(client, admin, uploaded_dump):
     task.enqueue.assert_called_once_with(dump_pk=dump.pk, user_pk=admin.pk)
     checks = client.get(f"/api/dumps/{dump.index}/integrity").json()
     assert {c["kind"] for c in checks} == {"received", "image"}
+
+
+def test_verification_is_reused_only_while_the_evidence_is_untouched(dump, admin):
+    """#1674 FR-2: one read of the image per batch, but any change to the file is found at the next use."""
+    from orochi.website.integrity import verify_dump_for_use
+
+    with patch("orochi.website.integrity.sha256_of", wraps=sha256_of) as hashed:
+        first = verify_dump_for_use(dump, user=admin)
+        second = verify_dump_for_use(dump, user=admin)
+        assert hashed.call_count == 1
+        assert second.pk != first.pk and second.ok and f"#{first.pk}" in second.detail
+        verify_dump(dump, user=admin)  # Verify Integrity and the sweep always read the file
+        assert hashed.call_count == 2
+
+    path = Path(dump.upload.path)
+    before = path.stat()
+    content = path.read_bytes()
+    path.write_bytes(bytes([content[0] ^ 1]) + content[1:])
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))  # same size, modification time restored
+
+    with pytest.raises(DumpIntegrityError):
+        verify_dump_for_use(dump, user=admin)
+    assert dump.integrity_checks.filter(ok=False).count() == 1
+
+
+def test_verification_reuse_can_be_disabled(dump, settings):
+    from orochi.website.integrity import verify_dump_for_use
+
+    with (
+        patch("orochi.website.integrity.reuse_seconds", return_value=0),
+        patch("orochi.website.integrity.sha256_of", wraps=sha256_of) as hashed,
+    ):
+        verify_dump_for_use(dump)
+        verify_dump_for_use(dump)
+    assert hashed.call_count == 2
+
+
+def test_archived_rows_download_from_the_ui_is_blocked_on_a_tampered_image(client, admin, dump, plugin, tmp_path):
+
+    snapshot = tmp_path / "rows.jsonl.gz"
+    snapshot.write_bytes(b"rows")
+    result = Result.objects.create(dump=dump, plugin=plugin, result=2)
+    run = ResultRun.objects.create(result=result, number=1, status=2, snapshot_path=str(snapshot))
+    client.force_login(admin)
+    url = reverse("website:result_run_snapshot", args=[run.pk])
+    assert client.get(url).status_code == 200
+
+    Path(dump.upload.path).write_bytes(b"tampered")
+    assert client.get(url).status_code == 409
+    assert dump.integrity_checks.filter(ok=False).exists()
