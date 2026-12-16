@@ -321,6 +321,14 @@ def _launch(queue, dump, admin):
 
     for plugin in queue.plugins:
         plugin_f_and_f(dump, plugin, {}, admin.pk, dask_client=queue.client)
+    # submit() returns before the scheduler has the task
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        keys = queue.client.run_on_scheduler(lambda dask_scheduler: [str(key) for key in dask_scheduler.tasks])
+        if sum(key.startswith("run_plugin-") for key in keys) == len(queue.plugins):
+            return
+        time.sleep(0.02)
+    pytest.fail("the scheduler did not receive the plugins")
 
 
 def test_prioritize_moves_a_normally_launched_plugin_ahead(client, admin, dump, real_queue):
@@ -497,7 +505,6 @@ def test_tasks_workers_restart(client, admin, analyst_user):
 
 def test_retry_resubmits_the_plugin_with_objects_and_a_fresh_key(client, admin, dump):
     """#1564 (found live): retry passed ids to run_plugin, which needs the objects, so the result stayed Running."""
-    from orochi.website.models import Plugin, Result
 
     plugin, _ = Plugin.objects.get_or_create(name="linux.pslist.PsList", defaults={"operating_system": "Linux"})
     res = Result.objects.create(dump=dump, plugin=plugin, result=5, parameter={"pid": [1]})
@@ -524,7 +531,6 @@ def test_retry_resubmits_the_plugin_with_objects_and_a_fresh_key(client, admin, 
 
 
 def test_retry_reports_when_the_scheduler_does_not_receive_it(client, admin, dump):
-    from orochi.website.models import Plugin, Result
 
     plugin, _ = Plugin.objects.get_or_create(name="linux.pslist.PsList", defaults={"operating_system": "Linux"})
     res = Result.objects.create(dump=dump, plugin=plugin, result=5)

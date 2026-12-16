@@ -164,35 +164,27 @@ def test_p1_yara_syntax_validation_and_symbol_validation_and_ssrf(client, admin)
 
 
 @pytest.mark.django_db
-def test_p1_dask_kill_wraps_futures_and_scopes_plugin_key(client, admin, dump):
-    """P1 #5: Killing result_<pk> wraps keys in Future and only cancels the targeted result_pk."""
+def test_p1_dask_kill_scopes_plugin_key(client, admin, dump):
+    """P1 #5: Killing result_<pk> only cancels the plugin of that result."""
     plugin, _ = Plugin.objects.get_or_create(name="linux.pslist.PsList", operating_system="Linux")
     res_target = Result.objects.create(dump=dump, plugin=plugin, result=1)
     _, raw_token = APIToken.generate_token(user=admin, name="dask-tok")
     headers = {"HTTP_AUTHORIZATION": f"Bearer {raw_token}"}
 
-    mock_client = MagicMock()
-    mock_client.run_on_scheduler.return_value = [
+    keys = [
         f"run_plugin-{res_target.pk}-abc",
         f"run_plugin-{res_target.pk}9-abc",
         f"run_plugin-{res_target.pk}-auto-abc",
     ]
-    created_futures = []
+    scheduler = MagicMock(tasks={key: MagicMock(who_wants={"client"}) for key in keys})
+    mock_client = MagicMock(id="client-id")
+    mock_client.run_on_scheduler.side_effect = lambda function: function(scheduler)
 
-    def fake_future(k, client=None):
-        f = MagicMock(key=k)
-        created_futures.append(k)
-        return f
-
-    with (
-        patch("orochi.api.routers.utils._get_dask_client", return_value=mock_client),
-        patch("orochi.backends.dask_client.Future", side_effect=fake_future),
-    ):
+    with patch("orochi.api.routers.utils._get_dask_client", return_value=mock_client):
         resp = client.post(f"/api/utils/tasks/kill/result_{res_target.pk}", **headers)
 
     assert resp.status_code == 200
-    assert created_futures == [f"run_plugin-{res_target.pk}-abc"]
-    mock_client.cancel.assert_called_once()
+    assert [call.args[0] for call in scheduler.stimulus_cancel.call_args_list] == [[keys[0]]]
 
 
 @pytest.mark.django_db

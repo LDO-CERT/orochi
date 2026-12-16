@@ -3,7 +3,7 @@ import threading
 import time
 import uuid
 
-from dask.distributed import Client, Future
+from dask.distributed import Client
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
@@ -44,20 +44,29 @@ def cancel_plugin_tasks(client, result_pks, *, whole_batch: bool = False, extra_
     They stop by themselves instead, because ``run_plugin`` checks whether its result was cancelled.
     """
     wanted = {str(pk) for pk in result_pks}
-    known = client.run_on_scheduler(lambda dask_scheduler: [str(key) for key in dask_scheduler.tasks])
-    keys = [
-        key
-        for key in known
-        if key in extra_keys
-        or (
-            key.startswith("run_plugin-")
-            and key.split("-")[1] in wanted
-            and (whole_batch or not is_automatic_plugin_key(key))
-        )
-    ]
-    if keys:
-        client.cancel([Future(key, client=client) for key in keys], force=True)
-    return keys
+    extra = {str(key) for key in extra_keys}
+
+    # One step on the scheduler: Client.cancel only queues a message, and a worker that becomes free before it arrives
+    # starts the plugin. Sent by value: it must not use anything from this module.
+    def _cancel(dask_scheduler, wanted=wanted, extra=extra, whole_batch=whole_batch, client_id=client.id):
+        keys = [
+            key
+            for key in map(str, dask_scheduler.tasks)
+            if key in extra
+            or (
+                key.startswith("run_plugin-")
+                and key.split("-")[1] in wanted
+                and (whole_batch or not key.split("-")[2].startswith("auto"))
+            )
+        ]
+        # Dependents first: releasing finalize_dump also releases the plugins that only it wants
+        for key in sorted(keys, key=lambda k: k not in extra):
+            ts = dask_scheduler.tasks.get(key)
+            if ts is not None and ts.who_wants:
+                dask_scheduler.stimulus_cancel([key], client_id, force=True, reason="cancelled", msg=None)
+        return keys
+
+    return client.run_on_scheduler(_cancel)
 
 
 def _is_usable(client: Client | None) -> bool:
