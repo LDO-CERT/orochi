@@ -4,6 +4,7 @@ from django_admin_listfilter_dropdown.filters import RelatedDropdownFilter
 
 from orochi.ctf.matcher import criteria_regex_error
 from orochi.ctf.models import (
+    CTFCategory,
     CTFDiscoverySubmission,
     CTFHint,
     CTFObjective,
@@ -84,8 +85,20 @@ class CTFObjectiveAdminForm(forms.ModelForm):
 
     class Meta:
         model = CTFObjective
-        # ModelAdmin.get_form passes the full field list; Meta only needs the validated field.
-        fields = ("criteria",)
+        # The admin page shows exactly these fields: one left out here cannot be edited
+        fields = (
+            "case",
+            "title",
+            "description",
+            "entity_type",
+            "category",
+            "criteria",
+            "points",
+            "required_mitre",
+            "mitre_bonus",
+            "order",
+            "source_evidence",
+        )
 
     def clean_criteria(self):
         """Apply the same regex guard as the instructor form, the API and the scenario import."""
@@ -94,6 +107,27 @@ class CTFObjectiveAdminForm(forms.ModelForm):
             raise forms.ValidationError(error)
         return criteria
 
+    def clean(self):
+        """The category must belong to the exercise of the objective."""
+        cleaned = super().clean()
+        category, case = cleaned.get("category"), cleaned.get("case")
+        if category and case and category.case_id != case.pk:
+            self.add_error("category", "The category belongs to another exercise.")
+        return cleaned
+
+
+@admin.register(CTFCategory)
+class CTFCategoryAdmin(admin.ModelAdmin):
+    """Admin for the categories of each exercise."""
+
+    list_display = ("case", "name")
+    list_filter = (("case", RelatedDropdownFilter),)
+    search_fields = ("name", "case__name")
+
+    def get_readonly_fields(self, request, obj=None):
+        """A category cannot move to another exercise: its objectives would stay behind."""
+        return ("case",) if obj else ()
+
 
 @admin.register(CTFObjective)
 class CTFObjectiveAdmin(admin.ModelAdmin):
@@ -101,7 +135,8 @@ class CTFObjectiveAdmin(admin.ModelAdmin):
 
     form = CTFObjectiveAdminForm
     inlines = [CTFObjectiveHintInline]
-    list_display = ("case", "order", "title", "entity_type", "points", "required_mitre")
+    list_display = ("case", "order", "title", "entity_type", "category", "points", "required_mitre")
+    list_select_related = ("case", "category")
     list_filter = ("entity_type", ("case", RelatedDropdownFilter))
     search_fields = ("title", "description", "required_mitre", "case__name")
 

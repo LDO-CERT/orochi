@@ -817,6 +817,11 @@ Turn a case into a training exercise: the owner defines questions with an expect
 | `GET`    | `/api/cases/{id}/ctf/objectives`                       | Case members (`criteria` hidden from non-managers).                                                                      |
 | `POST`   | `/api/cases/{id}/ctf/objectives`                       | Case owner or superuser. Create a ground-truth forensic discovery objective. `400` for an unknown `entity_type` or an unsafe `regex`/`pattern` (see below). |
 | `DELETE` | `/api/cases/{id}/ctf/objectives/{objective_id}`        | Case owner or superuser.                                                                                                 |
+| `PATCH`  | `/api/cases/{id}/ctf/objectives/{objective_id}`        | Case owner or superuser. Assign the objective to a category: `{"category_id": 3}`, or `null` to remove it. `400` for a category of another exercise. |
+| `GET`    | `/api/cases/{id}/ctf/categories`                       | Case members. Categories of the exercise with `objectives_count`. |
+| `POST`   | `/api/cases/{id}/ctf/categories`                       | Case owner or superuser. Add a category (`{"name": "Persistence"}`). `400` when the name already exists in the exercise. |
+| `PATCH`  | `/api/cases/{id}/ctf/categories/{category_id}`         | Case owner or superuser. Rename the category. |
+| `DELETE` | `/api/cases/{id}/ctf/categories/{category_id}`         | Case owner or superuser. Objectives and points are kept, without a category. |
 | `POST`   | `/api/cases/{id}/ctf/objectives/from-evidences`        | Case owner or superuser. Promote Golden Case Evidences into objectives.                                                  |
 | `POST`   | `/api/cases/{id}/ctf/discoveries/submit`               | Case members. Evaluate a Volatility row or `evidence_id` against ground truth.                                           |
 | `GET`    | `/api/cases/{id}/ctf/metrics`                          | Case members. Returns `tp`, `fp`, `fn`, `precision`, `recall`, `f1_score`.                                               |
@@ -901,6 +906,7 @@ Content-Type: application/json
 - Answers are compared case-insensitively, ignoring surrounding spaces. Only the SHA-256 of the normalized answer is stored.
 - A question is scored once per user (enforced by the database); later submissions return `already_solved: true`.
 - Discovery submissions use 3-tier canonical entity matching across plugins (`pslist` ↔ `pstree`, `netscan` ↔ `netstat`, hex-normalized `malfind`, wildcard `registry`, `yara`, `file`, and regex). Duplicates score `0` without penalty; unmatched artifacts incur `-ctf_fp_penalty`.
+- With [categories](Cases-and-CTF-Guide.md#categories-exercise-taxonomy), `/ctf/metrics` and each `/ctf/leaderboard` row have `category_scores`: `id`, `name`, `objectives_count`, `solved_count` and `points` of each category, plus a last entry with `id: null` (questions, objectives without a category, penalties). It is an empty list without categories. `POST /ctf/objectives` accepts an optional `category_id`.
 - Live leaderboard updates are broadcast over WebSockets at `wss://<host>/ws/case/{id}/ctf/` (authenticated case members only).
 - More than 10 wrong answers per minute on the same question return `429`.
 - The same rules apply to the **CTF Challenge** panel of the case page. Questions, objectives, and read-only submissions can also be audited in Django Admin.

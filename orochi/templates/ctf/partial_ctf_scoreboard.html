@@ -54,6 +54,34 @@
     <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">No submissions yet.</p>
     {% endif %}
 
+    {% if leaderboard.0.category_scores %}
+    <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mt-6 mb-3">Points by category</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm" data-testid="ctf-category-table">
+        <thead>
+          <tr class="text-left text-[11px] uppercase text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-700">
+            <th scope="col" class="py-2 pr-2">Analyst</th>
+            {% for score in leaderboard.0.category_scores %}
+            <th scope="col" class="py-2 pr-2 text-right"{% if score.id is None %} title="Questions, objectives without a category and false positive penalties"{% endif %}>{{ score.name }}</th>
+            {% endfor %}
+            <th scope="col" class="py-2 text-right">Total</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700/60">
+          {% for row in leaderboard %}
+          <tr class="{% if row.user_id == request.user.pk %}font-semibold text-purple-700 dark:text-purple-300{% else %}text-zinc-800 dark:text-zinc-200{% endif %}">
+            <th scope="row" class="py-2 pr-2 text-left font-medium">{{ row.username }}</th>
+            {% for score in row.category_scores %}
+            <td class="py-2 pr-2 text-right font-mono">{{ score.points }}</td>
+            {% endfor %}
+            <td class="py-2 text-right font-mono font-bold">{{ row.total_points }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
     {% if objectives %}
     <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mt-6 mb-3">Objectives</h2>
     <ul class="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -29,6 +29,7 @@ _End-to-End Investigation Management, External IR Integrations, and Graded CTF T
     - [Forensic Discovery Mode (Ground Truth vs. Discovery)](#forensic-discovery-mode-ground-truth-vs-discovery)
       - [Limits on regex criteria](#limits-on-regex-criteria)
       - [Authoring Ground Truth via Golden Case](#authoring-ground-truth-via-golden-case)
+    - [Categories (Exercise Taxonomy)](#categories-exercise-taxonomy)
     - [Published Challenges \& Private Participant Cases](#published-challenges--private-participant-cases)
     - [Solver Walkthrough (Students \& Collaborators)](#solver-walkthrough-students--collaborators)
     - [Scoring, IR Metrics, Hints \& Anti-Brute-Force Rules](#scoring-ir-metrics-hints--anti-brute-force-rules)
@@ -260,6 +261,21 @@ Instructors can triage a dump normally (adding **Evidence** rows and **Findings*
 
 ![CTF Discovery Mode — Instructor View](images/093_ctf_discovery_instructor.png)
 
+### Categories (Exercise Taxonomy)
+
+Instructors can define their own categories for an exercise (for example *Initial access*, *Persistence*, *Week 3*) and see the score split by category. They complement the fixed objective types (`process`, `network`, ...), which still decide how an artifact is matched.
+
+1. In the CTF panel open **Categories** and add, rename or delete the names. They belong to that exercise and are unique in it, ignoring case.
+2. Choose the category of each objective with the menu on the objective, or in **Add discovery objective**. An objective has at most one category.
+
+What changes:
+
+- **Scores**: solvers see **My score by category** in the panel and everyone sees **Points by category** in the scoreboard. The **Other** entry holds the rest: questions, objectives without a category and false positive penalties. The entries add up to the total score; when penalties bring it below zero, the total stops at `0`.
+- **Points do not change**: a category adds no bonus and no penalty. Moving an objective to another category, or deleting a category, moves the points already earned and leaves the totals as they were.
+- **Solvers do not choose a category** when they submit: the objective's one counts. In Competition mode the scores by category are hidden like the others.
+
+Without categories the panel, the scores and the exported scenarios are the same as before.
+
 ### Published Challenges & Private Participant Cases
 
 Adding students as collaborators lets everyone work in the same case, which also shows them the instructor's Golden Case Evidence. For classroom or competition use, publish the challenge instead:
@@ -307,7 +323,7 @@ All rules are enforced identically across both the Web UI and REST API (`orochi/
 Instructors can share or version-control entire CTF scenarios (settings, discovery objectives, and questions with hashed answers and hints):
 
 - **Export**: Click **YAML** or **JSON** in the CTF panel (`GET /case/<pk>/ctf/scenario/export?format=yaml|json`).
-- **Import**: Paste or upload a YAML/JSON scenario in **Import Scenario** (`POST /case/<pk>/ctf/scenario/import`), optionally replacing existing items.
+- **Import**: Paste or upload a YAML/JSON scenario in **Import Scenario** (`POST /case/<pk>/ctf/scenario/import`), optionally replacing existing items. The scenario includes the [categories](#categories-exercise-taxonomy): a `categories` list of names and a `category` name on each objective. A missing category is created, one with the same name is reused.
 
 ### Real-Time WebSocket Leaderboard
 

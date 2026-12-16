@@ -36,6 +36,22 @@ urlpatterns = [
         name="case_ctf_objective_delete",
     ),
     path(
+        "case/<int:pk>/ctf/objectives/<int:objective_id>/category",
+        views.case_ctf_objective_category,
+        name="case_ctf_objective_category",
+    ),
+    path("case/<int:pk>/ctf/categories", views.case_ctf_category_create, name="case_ctf_category_create"),
+    path(
+        "case/<int:pk>/ctf/categories/<int:category_id>/rename",
+        views.case_ctf_category_rename,
+        name="case_ctf_category_rename",
+    ),
+    path(
+        "case/<int:pk>/ctf/categories/<int:category_id>/delete",
+        views.case_ctf_category_delete,
+        name="case_ctf_category_delete",
+    ),
+    path(
         "case/<int:pk>/ctf/objectives/promote",
         views.case_ctf_promote_evidences,
         name="case_ctf_promote_evidences",

@@ -817,6 +817,7 @@ No image is published from `master` or a `v*` tag unless the `tests` job and the
 Superusers can manage graded training exercises in Django Admin under **CTF** (the `orochi.ctf` app, always installed: `ENABLE_CTF_APP=False` removes the CTF pages and API routes but keeps these admin pages and the data):
 - **CTF questions** (`/admin/ctf/ctfquestion/`): create or edit Jeopardy questions and inline hints (with point costs). Answers are stored as SHA-256 hashes of the lowercased, trimmed plaintext and cannot be read back.
 - **CTF objectives** (`/admin/ctf/ctfobjective/`): manage canonical ground-truth forensic discovery objectives (entity type, JSON criteria, MITRE ATT&CK bonus, points). The admin form does not check `regex`/`pattern` criteria: follow the [limits on regex criteria](Cases-and-CTF-Guide.md#limits-on-regex-criteria), otherwise the objective never matches.
+- **CTF categories** (`/admin/ctf/ctfcategory/`): categories of each exercise, used to report the score by category.
 - **CTF submissions** (`/admin/ctf/ctfsubmission/`) & **CTF discovery submissions** (`/admin/ctf/ctfdiscoverysubmission/`): read-only audit trails of student answers, TP/FP/Duplicate verdicts, MITRE matches, and First Blood awards to preserve grading integrity.
 - Instructors can also promote Case Evidences (**Golden Case**) and import/export complete CTF scenarios in **YAML / JSON** from the case CTF panel or REST API. See the [Cases & CTF Mode Guide](Cases-and-CTF-Guide.md) for the full workflow.
 

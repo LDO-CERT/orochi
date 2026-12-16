@@ -5,7 +5,10 @@ from ninja import Router, Status
 
 from orochi.api.models import (
     CTFAnswerIn,
+    CTFCategoryIn,
+    CTFCategoryOut,
     CTFDiscoveryIn,
+    CTFObjectiveCategoryIn,
     CTFObjectiveIn,
     CTFQuestionIn,
     CTFScenarioImportIn,
@@ -18,6 +21,7 @@ from orochi.api.security import dual_auth
 from orochi.ctf import services as ctf
 from orochi.ctf.matcher import criteria_regex_error
 from orochi.ctf.models import (
+    CTFCategory,
     CTFHint,
     CTFObjective,
     CTFObjectiveHint,
@@ -32,6 +36,16 @@ def _get_case_for_user(case_id: int, user):
     if user.is_superuser:
         return Case.objects.filter(pk=case_id).first()
     return Case.objects.filter(pk=case_id).filter(Q(user=user) | Q(collaborators=user)).distinct().first()
+
+
+def _managed_case(case_id: int, user):
+    """Return ``(case, None)`` for the instructor of the exercise, else ``(None, error response)``."""
+    case = ctf.get_ctf_case_for_user(case_id, user)
+    if not case:
+        return None, Status(404, {"errors": "Case not found"})
+    if not ctf.can_manage(case, user):
+        return None, Status(403, {"errors": "Only the case owner or superuser can manage the CTF taxonomy"})
+    return case, None
 
 
 @router.get(
@@ -288,6 +302,10 @@ def ctf_create_objective(request, case_id: int, payload: CTFObjectiveIn):
         return Status(400, {"errors": f"Invalid entity_type '{payload.entity_type}'"})
     if regex_error := criteria_regex_error(payload.criteria):
         return Status(400, {"errors": regex_error})
+    try:
+        category = ctf.category_for_case(case, payload.category_id)
+    except ctf.CategoryError as exc:
+        return Status(400, {"errors": str(exc)})
     obj = ctf.create_objective(
         case,
         title=payload.title,
@@ -299,6 +317,7 @@ def ctf_create_objective(request, case_id: int, payload: CTFObjectiveIn):
         mitre_bonus=payload.mitre_bonus,
         order=payload.order,
         hints=[(h.hint_text, h.cost) for h in payload.hints],
+        category=category,
     )
     return Status(
         201,
@@ -308,6 +327,7 @@ def ctf_create_objective(request, case_id: int, payload: CTFObjectiveIn):
             "order": obj.order,
             "title": obj.title,
             "entity_type": obj.entity_type,
+            "category": {"id": category.pk, "name": category.name} if category else None,
             "criteria": obj.criteria,
             "points": obj.points,
             "required_mitre": obj.required_mitre,
@@ -334,6 +354,110 @@ def ctf_delete_objective(request, case_id: int, objective_id: int):
     if not deleted:
         return Status(404, {"errors": "CTF objective not found"})
     return Status(200, {"message": "CTF objective deleted"})
+
+
+@router.patch(
+    "/{int:case_id}/ctf/objectives/{int:objective_id}",
+    auth=dual_auth,
+    response={200: dict, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    url_name="ctf_set_objective_category",
+)
+@ninja_test_required("is_not_readonly")
+def ctf_set_objective_category(request, case_id: int, objective_id: int, payload: CTFObjectiveCategoryIn):
+    """Assign an objective to a category of its exercise, or remove it with ``null``. Points do not change."""
+    case, error = _managed_case(case_id, request.user)
+    if error:
+        return error
+    objective = CTFObjective.objects.filter(case=case, pk=objective_id).first()
+    if not objective:
+        return Status(404, {"errors": "CTF objective not found"})
+    try:
+        ctf.set_objective_category(objective, payload.category_id)
+    except ctf.CategoryError as exc:
+        return Status(400, {"errors": str(exc)})
+    category = objective.category
+    return Status(
+        200,
+        {
+            "id": objective.pk,
+            "title": objective.title,
+            "category": {"id": category.pk, "name": category.name} if category else None,
+        },
+    )
+
+
+@router.get(
+    "/{int:case_id}/ctf/categories",
+    auth=dual_auth,
+    response={200: list[CTFCategoryOut], 404: ErrorsOut},
+    url_name="ctf_list_categories",
+)
+def ctf_list_categories(request, case_id: int):
+    """Categories the instructor defined for this exercise."""
+    case = ctf.get_ctf_case_for_user(case_id, request.user)
+    if not case:
+        return Status(404, {"errors": "Case not found"})
+    return Status(200, ctf.categories_for_case(case))
+
+
+@router.post(
+    "/{int:case_id}/ctf/categories",
+    auth=dual_auth,
+    response={201: CTFCategoryOut, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    url_name="ctf_create_category",
+)
+@ninja_test_required("is_not_readonly")
+def ctf_create_category(request, case_id: int, payload: CTFCategoryIn):
+    """Add a category to the taxonomy of the exercise."""
+    case, error = _managed_case(case_id, request.user)
+    if error:
+        return error
+    try:
+        category = ctf.create_category(case, payload.name)
+    except ctf.CategoryError as exc:
+        return Status(400, {"errors": str(exc)})
+    return Status(201, {"id": category.pk, "name": category.name})
+
+
+@router.patch(
+    "/{int:case_id}/ctf/categories/{int:category_id}",
+    auth=dual_auth,
+    response={200: CTFCategoryOut, 400: ErrorsOut, 403: ErrorsOut, 404: ErrorsOut},
+    url_name="ctf_rename_category",
+)
+@ninja_test_required("is_not_readonly")
+def ctf_rename_category(request, case_id: int, category_id: int, payload: CTFCategoryIn):
+    """Rename a category of the exercise."""
+    case, error = _managed_case(case_id, request.user)
+    if error:
+        return error
+    category = CTFCategory.objects.filter(case=case, pk=category_id).first()
+    if not category:
+        return Status(404, {"errors": "CTF category not found"})
+    try:
+        ctf.rename_category(category, payload.name)
+    except ctf.CategoryError as exc:
+        return Status(400, {"errors": str(exc)})
+    return Status(200, {"id": category.pk, "name": category.name, "objectives_count": category.objectives.count()})
+
+
+@router.delete(
+    "/{int:case_id}/ctf/categories/{int:category_id}",
+    auth=dual_auth,
+    response={200: SuccessResponse, 403: ErrorsOut, 404: ErrorsOut},
+    url_name="ctf_delete_category",
+)
+@ninja_test_required("is_not_readonly")
+def ctf_delete_category(request, case_id: int, category_id: int):
+    """Delete a category. Its objectives and the points earned on them stay, without a category."""
+    case, error = _managed_case(case_id, request.user)
+    if error:
+        return error
+    category = CTFCategory.objects.filter(case=case, pk=category_id).first()
+    if not category:
+        return Status(404, {"errors": "CTF category not found"})
+    ctf.delete_category(category)
+    return Status(200, {"message": "CTF category deleted"})
 
 
 @router.post(
@@ -434,7 +558,7 @@ def ctf_submit_discovery(request, case_id: int, payload: CTFDiscoveryIn):
     url_name="ctf_metrics",
 )
 def ctf_metrics(request, case_id: int):
-    """Return IR quality metrics (TP, FP, FN, Precision, Recall, F1) for the requesting user."""
+    """Return IR quality metrics (TP, FP, FN, Precision, Recall, F1) and score by category for the requesting user."""
     case = ctf.get_ctf_case_for_user(case_id, request.user)
     if not case:
         return Status(404, {"errors": "Case not found"})
