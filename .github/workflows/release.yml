@@ -87,14 +87,14 @@ jobs:
           - dockerfile_path: ./compose/local/nginx/Dockerfile
             image_suffix: nginx
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -102,7 +102,7 @@ jobs:
 
       - name: Build and push an unpromoted candidate
         id: build_candidate
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile_path }}
@@ -167,19 +167,20 @@ jobs:
 
       - name: Upload linux/amd64 Trivy report
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-${{ matrix.image_suffix }}-amd64.sarif
           category: trivy-release-${{ matrix.image_suffix }}-amd64
 
       - name: Upload linux/arm64 Trivy report
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-${{ matrix.image_suffix }}-arm64.sarif
           category: trivy-release-${{ matrix.image_suffix }}-arm64
 
       - name: Install cosign
+        # v4 installs Cosign 3, which stores the signatures in another format: check how images are verified first
         uses: sigstore/cosign-installer@v3
 
       - name: Sign the scanned candidate digest
@@ -189,18 +190,19 @@ jobs:
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
 
       - name: Attest the scanned candidate digest
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.OWNER_LC }}/${{ env.REPO_LC }}_${{ matrix.image_suffix }}
           subject-digest: ${{ steps.build_candidate.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false # would need the artifact-metadata permission
 
       - name: Save candidate digest for promotion
         env:
           DIGEST: ${{ steps.build_candidate.outputs.digest }}
         run: printf '%s\n' "$DIGEST" > image.digest
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: candidate-digest-${{ matrix.image_suffix }}
           path: image.digest
@@ -219,16 +221,16 @@ jobs:
       matrix:
         image_suffix: [django, worker, nginx]
     steps:
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: candidate-digest-${{ matrix.image_suffix }}
           path: candidate
