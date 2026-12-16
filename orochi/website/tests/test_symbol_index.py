@@ -16,6 +16,7 @@ from distributed.core import Status
 from volatility3.framework import constants
 
 from orochi.utils import symbol_index
+from orochi.utils.symbol_index import ensure_symbol_index
 
 
 def _isf(path: Path, banner: str) -> Path:
@@ -32,13 +33,14 @@ def _banners() -> set[str]:
 
 
 @pytest.fixture
-def symbols(tmp_path, monkeypatch):
+def symbols(tmp_path, monkeypatch, no_symbol_indexing):
     """Empty symbol and cache folders."""
     folder = tmp_path / "symbols"
     folder.mkdir()
     monkeypatch.setattr(constants, "CACHE_PATH", str(tmp_path / "cache"))
     monkeypatch.setattr(volatility3.symbols, "__path__", [str(folder)])
     monkeypatch.setattr(symbol_index, "_unreadable", {})
+    monkeypatch.setattr(symbol_index, "ensure_symbol_index", ensure_symbol_index)  # stubbed in conftest.py
     return folder
 
 
