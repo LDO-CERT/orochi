@@ -106,6 +106,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_pl_run.add_argument("--file", action="append", type=_key_value, default=[], metavar="NAME=PATH")
     p_pl_run.add_argument("--priority", type=int, default=0)
     p_pl_run.add_argument("--wait", action="store_true", help="Wait until the plugin ends")
+    p_pl_runs = pl_sub.add_parser("runs", help="Execution history of a plugin on a dump")
+    p_pl_runs.add_argument("dump_index")
+    p_pl_runs.add_argument("plugin")
+    p_pl_sdown = pl_sub.add_parser("snapshot-download", help="Download gzipped JSONL snapshot of a plugin run")
+    p_pl_sdown.add_argument("dump_index")
+    p_pl_sdown.add_argument("plugin")
+    p_pl_sdown.add_argument("run_number", type=int)
+    p_pl_sdown.add_argument("-o", "--output", help="Output file path (writes bytes to stdout if omitted)")
+    p_pl_sdel = pl_sub.add_parser("snapshot-delete", help="Delete archived snapshot of a plugin run")
+    p_pl_sdel.add_argument("dump_index")
+    p_pl_sdel.add_argument("plugin")
+    p_pl_sdel.add_argument("run_number", type=int)
 
     p_ta = sub.add_parser("task", help="Follow and manage the task queue")
     ta_sub = p_ta.add_subparsers(dest="subcommand", required=True)
@@ -223,6 +235,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_df.add_argument("index_a")
     p_df.add_argument("index_b")
     p_df.add_argument("--reverse", action="store_true", help="Swap T1 and T2 order")
+
+    p_in = sub.add_parser("integrity", help="Inspect or verify SHA-256 integrity checks of a dump")
+    in_sub = p_in.add_subparsers(dest="subcommand", required=True)
+    p_in_chk = in_sub.add_parser("checks", help="Recorded integrity checks for a dump")
+    p_in_chk.add_argument("dump_index")
+    p_in_ver = in_sub.add_parser("verify", help="Trigger a background integrity verification")
+    p_in_ver.add_argument("dump_index")
+
+    p_sy = sub.add_parser("symbols", help="Diagnose, auto-resolve or retry Volatility symbols on a dump")
+    sy_sub = p_sy.add_subparsers(dest="subcommand", required=True)
+    p_sy_diag = sy_sub.add_parser("diagnosis", help="Run Smart Symbol Assistant diagnosis on a dump")
+    p_sy_diag.add_argument("dump_index")
+    p_sy_auto = sy_sub.add_parser("auto-resolve", help="Auto-resolve symbols for a dump")
+    p_sy_auto.add_argument("dump_index")
+    p_sy_auto.add_argument("--path", action="append", default=[], help="Optional symbol file path (repeatable)")
+    p_sy_retry = sy_sub.add_parser("retry", help="Re-run plugins that stopped for missing symbols")
+    p_sy_retry.add_argument("dump_index")
+
+    p_rb = sub.add_parser("recycle-bin", help="Manage soft-deleted dumps and explicit permanent deletion")
+    rb_sub = p_rb.add_subparsers(dest="subcommand", required=True)
+    rb_sub.add_parser("list", help="Dumps in the recycle bin")
+    p_rb_del = rb_sub.add_parser("delete", help="Move a dump to the recycle bin, or delete it permanently")
+    p_rb_del.add_argument("dump_index")
+    p_rb_del.add_argument("--permanent", action="store_true", help="Delete permanently instead of soft-deleting")
+    p_rb_del.add_argument("--yes", action="store_true", help="Confirm permanent deletion without prompting")
+    p_rb_res = rb_sub.add_parser("restore", help="Restore a dump from the recycle bin")
+    p_rb_res.add_argument("dump_index")
+    p_rb_pur = rb_sub.add_parser("purge", help="Permanently delete a dump from the recycle bin")
+    p_rb_pur.add_argument("dump_index")
+    p_rb_pur.add_argument("--yes", action="store_true", help="Confirm permanent deletion without prompting")
 
     return parser
 
@@ -346,6 +388,39 @@ def _case_promote(client: OrochiClient, args: argparse.Namespace) -> None:
     )
 
 
+def _confirm_permanent_deletion(dump_index: str, yes: bool) -> None:
+    """Require ``--yes`` in non-interactive mode or explicit ``yes`` confirmation at a TTY."""
+    if yes:
+        return
+    if not sys.stdin.isatty():
+        sys.stderr.write("Refusing permanent deletion without --yes in non-interactive mode.\n")
+        raise SystemExit(2)
+    answer = input(f"Permanently delete dump {dump_index} and its files? Type 'yes' to confirm: ")
+    if answer.strip().lower() != "yes":
+        sys.stderr.write("Aborted.\n")
+        raise SystemExit(1)
+
+
+def _plugin_snapshot_download(client: OrochiClient, args: argparse.Namespace) -> None:
+    data = client.download_plugin_run_snapshot(args.dump_index, args.plugin, args.run_number)
+    if args.output:
+        Path(args.output).write_bytes(data)
+        print(f"Saved {len(data)} bytes to {args.output}")
+    else:
+        sys.stdout.buffer.write(data)
+
+
+def _recycle_delete(client: OrochiClient, args: argparse.Namespace) -> None:
+    if args.permanent:
+        _confirm_permanent_deletion(args.dump_index, args.yes)
+    _print(client.delete_dump(args.dump_index, permanent=args.permanent))
+
+
+def _recycle_purge(client: OrochiClient, args: argparse.Namespace) -> None:
+    _confirm_permanent_deletion(args.dump_index, args.yes)
+    _print(client.purge_dump(args.dump_index, confirm=True))
+
+
 # Command and its action, as in build_parser
 COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
     ("upload", None): _upload,
@@ -374,6 +449,11 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("plugin", "list"): lambda client, args: _print(client.list_plugins(args.os)),
     ("plugin", "params"): lambda client, args: _print(client.get_plugin_parameters(args.plugin)),
     ("plugin", "run"): _plugin_run,
+    ("plugin", "runs"): lambda client, args: _print(client.list_plugin_runs(args.dump_index, args.plugin)),
+    ("plugin", "snapshot-download"): _plugin_snapshot_download,
+    ("plugin", "snapshot-delete"): lambda client, args: _print(
+        client.delete_plugin_run_snapshot(args.dump_index, args.plugin, args.run_number)
+    ),
     ("task", "list"): _task_list,
     ("task", "summary"): lambda client, args: _print(client.get_tasks_summary()),
     ("task", "show"): lambda client, args: _print(client.get_task(args.task_id)),
@@ -404,6 +484,17 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("timeline", None): lambda client, args: _print(client.get_dump_timeline(args.dump_index, limit=args.limit)),
     ("search", None): lambda client, args: _print(client.search(args.query, scope=args.scope, limit=args.limit)),
     ("diff", None): lambda client, args: _print(client.diff_dumps(args.index_a, args.index_b, reverse=args.reverse)),
+    ("integrity", "checks"): lambda client, args: _print(client.list_integrity_checks(args.dump_index)),
+    ("integrity", "verify"): lambda client, args: _print(client.verify_dump_integrity(args.dump_index)),
+    ("symbols", "diagnosis"): lambda client, args: _print(client.diagnose_dump_symbols(args.dump_index)),
+    ("symbols", "auto-resolve"): lambda client, args: _print(
+        client.auto_resolve_dump_symbols(args.dump_index, paths=args.path or None)
+    ),
+    ("symbols", "retry"): lambda client, args: _print(client.retry_dump_symbols(args.dump_index)),
+    ("recycle-bin", "list"): lambda client, args: _print(client.list_recycle_bin()),
+    ("recycle-bin", "delete"): _recycle_delete,
+    ("recycle-bin", "restore"): lambda client, args: _print(client.restore_dump(args.dump_index)),
+    ("recycle-bin", "purge"): _recycle_purge,
 }
 
 

@@ -34,7 +34,9 @@ orochi-cli status <dump_index> --plugin windows.pslist.PsList
 orochi-cli export-report 1 --format markdown -o report.md
 ```
 
-## Investigation results and case work (0.4.0)
+## Investigation results, case work, evidence and symbols (0.4.0)
+
+See also the end-to-end walkthrough in [examples/orochi_client.ipynb](../../examples/orochi_client.ipynb).
 
 ```python
 # IOCs: extract, filter and enrich with configured threat intel services
@@ -57,9 +59,25 @@ client.create_case_timeline_event(case["id"], "2026-12-10T10:00:00Z", "Beacon st
 client.promote_finding("triage", finding_id, case_id=case["id"], severity="High", mitre_technique="T1071")
 graph = client.build_case_graph(case["id"])
 mal_graph = client.get_case_graph(case["id"], include_benign=False)
+
+# Evidence custody, run history, symbols and recycle bin
+checks = client.list_integrity_checks(dump["index"])
+client.verify_dump_integrity(dump["index"])
+runs = client.list_plugin_runs(dump["index"], "windows.pslist.PsList")
+snap_gz = client.download_plugin_run_snapshot(dump["index"], "windows.pslist.PsList", runs[0]["number"])
+client.diagnose_dump_symbols(dump["index"])
+client.retry_dump_symbols(dump["index"])
+
+# Soft delete, restore, and explicit permanent purge
+client.delete_dump(dump["index"])
+client.list_recycle_bin()
+client.restore_dump(dump["index"])
+# Permanent deletion must be explicit:
+# client.purge_dump(dump["index"], confirm=True)
+# client.delete_dump(dump["index"], permanent=True)
 ```
 
-Other case work helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`.
+Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`.
 
 ```bash
 orochi-cli iocs scan <dump_index>
@@ -77,6 +95,17 @@ orochi-cli cases timeline-add 1 2026-12-10T10:00:00Z "Beacon started" --type C2
 orochi-cli cases promote triage 42 --case-id 1 --severity High --mitre T1071
 orochi-cli cases graph-build 1
 orochi-cli cases graph 1 --malicious-only
+orochi-cli integrity checks <dump_index>
+orochi-cli integrity verify <dump_index>
+orochi-cli plugin runs <dump_index> windows.pslist.PsList
+orochi-cli plugin snapshot-download <dump_index> windows.pslist.PsList 1 -o run1.jsonl.gz
+orochi-cli symbols diagnosis <dump_index>
+orochi-cli symbols auto-resolve <dump_index>
+orochi-cli symbols retry <dump_index>
+orochi-cli recycle-bin list
+orochi-cli recycle-bin delete <dump_index>
+orochi-cli recycle-bin restore <dump_index>
+orochi-cli recycle-bin purge <dump_index> --yes
 ```
 
 ## Dumps, cases, plugins and the task queue (0.3.0)

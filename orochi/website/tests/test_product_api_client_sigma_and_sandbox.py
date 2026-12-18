@@ -128,6 +128,19 @@ def test_python_client_paths_resolve_to_real_api_routes():
     c.promote_finding("triage", 1, case_id=1)
     c.get_case_graph(1)
     c.build_case_graph(1)
+    # 0.4.0 evidence, symbols and recycle bin
+    c.list_integrity_checks(idx)
+    c.verify_dump_integrity(idx)
+    c.list_plugin_runs(idx, "windows.pslist.PsList")
+    c.download_plugin_run_snapshot(idx, "windows.pslist.PsList", 1)
+    c.delete_plugin_run_snapshot(idx, "windows.pslist.PsList", 1)
+    c.diagnose_dump_symbols(idx)
+    c.auto_resolve_dump_symbols(idx, paths=["/sym.json.xz"])
+    c.retry_dump_symbols(idx)
+    c.list_recycle_bin()
+    c.delete_dump(idx)
+    c.restore_dump(idx)
+    c.purge_dump(idx, confirm=True)
     for method, path in seen:
         try:
             resolve(path.split("?")[0])

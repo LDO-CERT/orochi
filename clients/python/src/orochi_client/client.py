@@ -625,3 +625,59 @@ class OrochiClient:
                 files={"bundle": (path.name, fh, "application/zip")},
             )
         return resp.json()
+
+    # ------------------------------------------------------------------ evidence, symbols and recycle bin
+
+    def list_integrity_checks(self, dump_index: str) -> list[dict[str, Any]]:
+        """SHA-256 integrity checks recorded for a dump (as received, extracted image, verifications)."""
+        return self._request("GET", f"/api/dumps/{dump_index}/integrity").json()
+
+    def verify_dump_integrity(self, dump_index: str) -> dict[str, Any]:
+        """Start a background SHA-256 integrity verification of a dump's image and original archive."""
+        return self._request("POST", f"/api/dumps/{dump_index}/verify").json()
+
+    def list_plugin_runs(self, dump_index: str, plugin_name: str) -> list[dict[str, Any]]:
+        """Execution history and archived snapshot metadata of a plugin on a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/plugin/{plugin_name}/runs").json()
+
+    def download_plugin_run_snapshot(self, dump_index: str, plugin_name: str, run_number: int) -> bytes:
+        """Download the gzipped JSONL snapshot of a previous plugin run."""
+        return self._request("GET", f"/api/dumps/{dump_index}/plugin/{plugin_name}/runs/{run_number}/snapshot").content
+
+    def delete_plugin_run_snapshot(self, dump_index: str, plugin_name: str, run_number: int) -> dict[str, Any]:
+        """Delete the archived snapshot of a plugin run (custody record remains)."""
+        return self._request(
+            "DELETE", f"/api/dumps/{dump_index}/plugin/{plugin_name}/runs/{run_number}/snapshot"
+        ).json()
+
+    def diagnose_dump_symbols(self, dump_index: str) -> dict[str, Any]:
+        """Run Smart Symbol Assistant diagnosis on a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/symbols/diagnosis").json()
+
+    def auto_resolve_dump_symbols(self, dump_index: str, *, paths: list[str] | None = None) -> dict[str, Any]:
+        """Attempt automatic symbol resolution for a dump, optionally supplying symbol ``paths``."""
+        kwargs = {"json": {"path": paths}} if paths is not None else {}
+        return self._request("POST", f"/api/dumps/{dump_index}/symbols/auto-resolve", **kwargs).json()
+
+    def retry_dump_symbols(self, dump_index: str) -> dict[str, Any]:
+        """Re-run plugins on a dump that stopped as Unsatisfied or Disabled due to missing symbols."""
+        return self._request("POST", f"/api/dumps/{dump_index}/symbols/retry").json()
+
+    def list_recycle_bin(self) -> list[dict[str, Any]]:
+        """Visible dumps currently in the recycle bin."""
+        return self._request("GET", "/api/dumps/recycle_bin").json()
+
+    def delete_dump(self, dump_index: str, *, permanent: bool = False) -> dict[str, Any]:
+        """Move a dump to the recycle bin, or permanently delete it when ``permanent=True``."""
+        params = {"permanent": "true"} if permanent else None
+        return self._request("DELETE", f"/api/dumps/{dump_index}", params=params).json()
+
+    def restore_dump(self, dump_index: str) -> dict[str, Any]:
+        """Restore a dump from the recycle bin."""
+        return self._request("POST", f"/api/dumps/{dump_index}/restore").json()
+
+    def purge_dump(self, dump_index: str, *, confirm: bool = False) -> dict[str, Any]:
+        """Permanently delete a dump from the recycle bin (requires explicit ``confirm=True``)."""
+        if not confirm:
+            raise ValueError("Pass confirm=True to permanently delete a dump and its files.")
+        return self._request("DELETE", f"/api/dumps/{dump_index}/purge").json()

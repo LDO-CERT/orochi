@@ -1,6 +1,7 @@
 """The official Python client and CLI against the real API: each request goes through Django, encoding included."""
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -8,6 +9,7 @@ import sys
 import tracemalloc
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.request import pathname2url
 from uuid import uuid4
 
@@ -31,8 +33,10 @@ from orochi.website.models import (
     DumpSecret,
     Evidence,
     Finding,
+    IntegrityCheck,
     Plugin,
     Result,
+    ResultRun,
     TriageFinding,
     UserPlugin,
     Value,
@@ -69,7 +73,13 @@ class DjangoAdapter(requests.adapters.BaseAdapter):
         )
         response = requests.Response()
         response.status_code = answer.status_code
-        response.raw = io.BytesIO(answer.content)
+        if getattr(answer, "streaming", False):
+            payload_bytes = b"".join(answer.streaming_content)
+            if getattr(answer, "file_to_stream", None) is not None:
+                answer.file_to_stream.close()
+        else:
+            payload_bytes = answer.content
+        response.raw = io.BytesIO(payload_bytes)
         response.request, response.url = request, request.url
         return response
 
@@ -782,3 +792,218 @@ def test_cli_case_work_commands(cli, api, monkeypatch):
             },
         ),
     ]
+
+
+def test_dump_integrity_checks_and_verify(api, user, dump, monkeypatch):
+    """Integrity checks are listed and on-demand verification enqueues the task."""
+    assign_perm("website.can_see", user, dump)
+    IntegrityCheck.objects.create(
+        dump=dump,
+        kind="received",
+        target="test.raw",
+        expected_sha256="a" * 64,
+        actual_sha256="a" * 64,
+        ok=True,
+        user=user,
+    )
+
+    checks = api.list_integrity_checks(dump.index)
+    assert len(checks) == 1
+    assert checks[0]["kind"] == "received"
+    assert checks[0]["ok"] is True
+
+    enqueued = []
+    monkeypatch.setattr(
+        "orochi.website.tasks.verify_dump_integrity_task",
+        SimpleNamespace(enqueue=lambda **kwargs: enqueued.append(kwargs)),
+    )
+    resp = api.verify_dump_integrity(dump.index)
+    assert "started" in resp["message"].lower()
+    assert enqueued == [{"dump_pk": dump.pk, "user_pk": user.pk}]
+
+
+def test_plugin_run_history_and_snapshots(api, user, dump, result, tmp_path, monkeypatch):
+    """Run history lists runs and archived snapshots can be downloaded and deleted."""
+    snap_bytes = gzip.compress(b'{"PID": 4}\n')
+    snap_file = tmp_path / "run1.jsonl.gz"
+    snap_file.write_bytes(snap_bytes)
+
+    ResultRun.objects.create(
+        result=result,
+        number=1,
+        status=RESULT_STATUS_SUCCESS,
+        user=user,
+        row_count=1,
+        rows_sha256="b" * 64,
+        snapshot_path=str(snap_file),
+        snapshot_sha256=hashlib.sha256(snap_bytes).hexdigest(),
+        snapshot_size=len(snap_bytes),
+    )
+    monkeypatch.setattr("orochi.website.integrity.verify_dump_for_use", lambda *args, **kwargs: None)
+
+    runs_list = api.list_plugin_runs(dump.index, PLUGIN)
+    assert len(runs_list) == 1
+    assert runs_list[0]["number"] == 1
+    assert runs_list[0]["has_snapshot"] is True
+
+    downloaded = api.download_plugin_run_snapshot(dump.index, PLUGIN, 1)
+    assert downloaded == snap_bytes
+
+    deleted = api.delete_plugin_run_snapshot(dump.index, PLUGIN, 1)
+    assert "deleted" in deleted["message"].lower()
+    assert not snap_file.exists()
+
+
+def test_dump_symbols_diagnosis_auto_resolve_and_retry(api, user, dump, monkeypatch):
+    """Symbol diagnosis, auto-resolve and unsatisfied-plugin retry reach the backend."""
+    assign_perm("website.can_see", user, dump)
+    monkeypatch.setattr("orochi.utils.volatility_dask_elk.invalidate_vol3_config_cache", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        "orochi.website.symbols_assistant.diagnose_symbols",
+        lambda d: {"status": "missing", "banner": "Linux"},
+    )
+    resolved_calls = []
+
+    def fake_auto_resolve(d, custom_path=None, user=None):
+        resolved_calls.append(custom_path)
+        return {"success": True, "message": "Resolved"}
+
+    monkeypatch.setattr("orochi.website.symbols_assistant.auto_resolve_symbols", fake_auto_resolve)
+    monkeypatch.setattr(
+        "orochi.website.symbols_assistant.retry_unsatisfied_plugins",
+        lambda d, user=None: ["linux.pslist.PsList"],
+    )
+
+    diag = api.diagnose_dump_symbols(dump.index)
+    assert diag["status"] == "missing"
+
+    res = api.auto_resolve_dump_symbols(dump.index, paths=["/sym/linux.json.xz"])
+    assert res["message"] == "Resolved"
+    assert resolved_calls == [["/sym/linux.json.xz"]]
+
+    retried = api.retry_dump_symbols(dump.index)
+    assert "linux.pslist.PsList" in retried["message"]
+
+
+def test_recycle_bin_lifecycle_and_explicit_permanent_deletion(api, user, admin, dump, monkeypatch):
+    """Soft-delete, list, restore, explicit purge(confirm=True) and permanent delete."""
+    assign_perm("website.can_see", user, dump)
+    purged = []
+    monkeypatch.setattr("orochi.api.routers.dumps.retention_days", lambda: 7)
+    monkeypatch.setattr("orochi.api.routers.dumps.schedule_purge", lambda: None)
+    monkeypatch.setattr(
+        "orochi.api.routers.dumps.purge",
+        lambda d: purged.append(str(d.index)) or d.delete(),
+    )
+
+    soft = api.delete_dump(dump.index)
+    assert "recycle bin" in soft["message"].lower()
+    assert [item["index"] for item in api.list_recycle_bin()] == [str(dump.index)]
+
+    restored = api.restore_dump(dump.index)
+    assert "restored" in restored["message"].lower()
+    assert api.list_recycle_bin() == []
+    assert api.get_dump(dump.index)["index"] == str(dump.index)
+
+    api.delete_dump(dump.index)
+    with pytest.raises(ValueError, match="confirm=True"):
+        api.purge_dump(dump.index)
+    assert [item["index"] for item in api.list_recycle_bin()] == [str(dump.index)]
+
+    purged_resp = api.purge_dump(dump.index, confirm=True)
+    assert "permanently" in purged_resp["message"].lower()
+    assert purged == [str(dump.index)]
+    assert not Dump.objects.filter(index=dump.index).exists()
+
+    dump_b = Dump.objects.create(
+        operating_system="Linux",
+        name="direct_delete_dump",
+        index=str(uuid4()),
+        author=admin,
+        upload=SimpleUploadedFile("b.raw", b"b"),
+        sha256=hashlib.sha256(b"b").hexdigest(),
+    )
+    assign_perm("website.can_see", user, dump_b)
+    direct = api.delete_dump(dump_b.index, permanent=True)
+    assert "permanently" in direct["message"].lower()
+    assert not Dump.objects.filter(index=dump_b.index).exists()
+
+
+def test_cli_evidence_symbols_and_recycle_bin_commands(cli, api, tmp_path, monkeypatch, capsys):
+    """Evidence, symbols and recycle-bin CLI commands dispatch cleanly and guard permanent deletion."""
+    calls = []
+    for name in (
+        "list_integrity_checks",
+        "verify_dump_integrity",
+        "list_plugin_runs",
+        "delete_plugin_run_snapshot",
+        "diagnose_dump_symbols",
+        "auto_resolve_dump_symbols",
+        "retry_dump_symbols",
+        "list_recycle_bin",
+        "delete_dump",
+        "restore_dump",
+        "purge_dump",
+    ):
+        monkeypatch.setattr(api, name, lambda *args, _name=name, **kwargs: calls.append((_name, args, kwargs)) or {})
+    monkeypatch.setattr(
+        api,
+        "download_plugin_run_snapshot",
+        lambda idx, plugin, num: calls.append(("download_plugin_run_snapshot", (idx, plugin, num), {})) or b"gzdata",
+    )
+
+    out_file = tmp_path / "snap.jsonl.gz"
+    cli("integrity", "checks", "idx-1")
+    cli("integrity", "verify", "idx-1")
+    cli("plugin", "runs", "idx-1", PLUGIN)
+    assert orochi_cli.main(["plugin", "snapshot-download", "idx-1", PLUGIN, "2", "-o", str(out_file)]) == 0
+    capsys.readouterr()
+    assert out_file.read_bytes() == b"gzdata"
+    cli("plugin", "snapshot-delete", "idx-1", PLUGIN, "2")
+    cli("symbols", "diagnosis", "idx-1")
+    cli("symbols", "auto-resolve", "idx-1", "--path", "/a.json.xz", "--path", "/b.json.xz")
+    cli("symbols", "retry", "idx-1")
+    cli("recycle-bin", "list")
+    cli("recycle-bin", "delete", "idx-1")
+    cli("recycle-bin", "restore", "idx-1")
+    cli("recycle-bin", "delete", "idx-1", "--permanent", "--yes")
+    cli("recycle-bin", "purge", "idx-1", "--yes")
+
+    assert calls == [
+        ("list_integrity_checks", ("idx-1",), {}),
+        ("verify_dump_integrity", ("idx-1",), {}),
+        ("list_plugin_runs", ("idx-1", PLUGIN), {}),
+        ("download_plugin_run_snapshot", ("idx-1", PLUGIN, 2), {}),
+        ("delete_plugin_run_snapshot", ("idx-1", PLUGIN, 2), {}),
+        ("diagnose_dump_symbols", ("idx-1",), {}),
+        ("auto_resolve_dump_symbols", ("idx-1",), {"paths": ["/a.json.xz", "/b.json.xz"]}),
+        ("retry_dump_symbols", ("idx-1",), {}),
+        ("list_recycle_bin", (), {}),
+        ("delete_dump", ("idx-1",), {"permanent": False}),
+        ("restore_dump", ("idx-1",), {}),
+        ("delete_dump", ("idx-1",), {"permanent": True}),
+        ("purge_dump", ("idx-1",), {"confirm": True}),
+    ]
+
+    # Safety guards: non-interactive without --yes is refused
+    calls.clear()
+    monkeypatch.setattr(orochi_cli.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(SystemExit) as exc:
+        orochi_cli.main(["recycle-bin", "purge", "idx-1"])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        orochi_cli.main(["recycle-bin", "delete", "idx-1", "--permanent"])
+    assert exc.value.code == 2
+    assert calls == []
+
+    # Interactive: 'no' aborts, 'yes' proceeds
+    monkeypatch.setattr(orochi_cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "no")
+    with pytest.raises(SystemExit) as exc:
+        orochi_cli.main(["recycle-bin", "purge", "idx-1"])
+    assert exc.value.code == 1
+    assert calls == []
+
+    monkeypatch.setattr("builtins.input", lambda prompt: "yes")
+    cli("recycle-bin", "purge", "idx-1")
+    assert calls == [("purge_dump", ("idx-1",), {"confirm": True})]
