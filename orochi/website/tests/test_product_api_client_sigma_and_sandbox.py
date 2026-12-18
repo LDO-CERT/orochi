@@ -107,6 +107,16 @@ def test_python_client_paths_resolve_to_real_api_routes():
     c.get_host_timeline(1)
     c.update_case(1, tlp="red")
     c.create_service_account("bot")
+    # 0.4.0 investigation results
+    c.get_dump_iocs(idx)
+    c.scan_dump_iocs(idx)
+    c.enrich_dump_ioc(idx, 1)
+    c.enrich_dump_iocs(idx)
+    c.get_dump_network(idx)
+    c.get_dump_process_tree(idx)
+    c.get_dump_timeline(idx)
+    c.search("mimikatz")
+    c.diff_dumps(idx, idx)
     for method, path in seen:
         try:
             resolve(path.split("?")[0])

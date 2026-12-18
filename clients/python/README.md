@@ -34,6 +34,35 @@ orochi-cli status <dump_index> --plugin windows.pslist.PsList
 orochi-cli export-report 1 --format markdown -o report.md
 ```
 
+## Investigation results (0.4.0)
+
+```python
+# IOCs: extract, filter and enrich with configured threat intel services
+iocs = client.scan_dump_iocs(dump["index"])
+malicious = client.get_dump_iocs(dump["index"], ioc_type="ip", is_malicious=True)
+client.enrich_dump_ioc(dump["index"], malicious["iocs"][0]["id"])
+client.enrich_dump_iocs(dump["index"])
+
+# Network, process tree, super-timeline, global search and dump diff
+net = client.get_dump_network(dump["index"])
+tree = client.get_dump_process_tree(dump["index"])
+tl = client.get_dump_timeline(dump["index"], limit=1000)
+hits = client.search("powershell", scope="results", limit=20)
+diff = client.diff_dumps(dump_t1["index"], dump_t2["index"])
+```
+
+```bash
+orochi-cli iocs scan <dump_index>
+orochi-cli iocs list <dump_index> --type ip --malicious
+orochi-cli iocs enrich <dump_index> 12
+orochi-cli iocs enrich-all <dump_index>
+orochi-cli network <dump_index>
+orochi-cli process-tree <dump_index>
+orochi-cli timeline <dump_index> --limit 1000
+orochi-cli search "powershell" --scope results --limit 20
+orochi-cli diff <index_a> <index_b>
+```
+
 ## Dumps, cases, plugins and the task queue (0.3.0)
 
 ```python

@@ -1,15 +1,20 @@
 """The official Python client and CLI against the real API: each request goes through Django, encoding included."""
 
 import argparse
+import hashlib
 import io
 import json
 import sys
 import tracemalloc
+from datetime import timedelta
 from pathlib import Path
 from urllib.request import pathname2url
+from uuid import uuid4
 
 import pytest
 import requests
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from guardian.shortcuts import assign_perm
 
 from orochi.website.defaults import (
@@ -19,7 +24,7 @@ from orochi.website.defaults import (
     RESULT_STATUS_RUNNING,
     RESULT_STATUS_SUCCESS,
 )
-from orochi.website.models import Dump, Plugin, Result, UserPlugin
+from orochi.website.models import Case, Dump, DumpIOC, Plugin, Result, UserPlugin, Value
 
 pytestmark = pytest.mark.django_db
 
@@ -363,3 +368,217 @@ def test_cli_rejects_a_parameter_without_value(capsys):
     with pytest.raises(SystemExit):
         orochi_cli.build_parser().parse_args(["plugin", "run", "idx", PLUGIN, "--param", "pid"])
     assert "expected NAME=VALUE" in capsys.readouterr().err
+
+
+def test_dump_iocs_list_scan_and_enrich(api, user, dump, monkeypatch):
+    """IOC listing filters, scanning extracts public IPs, and enrichment updates the IOC."""
+    assign_perm("website.can_see", user, dump)
+    ip_ioc = DumpIOC.objects.create(
+        dump=dump,
+        ioc_type="ip",
+        value="93.184.216.34",
+        source_plugin="windows.netscan.NetScan",
+        is_malicious=True,
+        threat_score=90,
+    )
+    DumpIOC.objects.create(
+        dump=dump,
+        ioc_type="domain",
+        value="benign.example.com",
+        source_plugin="dnscache.DnsCache",
+        is_malicious=False,
+        threat_score=0,
+    )
+
+    all_iocs = api.get_dump_iocs(dump.index)
+    assert all_iocs["total_count"] == 2
+    assert all_iocs["malicious_count"] == 1
+    assert [row["value"] for row in api.get_dump_iocs(dump.index, ioc_type="ip")["iocs"]] == ["93.184.216.34"]
+    assert [row["value"] for row in api.get_dump_iocs(dump.index, is_malicious=True)["iocs"]] == ["93.184.216.34"]
+    assert [row["value"] for row in api.get_dump_iocs(dump.index, is_malicious=False)["iocs"]] == ["benign.example.com"]
+    assert [row["value"] for row in api.get_dump_iocs(dump.index, search="benign")["iocs"]] == ["benign.example.com"]
+
+    netscan, _ = Plugin.objects.get_or_create(name="windows.netscan.NetScan", defaults={"operating_system": "Windows"})
+    net_res = Result.objects.create(dump=dump, plugin=netscan, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(
+        result=net_res,
+        value={
+            "Proto": "TCPv4",
+            "LocalAddr": "10.0.0.5",
+            "LocalPort": 49152,
+            "ForeignAddr": "93.184.216.35",
+            "ForeignPort": 443,
+            "State": "ESTABLISHED",
+            "PID": 1234,
+            "Owner": "beacon.exe",
+        },
+    )
+
+    scanned = api.scan_dump_iocs(dump.index)
+    assert "93.184.216.35" in {row["value"] for row in scanned["iocs"]}
+
+    def fake_enrich(ioc):
+        ioc.threat_score = 80
+        ioc.is_malicious = True
+        ioc.enrichment = {"vt": {"malicious": 5}}
+        ioc.save(update_fields=["threat_score", "is_malicious", "enrichment"])
+
+    monkeypatch.setattr("orochi.website.ioc.enrich_ioc", fake_enrich)
+    monkeypatch.setattr(
+        "orochi.website.ioc.enrich_iocs",
+        lambda iocs: {"success": True, "message": f"Enriched {iocs.count()} IOCs"},
+    )
+
+    enriched = api.enrich_dump_ioc(dump.index, ip_ioc.pk)
+    assert enriched["threat_score"] == 80
+    assert enriched["enrichment"] == {"vt": {"malicious": 5}}
+
+    batch = api.enrich_dump_iocs(dump.index)
+    assert "Enriched" in batch["message"]
+
+
+def test_dump_network_process_tree_and_timeline(api, user, dump):
+    """Network report, process tree and super-timeline endpoints return structured dump artefacts."""
+    assign_perm("website.can_see", user, dump)
+
+    netscan, _ = Plugin.objects.get_or_create(name="windows.netscan.NetScan", defaults={"operating_system": "Windows"})
+    net_res = Result.objects.create(dump=dump, plugin=netscan, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(
+        result=net_res,
+        value={
+            "Proto": "TCPv4",
+            "LocalAddr": "10.0.0.5",
+            "LocalPort": 51000,
+            "ForeignAddr": "93.184.216.34",
+            "ForeignPort": 443,
+            "State": "ESTABLISHED",
+            "PID": 1234,
+            "Owner": "cmd.exe",
+        },
+    )
+
+    pslist, _ = Plugin.objects.get_or_create(name=PLUGIN, defaults={"operating_system": "Windows"})
+    ps_res = Result.objects.create(dump=dump, plugin=pslist, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(result=ps_res, value={"PID": 4, "PPID": 0, "ImageFileName": "System"})
+    Value.objects.create(result=ps_res, value={"PID": 1234, "PPID": 4, "ImageFileName": "cmd.exe"})
+
+    timeliner, _ = Plugin.objects.get_or_create(name="timeliner.Timeliner", defaults={"operating_system": "Other"})
+    tl_res = Result.objects.create(dump=dump, plugin=timeliner, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(
+        result=tl_res,
+        value={
+            "Plugin": "PsList",
+            "Description": "Process cmd.exe started",
+            "Created Date": "2026-12-10 10:00:00",
+        },
+    )
+
+    network = api.get_dump_network(dump.index)
+    assert network["stats"]["total_sockets"] == 1
+    assert network["sockets"][0]["foreign_addr"] == "93.184.216.34"
+
+    tree = api.get_dump_process_tree(dump.index)
+    assert tree["dump"]["total_processes"] == 2
+    assert {node["pid"] for node in tree["nodes"]} == {4, 1234}
+
+    timeline = api.get_dump_timeline(dump.index, limit=10)
+    assert timeline["dump_index"] == str(dump.index)
+    assert len(timeline["events"]) >= 1
+
+
+def test_global_search(api, user, dump):
+    """Global search finds visible cases, dumps and plugin rows, and respects scope."""
+    assign_perm("website.can_see", user, dump)
+    needle = "ClientSearchNeedle"
+    Case.objects.create(name=f"{needle} Case", user=user)
+    dump.name = f"{needle} Dump"
+    dump.save(update_fields=["name"])
+
+    pslist, _ = Plugin.objects.get_or_create(name=PLUGIN, defaults={"operating_system": "Windows"})
+    res = Result.objects.create(dump=dump, plugin=pslist, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(result=res, value={"PID": 42, "ImageFileName": f"{needle}.exe"})
+
+    all_hits = api.search(needle)
+    assert all_hits["cases_count"] >= 1
+    assert all_hits["dumps_count"] >= 1
+    assert all_hits["plugin_results_count"] >= 1
+
+    cases_only = api.search(needle, scope="cases", limit=5)
+    assert cases_only["cases_count"] >= 1
+    assert cases_only["dumps_count"] == 0
+    assert cases_only["plugin_results_count"] == 0
+
+
+def test_diff_dumps(api, user, admin, dump):
+    """Temporal diff compares processes between two dumps and honors reverse."""
+    assign_perm("website.can_see", user, dump)
+    dump_b = Dump.objects.create(
+        operating_system="Windows",
+        name="later_dump",
+        index=str(uuid4()),
+        author=admin,
+        upload=SimpleUploadedFile("later.raw", b"later"),
+        sha256=hashlib.sha256(b"later").hexdigest(),
+    )
+    Dump.objects.filter(pk=dump_b.pk).update(created_at=timezone.now() + timedelta(minutes=10))
+    assign_perm("website.can_see", user, dump_b)
+
+    pslist, _ = Plugin.objects.get_or_create(name=PLUGIN, defaults={"operating_system": "Windows"})
+    res_a = Result.objects.create(dump=dump, plugin=pslist, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(result=res_a, value={"PID": 4, "PPID": 0, "ImageFileName": "System"})
+    Value.objects.create(result=res_a, value={"PID": 100, "PPID": 4, "ImageFileName": "old.exe"})
+
+    res_b = Result.objects.create(dump=dump_b, plugin=pslist, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(result=res_b, value={"PID": 4, "PPID": 0, "ImageFileName": "System"})
+    Value.objects.create(result=res_b, value={"PID": 200, "PPID": 4, "ImageFileName": "new.exe"})
+
+    diff = api.diff_dumps(dump.index, dump_b.index)
+    assert diff["meta"]["is_reversed"] is False
+    assert diff["processes"]["persisted_count"] == 1
+    assert diff["processes"]["terminated_count"] == 1
+    assert diff["processes"]["new_count"] == 1
+
+    rev = api.diff_dumps(dump.index, dump_b.index, reverse=True)
+    assert rev["meta"]["is_reversed"] is True
+    assert rev["t1"]["index"] == str(dump_b.index)
+
+
+def test_cli_investigation_commands(cli, api, monkeypatch):
+    """Every investigation CLI command reaches its client method with parsed arguments."""
+    calls = []
+    for name in (
+        "get_dump_iocs",
+        "scan_dump_iocs",
+        "enrich_dump_ioc",
+        "enrich_dump_iocs",
+        "get_dump_network",
+        "get_dump_process_tree",
+        "get_dump_timeline",
+        "search",
+        "diff_dumps",
+    ):
+        monkeypatch.setattr(api, name, lambda *args, _name=name, **kwargs: calls.append((_name, args, kwargs)) or {})
+
+    cli("iocs", "list", "idx-1", "--type", "ip", "--malicious", "--search", "93.184")
+    cli("iocs", "list", "idx-1", "--not-malicious")
+    cli("iocs", "scan", "idx-1")
+    cli("iocs", "enrich", "idx-1", "7")
+    cli("iocs", "enrich-all", "idx-1")
+    cli("network", "idx-1")
+    cli("process-tree", "idx-1")
+    cli("timeline", "idx-1", "--limit", "250")
+    cli("search", "mimikatz", "--scope", "results", "--limit", "20")
+    cli("diff", "idx-1", "idx-2", "--reverse")
+
+    assert calls == [
+        ("get_dump_iocs", ("idx-1",), {"ioc_type": "ip", "is_malicious": True, "search": "93.184"}),
+        ("get_dump_iocs", ("idx-1",), {"ioc_type": None, "is_malicious": False, "search": None}),
+        ("scan_dump_iocs", ("idx-1",), {}),
+        ("enrich_dump_ioc", ("idx-1", 7), {}),
+        ("enrich_dump_iocs", ("idx-1",), {}),
+        ("get_dump_network", ("idx-1",), {}),
+        ("get_dump_process_tree", ("idx-1",), {}),
+        ("get_dump_timeline", ("idx-1",), {"limit": 250}),
+        ("search", ("mimikatz",), {"scope": "results", "limit": 20}),
+        ("diff_dumps", ("idx-1", "idx-2"), {"reverse": True}),
+    ]

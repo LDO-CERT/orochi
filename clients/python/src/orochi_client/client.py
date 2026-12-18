@@ -368,6 +368,59 @@ class OrochiClient:
         body = {"action": action, "expires_at": expires_at}
         return self._request("POST", f"/api/triage/suppressions/{rule_id}", json=body).json()
 
+    # ------------------------------------------------------------------ investigation results
+
+    def get_dump_iocs(
+        self,
+        dump_index: str,
+        *,
+        ioc_type: str | None = None,
+        is_malicious: bool | None = None,
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        """Extracted IOCs of a dump with counts, optionally filtered by type, verdict or text."""
+        params: dict[str, Any] = {}
+        if ioc_type:
+            params["ioc_type"] = ioc_type
+        if is_malicious is not None:
+            params["is_malicious"] = str(is_malicious).lower()
+        if search:
+            params["search"] = search
+        return self._request("GET", f"/api/dumps/{dump_index}/iocs", params=params or None).json()
+
+    def scan_dump_iocs(self, dump_index: str) -> dict[str, Any]:
+        """Extract IOCs (IPs, domains, URLs, hashes, YARA matches) from a dump's results."""
+        return self._request("POST", f"/api/dumps/{dump_index}/iocs/scan").json()
+
+    def enrich_dump_ioc(self, dump_index: str, ioc_id: int) -> dict[str, Any]:
+        """Enrich one IOC of a dump using the configured threat intelligence services."""
+        return self._request("POST", f"/api/dumps/{dump_index}/iocs/{ioc_id}/enrich").json()
+
+    def enrich_dump_iocs(self, dump_index: str) -> dict[str, Any]:
+        """Batch enrich all extracted IOCs of a dump."""
+        return self._request("POST", f"/api/dumps/{dump_index}/iocs/enrich-all").json()
+
+    def get_dump_network(self, dump_index: str) -> dict[str, Any]:
+        """Network topology graph, sockets, GeoIP points and DNS records of a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/network").json()
+
+    def get_dump_process_tree(self, dump_index: str) -> dict[str, Any]:
+        """Hierarchical process tree of a dump enriched with command lines, findings and secrets."""
+        return self._request("GET", f"/api/dumps/{dump_index}/process-tree").json()
+
+    def get_dump_timeline(self, dump_index: str, *, limit: int = 5000) -> dict[str, Any]:
+        """Super-timeline feed, categories and activity histogram of a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/timeline", params={"limit": limit}).json()
+
+    def search(self, query: str, *, scope: str = "all", limit: int = 50) -> dict[str, Any]:
+        """Global full-text search across cases, dumps and plugin results."""
+        return self._request("GET", "/api/search/", params={"q": query, "scope": scope, "limit": limit}).json()
+
+    def diff_dumps(self, index_a: str, index_b: str, *, reverse: bool = False) -> dict[str, Any]:
+        """Compare processes, injected regions, network connections and common plugins of two dumps."""
+        params = {"reverse": "true"} if reverse else None
+        return self._request("GET", f"/api/dumps/temporal_diff/{index_a}/{index_b}", params=params).json()
+
     # ------------------------------------------------------------------ retro-hunt
 
     def start_hunt(

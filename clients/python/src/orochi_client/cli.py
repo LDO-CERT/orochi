@@ -147,6 +147,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--format", default="markdown", choices=["markdown", "html", "pdf", "stix"])
     p_rep.add_argument("-o", "--output", help="Output file path (prints to stdout if omitted)")
 
+    p_ioc = sub.add_parser("iocs", help="List, extract or enrich indicators of compromise on a dump")
+    ioc_sub = p_ioc.add_subparsers(dest="subcommand", required=True)
+    p_ioc_list = ioc_sub.add_parser("list", help="Extracted IOCs of a dump")
+    p_ioc_list.add_argument("dump_index")
+    p_ioc_list.add_argument("--type", choices=["ip", "domain", "url", "hash_sha256", "hash_md5", "yara"])
+    verdict = p_ioc_list.add_mutually_exclusive_group()
+    verdict.add_argument("--malicious", dest="malicious", action="store_true", default=None)
+    verdict.add_argument("--not-malicious", dest="malicious", action="store_false")
+    p_ioc_list.add_argument("--search")
+    p_ioc_scan = ioc_sub.add_parser("scan", help="Extract IOCs from a dump's results")
+    p_ioc_scan.add_argument("dump_index")
+    p_ioc_enrich = ioc_sub.add_parser("enrich", help="Enrich one IOC with threat intelligence")
+    p_ioc_enrich.add_argument("dump_index")
+    p_ioc_enrich.add_argument("ioc_id", type=int)
+    p_ioc_enrich_all = ioc_sub.add_parser("enrich-all", help="Batch enrich all IOCs of a dump")
+    p_ioc_enrich_all.add_argument("dump_index")
+
+    p_net = sub.add_parser("network", help="Network topology, sockets, GeoIP and DNS records of a dump")
+    p_net.add_argument("dump_index")
+
+    p_pt = sub.add_parser("process-tree", help="Enriched hierarchical process tree of a dump")
+    p_pt.add_argument("dump_index")
+
+    p_tl = sub.add_parser("timeline", help="Super-timeline feed of a dump")
+    p_tl.add_argument("dump_index")
+    p_tl.add_argument("--limit", type=int, default=5000)
+
+    p_se = sub.add_parser("search", help="Global search across cases, dumps and plugin results")
+    p_se.add_argument("query")
+    p_se.add_argument("--scope", default="all", choices=["all", "cases", "dumps", "results"])
+    p_se.add_argument("--limit", type=int, default=50)
+
+    p_df = sub.add_parser("diff", help="Temporal comparison of two dumps")
+    p_df.add_argument("index_a")
+    p_df.add_argument("index_b")
+    p_df.add_argument("--reverse", action="store_true", help="Swap T1 and T2 order")
+
     return parser
 
 
@@ -239,6 +276,17 @@ def _export_report(client: OrochiClient, args: argparse.Namespace) -> None:
         sys.stdout.buffer.write(data)
 
 
+def _iocs_list(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.get_dump_iocs(
+            args.dump_index,
+            ioc_type=args.type,
+            is_malicious=args.malicious,
+            search=args.search,
+        )
+    )
+
+
 # Command and its action, as in build_parser
 COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
     ("upload", None): _upload,
@@ -270,6 +318,15 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ),
     ("hunt", "cancel"): lambda client, args: _print(client.cancel_hunt(args.hunt_id)),
     ("export-report", None): _export_report,
+    ("iocs", "list"): _iocs_list,
+    ("iocs", "scan"): lambda client, args: _print(client.scan_dump_iocs(args.dump_index)),
+    ("iocs", "enrich"): lambda client, args: _print(client.enrich_dump_ioc(args.dump_index, args.ioc_id)),
+    ("iocs", "enrich-all"): lambda client, args: _print(client.enrich_dump_iocs(args.dump_index)),
+    ("network", None): lambda client, args: _print(client.get_dump_network(args.dump_index)),
+    ("process-tree", None): lambda client, args: _print(client.get_dump_process_tree(args.dump_index)),
+    ("timeline", None): lambda client, args: _print(client.get_dump_timeline(args.dump_index, limit=args.limit)),
+    ("search", None): lambda client, args: _print(client.search(args.query, scope=args.scope, limit=args.limit)),
+    ("diff", None): lambda client, args: _print(client.diff_dumps(args.index_a, args.index_b, reverse=args.reverse)),
 }
 
 
