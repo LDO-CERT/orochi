@@ -118,6 +118,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_pl_sdel.add_argument("dump_index")
     p_pl_sdel.add_argument("plugin")
     p_pl_sdel.add_argument("run_number", type=int)
+    p_pl_inst = pl_sub.add_parser("install", help="Admins: install a plugin archive from a public HTTPS URL")
+    p_pl_inst.add_argument("plugin_url")
+    p_pl_inst.add_argument("--os", default="Other", choices=["Windows", "Linux", "Mac", "Other"])
+    p_pl_inst.add_argument("--sha256")
+    p_pl_inst.add_argument("--sync", action="store_true", help="Wait for synchronous installation")
+    p_pl_up = pl_sub.add_parser("upload", help="Admins: upload and install a local plugin .zip archive")
+    p_pl_up.add_argument("zip_file")
+    p_pl_up.add_argument("--os", default="Other", choices=["Windows", "Linux", "Mac", "Other"])
+    p_pl_up.add_argument("--comment")
+    p_pl_up.add_argument("--disabled", action="store_true")
+    p_pl_up.add_argument("--async", dest="async_mode", action="store_true", help="Install in the background")
+    p_pl_en = pl_sub.add_parser("enable", help="Enable automatic execution of a plugin for your user")
+    p_pl_en.add_argument("plugin")
+    p_pl_dis = pl_sub.add_parser("disable", help="Disable automatic execution of a plugin for your user")
+    p_pl_dis.add_argument("plugin")
+    pl_sub.add_parser("sync", help="Admins: trigger background Volatility plugin synchronization")
 
     p_ta = sub.add_parser("task", help="Follow and manage the task queue")
     ta_sub = p_ta.add_subparsers(dest="subcommand", required=True)
@@ -266,6 +282,60 @@ def build_parser() -> argparse.ArgumentParser:
     p_rb_pur.add_argument("dump_index")
     p_rb_pur.add_argument("--yes", action="store_true", help="Confirm permanent deletion without prompting")
 
+    p_ru = sub.add_parser("rules", help="Manage unified detection rules")
+    ru_sub = p_ru.add_subparsers(dest="subcommand", required=True)
+    p_ru_list = ru_sub.add_parser("list", help="List visible detection rules")
+    p_ru_list.add_argument("--mode", choices=["triage", "watch", "hunt", "suppress"])
+    p_ru_list.add_argument("--engine", choices=["text", "yara", "sigma", "ioc", "suppression"])
+    ru_state = p_ru_list.add_mutually_exclusive_group()
+    ru_state.add_argument("--enabled", dest="enabled", action="store_true", default=None)
+    ru_state.add_argument("--disabled", dest="enabled", action="store_false")
+    p_ru_list.add_argument("--search")
+    p_ru_val = ru_sub.add_parser("validate", help="Validate a rule definition without saving")
+    p_ru_val.add_argument("engine", choices=["text", "yara", "sigma", "ioc", "suppression"])
+    p_ru_val.add_argument("definition", help="Rule text, or @file to read from disk")
+    p_ru_val.add_argument("--mode", default="watch", choices=["triage", "watch", "hunt", "suppress"])
+    p_ru_val.add_argument("--visibility", default="private", choices=["private", "team"])
+    p_ru_val.add_argument("--scope", default="global", choices=["global", "host", "case"])
+    p_ru_cr = ru_sub.add_parser("create", help="Create a detection rule")
+    p_ru_cr.add_argument("name")
+    p_ru_cr.add_argument("definition", help="Rule text, or @file to read from disk")
+    p_ru_cr.add_argument("--engine", default="text", choices=["text", "yara", "sigma", "ioc", "suppression"])
+    p_ru_cr.add_argument("--mode", default="watch", choices=["triage", "watch", "hunt", "suppress"])
+    p_ru_cr.add_argument("--description", default="")
+    p_ru_cr.add_argument("--visibility", default="private", choices=["private", "team"])
+    p_ru_cr.add_argument("--os", default="")
+    p_ru_cr.add_argument("--plugin-filter", default="*")
+    p_ru_cr.add_argument("--disabled", action="store_true")
+    p_ru_upd = ru_sub.add_parser("update", help="Update an existing detection rule")
+    p_ru_upd.add_argument("rule_id", type=int)
+    p_ru_upd.add_argument("--name")
+    p_ru_upd.add_argument("--description")
+    p_ru_upd.add_argument("--definition", help="Rule text, or @file to read from disk")
+    ru_upd_state = p_ru_upd.add_mutually_exclusive_group()
+    ru_upd_state.add_argument("--enabled", dest="enabled", action="store_true", default=None)
+    ru_upd_state.add_argument("--disabled", dest="enabled", action="store_false")
+    p_ru_upd.add_argument("--visibility", choices=["private", "team"])
+    p_ru_upd.add_argument("--plugin-filter")
+    p_ru_del = ru_sub.add_parser("delete", help="Delete a detection rule")
+    p_ru_del.add_argument("rule_id", type=int)
+    p_ru_hu = ru_sub.add_parser("hunt", help="Launch a retro-hunt from a detection rule")
+    p_ru_hu.add_argument("rule_id", type=int)
+
+    p_ex = sub.add_parser("export", help="Forward or export dumps and cases to external tools")
+    ex_sub = p_ex.add_subparsers(dest="subcommand", required=True)
+    p_ex_misp = ex_sub.add_parser("misp", help="Export a dump file or IOCs to MISP")
+    p_ex_misp.add_argument("dump_index")
+    p_ex_misp.add_argument("--filepath")
+    p_ex_misp.add_argument("--ioc-ids", nargs="*", type=int)
+    p_ex_misp.add_argument("--all-iocs", action="store_true")
+    p_ex_th = ex_sub.add_parser("thehive", help="Export a case to TheHive")
+    p_ex_th.add_argument("case_id", type=int)
+    p_ex_th.add_argument("--no-push", action="store_true", help="Build payload without pushing to TheHive")
+    p_ex_siem = ex_sub.add_parser("siem", help="Forward a case to the configured SIEM")
+    p_ex_siem.add_argument("case_id", type=int)
+    p_ex_siem.add_argument("--provider")
+
     return parser
 
 
@@ -336,11 +406,15 @@ def _triage_bulk(client: OrochiClient, args: argparse.Namespace) -> None:
     )
 
 
+def _read_text_or_file(value: str) -> str:
+    """Return ``value``, or the contents of the file when prefixed with ``@``."""
+    return Path(value[1:]).read_text(encoding="utf-8") if value.startswith("@") else value
+
+
 def _hunt_start(client: OrochiClient, args: argparse.Namespace) -> None:
-    query = Path(args.query[1:]).read_text(encoding="utf-8") if args.query.startswith("@") else args.query
     hunt = client.start_hunt(
         args.kind,
-        query,
+        _read_text_or_file(args.query),
         name=args.name,
         host_id=args.host_id,
         case_id=args.case_id,
@@ -421,6 +495,62 @@ def _recycle_purge(client: OrochiClient, args: argparse.Namespace) -> None:
     _print(client.purge_dump(args.dump_index, confirm=True))
 
 
+def _plugin_upload(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.upload_plugin(
+            args.zip_file,
+            operating_system=args.os,
+            comment=args.comment,
+            disabled=args.disabled,
+            async_mode=args.async_mode,
+        )
+    )
+
+
+def _rules_create(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.create_detection_rule(
+            args.name,
+            engine=args.engine,
+            mode=args.mode,
+            definition=_read_text_or_file(args.definition),
+            description=args.description,
+            visibility=args.visibility,
+            operating_system=args.os,
+            plugin_filter=args.plugin_filter,
+            enabled=not args.disabled,
+        )
+    )
+
+
+def _rules_update(client: OrochiClient, args: argparse.Namespace) -> None:
+    fields: dict[str, object] = {}
+    if args.name is not None:
+        fields["name"] = args.name
+    if args.description is not None:
+        fields["description"] = args.description
+    if args.definition is not None:
+        fields["definition"] = _read_text_or_file(args.definition)
+    if args.enabled is not None:
+        fields["enabled"] = args.enabled
+    if args.visibility is not None:
+        fields["visibility"] = args.visibility
+    if args.plugin_filter is not None:
+        fields["plugin_filter"] = args.plugin_filter
+    _print(client.update_detection_rule(args.rule_id, **fields))
+
+
+def _export_misp(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.export_dump_misp(
+            args.dump_index,
+            filepath=args.filepath,
+            ioc_ids=args.ioc_ids,
+            export_all_iocs=args.all_iocs,
+        )
+    )
+
+
 # Command and its action, as in build_parser
 COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
     ("upload", None): _upload,
@@ -454,6 +584,13 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("plugin", "snapshot-delete"): lambda client, args: _print(
         client.delete_plugin_run_snapshot(args.dump_index, args.plugin, args.run_number)
     ),
+    ("plugin", "install"): lambda client, args: _print(
+        client.install_plugin(args.plugin_url, operating_system=args.os, async_mode=not args.sync, sha256=args.sha256)
+    ),
+    ("plugin", "upload"): _plugin_upload,
+    ("plugin", "enable"): lambda client, args: _print(client.set_plugin_enabled(args.plugin, True)),
+    ("plugin", "disable"): lambda client, args: _print(client.set_plugin_enabled(args.plugin, False)),
+    ("plugin", "sync"): lambda client, args: _print(client.sync_plugins()),
     ("task", "list"): _task_list,
     ("task", "summary"): lambda client, args: _print(client.get_tasks_summary()),
     ("task", "show"): lambda client, args: _print(client.get_task(args.task_id)),
@@ -495,6 +632,25 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("recycle-bin", "delete"): _recycle_delete,
     ("recycle-bin", "restore"): lambda client, args: _print(client.restore_dump(args.dump_index)),
     ("recycle-bin", "purge"): _recycle_purge,
+    ("rules", "list"): lambda client, args: _print(
+        client.list_detection_rules(mode=args.mode, engine=args.engine, enabled=args.enabled, query=args.search)
+    ),
+    ("rules", "validate"): lambda client, args: _print(
+        client.validate_detection_rule(
+            args.engine,
+            _read_text_or_file(args.definition),
+            mode=args.mode,
+            visibility=args.visibility,
+            scope=args.scope,
+        )
+    ),
+    ("rules", "create"): _rules_create,
+    ("rules", "update"): _rules_update,
+    ("rules", "delete"): lambda client, args: _print(client.delete_detection_rule(args.rule_id)),
+    ("rules", "hunt"): lambda client, args: _print(client.hunt_detection_rule(args.rule_id)),
+    ("export", "misp"): _export_misp,
+    ("export", "thehive"): lambda client, args: _print(client.export_case_thehive(args.case_id, push=not args.no_push)),
+    ("export", "siem"): lambda client, args: _print(client.forward_case_siem(args.case_id, provider=args.provider)),
 }
 
 

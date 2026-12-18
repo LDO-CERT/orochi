@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import tracemalloc
+import zipfile
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from uuid import uuid4
 import pytest
 import requests
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client as DjangoTestClient
 from django.utils import timezone
 from guardian.shortcuts import assign_perm
 
@@ -94,6 +96,17 @@ def api(client, user, monkeypatch):
     monkeypatch.setattr("orochi.api.routers.dumps.index_f_and_f", lambda *args, **kwargs: None)
     session = requests.Session()
     session.mount("http://", DjangoAdapter(client))
+    return OrochiClient("http://orochi.test", session=session)
+
+
+@pytest.fixture
+def admin_api(admin, monkeypatch):
+    """Client of an Administrator with its own Django test session."""
+    dj_client = DjangoTestClient()
+    dj_client.force_login(admin)
+    monkeypatch.setattr("orochi.api.routers.dumps.index_f_and_f", lambda *args, **kwargs: None)
+    session = requests.Session()
+    session.mount("http://", DjangoAdapter(dj_client))
     return OrochiClient("http://orochi.test", session=session)
 
 
@@ -1007,3 +1020,221 @@ def test_cli_evidence_symbols_and_recycle_bin_commands(cli, api, tmp_path, monke
     monkeypatch.setattr("builtins.input", lambda prompt: "yes")
     cli("recycle-bin", "purge", "idx-1")
     assert calls == [("purge_dump", ("idx-1",), {"confirm": True})]
+
+
+def test_detection_rules_crud_validate_and_hunt(api, monkeypatch):
+    """Unified detection rules can be validated, created, listed, updated, hunted and deleted."""
+    assert api.validate_detection_rule("text", "powershell -enc")["valid"] is True
+
+    rule = api.create_detection_rule("PS Watch", engine="text", mode="watch", definition="powershell -enc")
+    assert rule["enabled"] is True
+
+    listed = api.list_detection_rules(engine="text", enabled=True, query="PS Watch")
+    assert [row["id"] for row in listed] == [rule["id"]]
+
+    updated = api.update_detection_rule(rule["id"], enabled=False, description="updated")
+    assert updated["enabled"] is False
+    assert updated["description"] == "updated"
+
+    monkeypatch.setattr(
+        "orochi.api.routers.detection_rules.launch_hunt_from_rule",
+        lambda owner, r: SimpleNamespace(pk=77, status="queued", hits_count=0),
+    )
+    hunted = api.hunt_detection_rule(rule["id"])
+    assert hunted == {"hunt_id": 77, "status": "queued", "hits_count": 0}
+
+    deleted = api.delete_detection_rule(rule["id"])
+    assert deleted == {"deleted": rule["id"]}
+    assert api.list_detection_rules(query="PS Watch") == []
+
+
+def test_plugin_admin_and_enable_disable(api, admin_api, user, result, tmp_path, monkeypatch):
+    """Users toggle automatic plugin execution; admins install, upload and sync plugins."""
+    api.set_plugin_enabled(PLUGIN, True)
+    assert UserPlugin.objects.get(user=user, plugin__name=PLUGIN).automatic is True
+    api.set_plugin_enabled(PLUGIN, False)
+    assert UserPlugin.objects.get(user=user, plugin__name=PLUGIN).automatic is False
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("demo.py", "x = 1\n")
+    zip_bytes = buf.getvalue()
+    zip_sha = hashlib.sha256(zip_bytes).hexdigest()
+
+    monkeypatch.setattr("orochi.api.routers.plugins.validate_public_https_url", lambda url: url)
+    monkeypatch.setattr(
+        "orochi.api.routers.plugins.requests.get",
+        lambda url, allow_redirects=True, timeout=120: SimpleNamespace(ok=True, content=zip_bytes),
+    )
+    monkeypatch.setattr(
+        "orochi.api.routers.plugins.process_plugin_installation",
+        lambda *args, **kwargs: ["custom.Demo"],
+    )
+
+    with pytest.raises(OrochiAPIError) as exc:
+        api.install_plugin("https://example.com/demo.zip", operating_system="Linux", async_mode=False, sha256=zip_sha)
+    assert exc.value.status_code == 403
+
+    installed = admin_api.install_plugin(
+        "https://example.com/demo.zip", operating_system="Linux", async_mode=False, sha256=zip_sha
+    )
+    assert installed["installed_plugins"] == ["custom.Demo"]
+
+    zip_path = tmp_path / "demo.zip"
+    zip_path.write_bytes(zip_bytes)
+    uploaded = admin_api.upload_plugin(zip_path, operating_system="Linux", comment="demo")
+    assert uploaded["installed_plugins"] == ["custom.Demo"]
+
+    monkeypatch.setattr(
+        "orochi.website.tasks.sync_volatility_plugins",
+        SimpleNamespace(enqueue=lambda: SimpleNamespace(id="sync-1")),
+    )
+    synced = admin_api.sync_plugins()
+    assert "sync-1" in synced["message"]
+
+
+def test_exports_misp_thehive_and_siem(api, user, dump, monkeypatch):
+    """MISP, TheHive and SIEM export endpoints receive the client parameters."""
+    assign_perm("website.can_see", user, dump)
+    ioc = DumpIOC.objects.create(
+        dump=dump,
+        ioc_type="ip",
+        value="93.184.216.34",
+        source_plugin="windows.netscan.NetScan",
+    )
+    case = api.create_case("Export Case")
+
+    misp_calls = []
+    monkeypatch.setattr(
+        "orochi.website.ioc.export_iocs_to_misp",
+        lambda d, iocs, u: (
+            misp_calls.append([i.pk for i in iocs])
+            or {"success": True, "message": "Exported", "event_id": 10, "exported_count": len(iocs)}
+        ),
+    )
+    misp_one = api.export_dump_misp(dump.index, ioc_ids=[ioc.pk])
+    assert misp_one["event_id"] == 10
+    misp_all = api.export_dump_misp(dump.index, export_all_iocs=True)
+    assert misp_all["exported_count"] == 1
+    assert misp_calls == [[ioc.pk], [ioc.pk]]
+
+    thehive_calls = []
+    monkeypatch.setattr(
+        "orochi.website.integrations.export_case_to_thehive",
+        lambda c, push=True, user=None: thehive_calls.append(push) or {"success": True, "case_id": "th-1"},
+    )
+    th_res = api.export_case_thehive(case["id"], push=False)
+    assert th_res == {"success": True, "case_id": "th-1"}
+    assert thehive_calls == [False]
+
+    siem_calls = []
+    monkeypatch.setattr(
+        "orochi.website.integrations.forward_case_to_siem",
+        lambda c, provider=None, user=None: siem_calls.append(provider) or {"success": True, "status_code": 200},
+    )
+    siem_res = api.forward_case_siem(case["id"], provider="splunk")
+    assert siem_res == {"success": True, "status_code": 200}
+    assert siem_calls == ["splunk"]
+
+
+def test_cli_admin_and_export_commands(cli, api, tmp_path, monkeypatch):
+    """Detection rule, plugin admin and export CLI commands reach their client methods."""
+    calls = []
+    for name in (
+        "list_detection_rules",
+        "validate_detection_rule",
+        "create_detection_rule",
+        "update_detection_rule",
+        "delete_detection_rule",
+        "hunt_detection_rule",
+        "install_plugin",
+        "upload_plugin",
+        "set_plugin_enabled",
+        "sync_plugins",
+        "export_dump_misp",
+        "export_case_thehive",
+        "forward_case_siem",
+    ):
+        monkeypatch.setattr(api, name, lambda *args, _name=name, **kwargs: calls.append((_name, args, kwargs)) or {})
+
+    def_file = tmp_path / "rule.txt"
+    def_file.write_text("powershell -enc", encoding="utf-8")
+
+    cli("rules", "list", "--mode", "watch", "--engine", "text", "--enabled", "--search", "ps")
+    cli("rules", "validate", "text", f"@{def_file}", "--mode", "hunt", "--visibility", "team", "--scope", "case")
+    cli(
+        "rules",
+        "create",
+        "MyRule",
+        f"@{def_file}",
+        "--engine",
+        "text",
+        "--mode",
+        "watch",
+        "--description",
+        "desc",
+        "--visibility",
+        "team",
+        "--os",
+        "Windows",
+        "--plugin-filter",
+        "*cmdline*",
+        "--disabled",
+    )
+    cli("rules", "update", "5", "--name", "Renamed", "--definition", f"@{def_file}", "--disabled")
+    cli("rules", "delete", "5")
+    cli("rules", "hunt", "5")
+    cli("plugin", "install", "https://example.com/p.zip", "--os", "Linux", "--sha256", "abc", "--sync")
+    cli("plugin", "upload", "p.zip", "--os", "Windows", "--comment", "c", "--disabled", "--async")
+    cli("plugin", "enable", PLUGIN)
+    cli("plugin", "disable", PLUGIN)
+    cli("plugin", "sync")
+    cli("export", "misp", "idx-1", "--ioc-ids", "1", "2", "--all-iocs")
+    cli("export", "thehive", "9", "--no-push")
+    cli("export", "siem", "9", "--provider", "elastic")
+
+    assert calls == [
+        ("list_detection_rules", (), {"mode": "watch", "engine": "text", "enabled": True, "query": "ps"}),
+        (
+            "validate_detection_rule",
+            ("text", "powershell -enc"),
+            {"mode": "hunt", "visibility": "team", "scope": "case"},
+        ),
+        (
+            "create_detection_rule",
+            ("MyRule",),
+            {
+                "engine": "text",
+                "mode": "watch",
+                "definition": "powershell -enc",
+                "description": "desc",
+                "visibility": "team",
+                "operating_system": "Windows",
+                "plugin_filter": "*cmdline*",
+                "enabled": False,
+            },
+        ),
+        (
+            "update_detection_rule",
+            (5,),
+            {"name": "Renamed", "definition": "powershell -enc", "enabled": False},
+        ),
+        ("delete_detection_rule", (5,), {}),
+        ("hunt_detection_rule", (5,), {}),
+        (
+            "install_plugin",
+            ("https://example.com/p.zip",),
+            {"operating_system": "Linux", "async_mode": False, "sha256": "abc"},
+        ),
+        (
+            "upload_plugin",
+            ("p.zip",),
+            {"operating_system": "Windows", "comment": "c", "disabled": True, "async_mode": True},
+        ),
+        ("set_plugin_enabled", (PLUGIN, True), {}),
+        ("set_plugin_enabled", (PLUGIN, False), {}),
+        ("sync_plugins", (), {}),
+        ("export_dump_misp", ("idx-1",), {"filepath": None, "ioc_ids": [1, 2], "export_all_iocs": True}),
+        ("export_case_thehive", (9,), {"push": False}),
+        ("forward_case_siem", (9,), {"provider": "elastic"}),
+    ]

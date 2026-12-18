@@ -681,3 +681,155 @@ class OrochiClient:
         if not confirm:
             raise ValueError("Pass confirm=True to permanently delete a dump and its files.")
         return self._request("DELETE", f"/api/dumps/{dump_index}/purge").json()
+
+    # ------------------------------------------------------------------ detection rules, plugins and exports
+
+    def list_detection_rules(
+        self,
+        *,
+        mode: str | None = None,
+        engine: str | None = None,
+        enabled: bool | None = None,
+        query: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Visible detection rules, optionally filtered by mode, engine, enabled state or text."""
+        params: dict[str, Any] = {}
+        if mode:
+            params["mode"] = mode
+        if engine:
+            params["engine"] = engine
+        if enabled is not None:
+            params["enabled"] = str(enabled).lower()
+        if query:
+            params["q"] = query
+        return self._request("GET", "/api/detection-rules/", params=params or None).json()
+
+    def validate_detection_rule(
+        self,
+        engine: str,
+        definition: str = "",
+        *,
+        mode: str = "watch",
+        visibility: str = "private",
+        scope: str = "global",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Validate a detection rule definition without saving it."""
+        body = {
+            "engine": engine,
+            "mode": mode,
+            "definition": definition,
+            "visibility": visibility,
+            "scope": scope,
+            "config": config or {},
+        }
+        return self._request("POST", "/api/detection-rules/validate", json=body).json()
+
+    def create_detection_rule(
+        self,
+        name: str,
+        *,
+        engine: str = "text",
+        mode: str = "watch",
+        definition: str = "",
+        **fields: Any,
+    ) -> dict[str, Any]:
+        """Create a detection rule (``visibility``, ``operating_system``, ``plugin_filter``, ``config``...)."""
+        body = {"name": name, "engine": engine, "mode": mode, "definition": definition, **fields}
+        return self._request("POST", "/api/detection-rules/", json=body).json()
+
+    def update_detection_rule(self, rule_id: int, **fields: Any) -> dict[str, Any]:
+        """Update fields of a detection rule you own or manage."""
+        return self._request("PATCH", f"/api/detection-rules/{rule_id}", json=fields).json()
+
+    def delete_detection_rule(self, rule_id: int) -> dict[str, Any]:
+        """Delete a detection rule you own or manage."""
+        return self._request("DELETE", f"/api/detection-rules/{rule_id}").json()
+
+    def hunt_detection_rule(self, rule_id: int) -> dict[str, Any]:
+        """Launch a background retro-hunt from an existing text, YARA or Sigma detection rule."""
+        return self._request("POST", f"/api/detection-rules/{rule_id}/hunt").json()
+
+    def install_plugin(
+        self,
+        plugin_url: str,
+        *,
+        operating_system: str = "Other",
+        async_mode: bool = True,
+        sha256: str | None = None,
+    ) -> dict[str, Any]:
+        """Superusers/admins: download and install a custom plugin archive from a public HTTPS URL."""
+        body = {
+            "plugin_url": plugin_url,
+            "operating_system": operating_system,
+            "async_mode": async_mode,
+            "sha256": sha256,
+        }
+        return self._request("POST", "/api/plugins/install", json=body).json()
+
+    def upload_plugin(
+        self,
+        zip_path: str | Path,
+        *,
+        operating_system: str = "Other",
+        comment: str | None = None,
+        disabled: bool = False,
+        local_dump: bool = False,
+        vt_check: bool = False,
+        clamav_check: bool = False,
+        regipy_check: bool = False,
+        maxmind_check: bool = False,
+        async_mode: bool = False,
+    ) -> dict[str, Any]:
+        """Admins: upload and install a custom Volatility plugin ``.zip`` archive."""
+        path = Path(zip_path)
+        data = {
+            "operating_system": operating_system,
+            "disabled": str(disabled).lower(),
+            "local_dump": str(local_dump).lower(),
+            "vt_check": str(vt_check).lower(),
+            "clamav_check": str(clamav_check).lower(),
+            "regipy_check": str(regipy_check).lower(),
+            "maxmind_check": str(maxmind_check).lower(),
+            "async_mode": str(async_mode).lower(),
+        }
+        if comment is not None:
+            data["comment"] = comment
+        with path.open("rb") as fh:
+            resp = self._request(
+                "POST",
+                "/api/plugins/upload",
+                data=data,
+                files={"plugin_file": (path.name, fh, "application/zip")},
+            )
+        return resp.json()
+
+    def set_plugin_enabled(self, plugin_name: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable automatic execution of a plugin for the current user."""
+        flag = "true" if enabled else "false"
+        return self._request("POST", f"/api/plugins/{plugin_name}/enable/{flag}").json()
+
+    def sync_plugins(self) -> dict[str, Any]:
+        """Admins: trigger background synchronization of Volatility plugins."""
+        return self._request("POST", "/api/plugins/sync").json()
+
+    def export_dump_misp(
+        self,
+        dump_index: str,
+        *,
+        filepath: str | None = None,
+        ioc_ids: list[int] | None = None,
+        export_all_iocs: bool = False,
+    ) -> dict[str, Any]:
+        """Export an extracted file or extracted IOCs of a dump to MISP."""
+        body = {"filepath": filepath, "ioc_ids": ioc_ids, "export_all_iocs": export_all_iocs}
+        return self._request("POST", f"/api/dumps/{dump_index}/export-misp", json=body).json()
+
+    def export_case_thehive(self, case_id: int, *, push: bool = True) -> dict[str, Any]:
+        """Export a case, its findings and IOCs to TheHive (or preview when ``push=False``)."""
+        return self._request("POST", f"/api/cases/{case_id}/export/thehive", params={"push": str(push).lower()}).json()
+
+    def forward_case_siem(self, case_id: int, *, provider: str | None = None) -> dict[str, Any]:
+        """Forward case findings, timeline summary and IOCs to the configured SIEM."""
+        params = {"provider": provider} if provider else None
+        return self._request("POST", f"/api/cases/{case_id}/siem/forward", params=params).json()

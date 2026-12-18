@@ -34,7 +34,7 @@ orochi-cli status <dump_index> --plugin windows.pslist.PsList
 orochi-cli export-report 1 --format markdown -o report.md
 ```
 
-## Investigation results, case work, evidence and symbols (0.4.0)
+## Investigation results, case work, evidence, admin and exports (0.4.0)
 
 See also the end-to-end walkthrough in [examples/orochi_client.ipynb](../../examples/orochi_client.ipynb).
 
@@ -75,9 +75,18 @@ client.restore_dump(dump["index"])
 # Permanent deletion must be explicit:
 # client.purge_dump(dump["index"], confirm=True)
 # client.delete_dump(dump["index"], permanent=True)
+
+# Detection rules, plugin administration and external exports
+client.validate_detection_rule("text", "powershell -enc")
+rule = client.create_detection_rule("PS Watch", engine="text", mode="watch", definition="powershell -enc")
+client.hunt_detection_rule(rule["id"])
+client.set_plugin_enabled("windows.pslist.PsList", True)
+client.export_dump_misp(dump["index"], export_all_iocs=True)
+client.export_case_thehive(case["id"], push=False)
+client.forward_case_siem(case["id"])
 ```
 
-Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`.
+Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`, `list_detection_rules`, `update_detection_rule`, `delete_detection_rule`, `install_plugin`, `upload_plugin`, `sync_plugins`.
 
 ```bash
 orochi-cli iocs scan <dump_index>
@@ -99,6 +108,8 @@ orochi-cli integrity checks <dump_index>
 orochi-cli integrity verify <dump_index>
 orochi-cli plugin runs <dump_index> windows.pslist.PsList
 orochi-cli plugin snapshot-download <dump_index> windows.pslist.PsList 1 -o run1.jsonl.gz
+orochi-cli plugin enable windows.pslist.PsList
+orochi-cli plugin sync
 orochi-cli symbols diagnosis <dump_index>
 orochi-cli symbols auto-resolve <dump_index>
 orochi-cli symbols retry <dump_index>
@@ -106,6 +117,12 @@ orochi-cli recycle-bin list
 orochi-cli recycle-bin delete <dump_index>
 orochi-cli recycle-bin restore <dump_index>
 orochi-cli recycle-bin purge <dump_index> --yes
+orochi-cli rules validate text "powershell -enc"
+orochi-cli rules create "PS Watch" "powershell -enc"
+orochi-cli rules hunt 1
+orochi-cli export misp <dump_index> --all-iocs
+orochi-cli export thehive 1 --no-push
+orochi-cli export siem 1
 ```
 
 ## Dumps, cases, plugins and the task queue (0.3.0)

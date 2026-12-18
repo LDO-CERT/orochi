@@ -56,7 +56,7 @@ def test_python_client_package_imports_and_cli_parser_works():
     assert args.playbook_id == "win_malware_quick"
 
 
-def test_python_client_paths_resolve_to_real_api_routes():
+def test_python_client_paths_resolve_to_real_api_routes(tmp_path):
     """Every URL the client builds must resolve to a route of this API (a typo there is a 404 for users)."""
     from unittest.mock import MagicMock
 
@@ -141,6 +141,22 @@ def test_python_client_paths_resolve_to_real_api_routes():
     c.delete_dump(idx)
     c.restore_dump(idx)
     c.purge_dump(idx, confirm=True)
+    # 0.4.0 administration and exports
+    c.list_detection_rules()
+    c.validate_detection_rule("text", "x")
+    c.create_detection_rule("r", definition="x")
+    c.update_detection_rule(1, enabled=False)
+    c.delete_detection_rule(1)
+    c.hunt_detection_rule(1)
+    c.install_plugin("https://example.com/p.zip")
+    plugin_zip = tmp_path / "p.zip"
+    plugin_zip.write_bytes(b"zip")
+    c.upload_plugin(plugin_zip)
+    c.set_plugin_enabled("windows.pslist.PsList", True)
+    c.sync_plugins()
+    c.export_dump_misp(idx, export_all_iocs=True)
+    c.export_case_thehive(1)
+    c.forward_case_siem(1)
     for method, path in seen:
         try:
             resolve(path.split("?")[0])
