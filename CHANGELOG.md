@@ -2,6 +2,11 @@
 <details open>
   <summary><b>OROCHI 2.8.6</b></summary>
 
+  ### Python Client & CLI (#1710)
+  * **`orochi-client` `0.4.0` & `orochi-cli` full API coverage**: added investigation commands (`iocs`, `network`, `process-tree`, `timeline`, global search, temporal dump `diff`), case collaboration (`notes`, `timeline`, `graph`, `promote_finding`), evidence integrity & recovery (`verify`, `snapshots`, `symbols`, `recycle bin` with explicit confirmation), unified detection rules (`CRUD`/`validate`/`hunt`), plugin administration (`install`/`upload`/`enable`/`disable`/`sync`), MISP/TheHive/SIEM exports, and CTF management (categories, objectives, scenario import/export, leaderboard).
+  * **Paginated plugin rows endpoint**: added `GET /api/dumps/{pk}/plugin/{plugin_name}/rows` (and client/CLI integration) to stream large Volatility result tables without loading all rows at once.
+  * **Notebooks & CI**: added `examples/orochi_client.ipynb`, updated existing notebooks (`examples/dump.ipynb`, `examples/rule.ipynb`, `examples/custom_rule.ipynb`), and added `Check orochi-client packaging` plus client checks in CI.
+
   ### Interface & Localization (#1711)
   * **Bilingual EN / IT interface foundation**: added Django `LocaleMiddleware` language configuration (`en`, `it`), `JavaScriptCatalog` (`/jsi18n/`), dynamic `<html lang>`, CSP-safe `EN`/`IT` switcher in both the authenticated user menu and login top bar, Docker/CI `compilemessages` integration, and initial Italian translation of the global navigation chrome and Hosts pages.
 
