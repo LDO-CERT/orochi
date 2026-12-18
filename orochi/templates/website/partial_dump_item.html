@@ -1,4 +1,4 @@
-{% load custom_tags %}
+{% load i18n custom_tags %}
 <li class="group">
     <form action="#">
         {% csrf_token %}
@@ -26,7 +26,7 @@
                     <i class="fas fa-robot text-zinc-400"></i>
                     {% endif %}
                 </div>
-                <abbr title="{{dump.name}}{% if dump.host_name %} [Host: {{ dump.host_name }}]{% endif %}" class="dump_title text-xs font-medium text-zinc-700 dark:text-zinc-200 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors truncate no-underline block w-full max-w-[140px]">
+                <abbr title="{{dump.name}}{% if dump.host_name %} [{% trans 'Host' %}: {{ dump.host_name }}]{% endif %}" class="dump_title text-xs font-medium text-zinc-700 dark:text-zinc-200 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors truncate no-underline block w-full max-w-[140px]">
                     {{dump.name|truncatechars:35}}
                     {% if show_folder_badge and dump.folder %}
                     <span class="text-[9px] text-zinc-400 dark:text-zinc-400 block truncate">
@@ -37,20 +37,20 @@
                     {% endif %}
                 </abbr>
                 {% if dump.risk_score > 0 %}
-                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 {% if dump.risk_score >= 75 %}bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300{% elif dump.risk_score >= 50 %}bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300{% elif dump.risk_score >= 25 %}bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300{% else %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300{% endif %}" title="Forensic Risk Score: {{ dump.risk_score }}/100">
+                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 {% if dump.risk_score >= 75 %}bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300{% elif dump.risk_score >= 50 %}bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300{% elif dump.risk_score >= 25 %}bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300{% else %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300{% endif %}" title="{% blocktrans with score=dump.risk_score %}Forensic Risk Score: {{ score }}/100{% endblocktrans %}">
                     <i class="fa-solid fa-shield-virus mr-0.5 text-[8px]"></i>{{ dump.risk_score }}
                 </span>
                 {% endif %}
                 {% if dump.status == 6 %}
-                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/50 cursor-pointer" data-action="openModal" hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}" hx-target="#orochi-modal-content" hx-swap="innerHTML" title="Missing symbols: Click to launch Smart Symbol Assistant">
-                    <i class="fa fa-wand-magic-sparkles mr-1 text-[8px] text-amber-500"></i> Symbols
+                <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/50 cursor-pointer" data-action="openModal" hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}" hx-target="#orochi-modal-content" hx-swap="innerHTML" title="{% trans 'Missing symbols: Click to launch Smart Symbol Assistant' %}">
+                    <i class="fa fa-wand-magic-sparkles mr-1 text-[8px] text-amber-500"></i> {% trans "Symbols" %}
                 </span>
                 {% endif %}
             </label>
 
             <!-- Actions Menu -->
             <div class="relative group/dropdown ml-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" style="overflow: visible;">
-                <button type="button" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded transition-colors" data-toggle="tooltip" data-placement="top" title="Actions">
+                <button type="button" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded transition-colors" data-toggle="tooltip" data-placement="top" title="{% trans 'Actions' %}">
                     <i class="fas fa-ellipsis-vertical px-1 text-xs"></i>
                 </button>
                 <div class="absolute right-0 mt-1 w-48 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl opacity-0 invisible group-hover/dropdown:opacity-100 group-hover/dropdown:visible transition-all z-50">
@@ -59,17 +59,17 @@
                         {% if dump.status == 1 or dump.status == 3 %}
                         <li>
                             <a href="{% url 'website:dump_narrative' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
-                                <i class="fa-solid fa-wand-magic-sparkles w-4 text-purple-500 mr-2 text-xs"></i> AI Narrative
+                                <i class="fa-solid fa-wand-magic-sparkles w-4 text-purple-500 mr-2 text-xs"></i> {% trans "AI Narrative" %}
                             </a>
                         </li>
                         <li>
                             <a href="{% url 'website:dump_secrets' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
-                                <i class="fas fa-key w-4 text-amber-500 mr-2 text-xs"></i> Secrets Hub
+                                <i class="fas fa-key w-4 text-amber-500 mr-2 text-xs"></i> {% trans "Secrets Hub" %}
                             </a>
                         </li>
                         <li>
                             <a href="{% url 'website:dump_triage' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
-                                <i class="fas fa-shield-virus w-4 text-rose-500 mr-2 text-xs"></i> Triage & Risk
+                                <i class="fas fa-shield-virus w-4 text-rose-500 mr-2 text-xs"></i> {% trans "Triage & Risk" %}
                             </a>
                         </li>
                         <li>
@@ -77,22 +77,22 @@
                                hx-get="{% url 'website:dump_playbooks' dump.index %}"
                                hx-target="#orochi-modal-content" hx-swap="innerHTML"
                                data-action="openModal">
-                                <i class="fa-solid fa-play w-4 text-indigo-500 mr-2 text-xs"></i> Auto-Triage Playbooks
+                                <i class="fa-solid fa-play w-4 text-indigo-500 mr-2 text-xs"></i> {% trans "Auto-Triage Playbooks" %}
                             </a>
                         </li>
                         <li>
                             <a href="{% url 'website:dump_iocs' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
-                                <i class="fa-solid fa-crosshairs w-4 text-rose-500 mr-2 text-xs"></i> IOC Hub
+                                <i class="fa-solid fa-crosshairs w-4 text-rose-500 mr-2 text-xs"></i> {% trans "IOC Hub" %}
                             </a>
                         </li>
                         <li>
                             <a href="{% url 'website:dump_process_tree' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
-                                <i class="fa-solid fa-sitemap w-4 text-emerald-500 mr-2 text-xs"></i> Process Tree
+                                <i class="fa-solid fa-sitemap w-4 text-emerald-500 mr-2 text-xs"></i> {% trans "Process Tree" %}
                             </a>
                         </li>
                         <li>
                             <a href="{% url 'website:dump_network' dump.index %}" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors">
-                                <i class="fa-solid fa-network-wired w-4 text-cyan-500 mr-2 text-xs"></i> Network Graph & Map
+                                <i class="fa-solid fa-network-wired w-4 text-cyan-500 mr-2 text-xs"></i> {% trans "Network Graph & Map" %}
                             </a>
                         </li>
                         {% endif %}
@@ -103,7 +103,7 @@
                                 hx-get="{% url 'website:hex_view' dump.index %}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
                                 data-action="openModal">
-                                <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> Hex View
+                                <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> {% trans "Hex View" %}
                             </a>
                         </li>
                         {% endif %}
@@ -112,7 +112,7 @@
                                 hx-get="{% url 'website:index_info' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
                                 data-action="openModal">
-                                <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> Info
+                                <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> {% trans "Info" %}
                             </a>
                         </li>
                         {% if not request.user|has_group:"ReadOnly" %}
@@ -122,7 +122,7 @@
                                 hx-get="{% url 'website:index_edit' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
                                 data-action="openModal">
-                                <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> Edit
+                                <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> {% trans "Edit" %}
                             </a>
                         </li>
                         {% endif %}
@@ -132,14 +132,14 @@
                                 hx-post="{% url 'api:dump_verify_integrity' pk=dump.index %}" hx-swap="none"
                                 hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                                 data-htmx-feedback="verify-integrity">
-                                <i class="fas fa-fingerprint w-4 text-emerald-500 mr-2 text-xs"></i> Verify Integrity
+                                <i class="fas fa-fingerprint w-4 text-emerald-500 mr-2 text-xs"></i> {% trans "Verify Integrity" %}
                             </a>
                         </li>
                         {% endif %}
                         {% if request.user|has_role:"Analyst" %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors remove-index" data-index="{{dump.index}}">
-                                <i class="fas fa-trash w-4 text-rose-500 mr-2 text-xs"></i> Delete
+                                <i class="fas fa-trash w-4 text-rose-500 mr-2 text-xs"></i> {% trans "Delete" %}
                             </a>
                         </li>
                         {% endif %}
@@ -149,7 +149,7 @@
                                 hx-get="{% url 'website:banner_symbols' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
                                 data-action="openModal">
-                                <i class="fa fa-wand-magic-sparkles w-4 text-amber-500 mr-2 text-xs"></i> Smart Symbol Assistant
+                                <i class="fa fa-wand-magic-sparkles w-4 text-amber-500 mr-2 text-xs"></i> {% trans "Smart Symbol Assistant" %}
                             </a>
                         </li>
                         {% endif %}
@@ -157,32 +157,32 @@
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-get="{% url 'api:reload_symbols' pk=dump.index %}"
-                                hx-confirm="Are you sure you want to reload symbols?"
+                                hx-confirm="{% trans 'Are you sure you want to reload symbols?' %}"
                                 hx-swap="none"
                                 data-htmx-feedback="reload-symbols">
-                                <i class="fas fa-arrows-rotate w-4 text-blue-500 mr-2 text-xs"></i> Reload Symbols
+                                <i class="fas fa-arrows-rotate w-4 text-blue-500 mr-2 text-xs"></i> {% trans "Reload Symbols" %}
                             </a>
                         </li>
                         {% elif dump.status == 2 %}
                         <li>
                             <span class="flex items-center px-3 py-1.5 text-amber-500 text-xs">
-                                <i class="fas fa-file-zipper animate-pulse w-4 mr-2"></i> Unzipping...
+                                <i class="fas fa-file-zipper animate-pulse w-4 mr-2"></i> {% trans "Unzipping..." %}
                             </span>
                         </li>
                         {% elif dump.status == 5 %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors error-index btn-log" data-log="{{dump.description}}">
-                                <i class="fas fa-triangle-exclamation w-4 text-rose-500 mr-2 text-xs"></i> View Error
+                                <i class="fas fa-triangle-exclamation w-4 text-rose-500 mr-2 text-xs"></i> {% trans "View Error" %}
                             </a>
                         </li>
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                                 hx-post="/api/tasks/dump_{{ dump.index }}/retry"
                                 hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-                                hx-confirm="Process this dump again from the start?"
+                                hx-confirm="{% trans 'Process this dump again from the start?' %}"
                                 hx-swap="none"
                                 data-htmx-feedback="retry-dump">
-                                <i class="fas fa-rotate-right w-4 text-blue-500 mr-2 text-xs"></i> Retry Processing
+                                <i class="fas fa-rotate-right w-4 text-blue-500 mr-2 text-xs"></i> {% trans "Retry Processing" %}
                             </a>
                         </li>
                         {% elif dump.status == 3 %}
@@ -192,7 +192,7 @@
                                 hx-get="{% url 'website:index_restart' %}?index={{dump.index}}"
                                 hx-target="#orochi-modal-content" hx-swap="innerHTML"
                                 data-action="openModal">
-                                <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> Restart Auto Plugin
+                                <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> {% trans "Restart Auto Plugin" %}
                             </a>
                         </li>
                         {% endif %}
@@ -201,7 +201,7 @@
                         {% if dump.status != 2 %}
                         <li>
                             <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors download_obj download-index" data-path="{{dump.filename}}">
-                                <i class="fas fa-file-arrow-down w-4 text-zinc-400 mr-2 text-xs"></i> Download Dump
+                                <i class="fas fa-file-arrow-down w-4 text-zinc-400 mr-2 text-xs"></i> {% trans "Download Dump" %}
                             </a>
                         </li>
                         {% endif %}

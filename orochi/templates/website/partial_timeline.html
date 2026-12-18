@@ -1,4 +1,4 @@
-{% load static %}
+{% load static i18n %}
 
 <!-- ========================================================================= -->
 <!-- TIMESKETCH-LIKE NAVIGABLE TIMELINE STREAM                                  -->
@@ -13,10 +13,10 @@
             </div>
             <div>
                 <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">Forensic Timeline Stream</h3>
+                    <h3 class="text-sm font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">{% trans "Forensic Timeline Stream" %}</h3>
                 </div>
                 <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Replaying forensic activity in chronological sequence with relative delta intervals &amp; categorized metadata.
+                    {% trans "Replaying forensic activity in chronological sequence with relative delta intervals &amp; categorized metadata." %}
                 </div>
             </div>
         </div>
@@ -29,21 +29,21 @@
                         onclick="switchTimelineView('stream')"
                         class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-xs cursor-pointer bg-blue-600 text-white">
                     <i class="fa-solid fa-bars-staggered"></i>
-                    <span>Timeline Stream</span>
+                    <span>{% trans "Timeline Stream" %}</span>
                 </button>
                 <button type="button"
                         id="btn-timeline-scatter-view"
                         onclick="switchTimelineView('scatter')"
                         class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white">
                     <i class="fa-solid fa-chart-line"></i>
-                    <span>Scatter &amp; Swimlanes</span>
+                    <span>{% trans "Scatter &amp; Swimlanes" %}</span>
                 </button>
                 <button type="button"
                         id="btn-timeline-grid-view"
                         onclick="switchTimelineView('grid')"
                         class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white">
                     <i class="fa-solid fa-table-cells"></i>
-                    <span>Tabular Grid</span>
+                    <span>{% trans "Tabular Grid" %}</span>
                 </button>
             </div>
 
@@ -53,32 +53,32 @@
                         onclick="toggleTimelineExportMenu()"
                         class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 shadow-2xs transition cursor-pointer">
                     <i class="fa-solid fa-download text-blue-500"></i>
-                    <span>Export</span>
+                    <span>{% trans "Export" %}</span>
                     <i class="fa-solid fa-chevron-down text-[10px] ml-0.5 text-zinc-400"></i>
                 </button>
                 <div id="timeline-export-menu"
                      class="hidden absolute right-0 z-50 mt-1.5 w-56 origin-top-right rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shadow-lg py-1.5 divide-y divide-zinc-100 dark:divide-zinc-700/60">
                     <div class="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                        Client-Side Forensic Export
+                        {% trans "Client-Side Forensic Export" %}
                     </div>
                     <div class="py-1">
                         <button type="button"
                                 onclick="exportTimeline('csv')"
                                 class="w-full text-left px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 flex items-center gap-2.5 cursor-pointer">
                             <i class="fa-solid fa-file-csv text-emerald-500 w-4"></i>
-                            <span>Export Filtered CSV</span>
+                            <span>{% trans "Export Filtered CSV" %}</span>
                         </button>
                         <button type="button"
                                 onclick="exportTimeline('bodyfile')"
                                 class="w-full text-left px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 flex items-center gap-2.5 cursor-pointer">
                             <i class="fa-solid fa-file-lines text-blue-500 w-4"></i>
-                            <span>Export BodyFile v3</span>
+                            <span>{% trans "Export BodyFile v3" %}</span>
                         </button>
                         <button type="button"
                                 onclick="exportTimeline('jsonl')"
                                 class="w-full text-left px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 flex items-center gap-2.5 cursor-pointer">
                             <i class="fa-solid fa-code text-purple-500 w-4"></i>
-                            <span>Export Timesketch JSONL</span>
+                            <span>{% trans "Export Timesketch JSONL" %}</span>
                         </button>
                     </div>
                 </div>
@@ -90,45 +90,45 @@
     {% if timeline_feed.stats %}
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div class="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800/90 shadow-2xs">
-            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">Total Events</div>
+            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{% trans "Total Events" %}</div>
             <div class="text-xl font-extrabold text-zinc-900 dark:text-white mt-1 flex items-baseline gap-1.5">
                 <span>{{ timeline_feed.stats.total_events }}</span>
-                <span class="text-[11px] font-normal text-zinc-400">items</span>
+                <span class="text-[11px] font-normal text-zinc-400">{% trans "items" %}</span>
             </div>
             {% if timeline_feed.stats.invalid_dates %}
-            <div class="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5" title="Pre-1970 timestamps (null or corrupt FILETIME), listed after the dated events and left out of the histogram">{{ timeline_feed.stats.invalid_dates }} without valid date</div>
+            <div class="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5" title="{% trans 'Pre-1970 timestamps (null or corrupt FILETIME), listed after the dated events and left out of the histogram' %}">{% blocktrans with count=timeline_feed.stats.invalid_dates %}{{ count }} without valid date{% endblocktrans %}</div>
             {% endif %}
         </div>
         <div class="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800/90 shadow-2xs">
-            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">Timespan</div>
+            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{% trans "Timespan" %}</div>
             <div class="text-xl font-extrabold text-blue-600 dark:text-blue-400 mt-1">
                 {{ timeline_feed.stats.timespan_display }}
             </div>
         </div>
         <div class="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800/90 shadow-2xs">
-            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">First Event</div>
+            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{% trans "First Event" %}</div>
             <div class="text-xs font-bold text-zinc-800 dark:text-zinc-200 mt-2 font-mono truncate" title="{{ timeline_feed.stats.earliest_date }}">
                 {{ timeline_feed.stats.earliest_date|default:"N/A" }}
             </div>
         </div>
         <div class="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800/90 shadow-2xs">
-            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">Last Event</div>
+            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{% trans "Last Event" %}</div>
             <div class="text-xs font-bold text-zinc-800 dark:text-zinc-200 mt-2 font-mono truncate" title="{{ timeline_feed.stats.latest_date }}">
                 {{ timeline_feed.stats.latest_date|default:"N/A" }}
             </div>
         </div>
         <div class="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800/90 shadow-2xs">
-            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">Peak Velocity</div>
+            <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{% trans "Peak Velocity" %}</div>
             <div class="text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-1 flex items-baseline gap-1.5">
                 <span>{{ timeline_feed.stats.max_density }}</span>
-                <span class="text-[11px] font-normal text-zinc-400">evt/slice</span>
+                <span class="text-[11px] font-normal text-zinc-400">{% trans "evt/slice" %}</span>
             </div>
         </div>
         <div class="p-3.5 rounded-xl border {% if timeline_feed.stats.threat_count %}border-rose-300 dark:border-rose-800/80 bg-rose-50/40 dark:bg-rose-950/30{% else %}border-zinc-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800/90{% endif %} shadow-2xs col-span-2 sm:col-span-1">
-            <div class="text-[11px] font-semibold {% if timeline_feed.stats.threat_count %}text-rose-600 dark:text-rose-400{% else %}text-zinc-500 dark:text-zinc-400{% endif %} uppercase tracking-wider" title="Events naming the PID of a process with triage findings or secrets">Linked to findings</div>
+            <div class="text-[11px] font-semibold {% if timeline_feed.stats.threat_count %}text-rose-600 dark:text-rose-400{% else %}text-zinc-500 dark:text-zinc-400{% endif %} uppercase tracking-wider" title="{% trans 'Events naming the PID of a process with triage findings or secrets' %}">{% trans "Linked to findings" %}</div>
             <div class="text-xl font-extrabold {% if timeline_feed.stats.threat_count %}text-rose-600 dark:text-rose-400{% else %}text-zinc-700 dark:text-zinc-300{% endif %} mt-1 flex items-baseline gap-1.5">
                 <span>{{ timeline_feed.stats.threat_count|default:"0" }}</span>
-                <span class="text-[11px] font-normal {% if timeline_feed.stats.threat_count %}text-rose-400{% else %}text-zinc-400{% endif %}">events</span>
+                <span class="text-[11px] font-normal {% if timeline_feed.stats.threat_count %}text-rose-400{% else %}text-zinc-400{% endif %}">{% trans "events" %}</span>
             </div>
         </div>
     </div>
@@ -140,22 +140,22 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div class="flex items-center gap-2">
                 <i class="fa-solid fa-chart-simple text-blue-500"></i>
-                <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">Activity Density &amp; Velocity Histogram</h4>
-                <span class="text-[11px] text-zinc-500 dark:text-zinc-400 hidden sm:inline">&bull; Click any bar to isolate timeline slice</span>
+                <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">{% trans "Activity Density &amp; Velocity Histogram" %}</h4>
+                <span class="text-[11px] text-zinc-500 dark:text-zinc-400 hidden sm:inline">&bull; {% trans "Click any bar to isolate timeline slice" %}</span>
             </div>
             <div class="flex items-center gap-1.5">
-                <span class="text-[11px] font-medium text-zinc-400 mr-1">Zoom:</span>
+                <span class="text-[11px] font-medium text-zinc-400 mr-1">{% trans "Zoom:" %}</span>
                 <button type="button" onclick="resetTimelineTimeFilter()" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700/60 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 transition cursor-pointer">
-                    All
+                    {% trans "All" %}
                 </button>
                 <button type="button" onclick="filterTimelineZoomPct(0.25)" class="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/60 text-zinc-600 dark:text-zinc-300 transition cursor-pointer">
-                    Initial 25%
+                    {% trans "Initial 25%" %}
                 </button>
                 <button type="button" onclick="filterTimelineZoomPct(0.75)" class="px-2.5 py-1 text-xs font-medium rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700/60 text-zinc-600 dark:text-zinc-300 transition cursor-pointer">
-                    Final 25%
+                    {% trans "Final 25%" %}
                 </button>
                 <button type="button" onclick="filterTimelineSpikes()" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/60 transition cursor-pointer">
-                    <i class="fa-solid fa-bolt mr-1"></i> Spikes
+                    <i class="fa-solid fa-bolt mr-1"></i> {% trans "Spikes" %}
                 </button>
             </div>
         </div>
@@ -179,10 +179,10 @@
                     <!-- HOVER TOOLTIP -->
                     <div class="absolute bottom-full mb-2 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
                         <div class="bg-zinc-900 text-white text-[10px] py-1 px-2 rounded shadow-lg whitespace-nowrap border border-zinc-700">
-                            <div class="font-bold text-blue-400">{{ b.count }} event{{ b.count|pluralize }}</div>
+                            <div class="font-bold text-blue-400">{% blocktrans count counter=b.count %}{{ counter }} event{% plural %}{{ counter }} events{% endblocktrans %}</div>
                             {% if b.has_threat %}
                             <div class="font-bold text-rose-400 flex items-center gap-1">
-                                <i class="fa-solid fa-triangle-exclamation"></i> {{ b.threat_count }} Threat Alert{{ b.threat_count|pluralize }}
+                                <i class="fa-solid fa-triangle-exclamation"></i> {% blocktrans count counter=b.threat_count %}{{ counter }} Threat Alert{% plural %}{{ counter }} Threat Alerts{% endblocktrans %}
                             </div>
                             {% endif %}
                             <div class="text-zinc-300 text-[9px]">{{ b.start }}</div>
@@ -192,7 +192,7 @@
 
                     <!-- THREAT BEACON INDICATOR -->
                     {% if b.has_threat %}
-                    <div class="w-2 h-2 rounded-full bg-rose-500 animate-pulse mb-1 shadow-sm shrink-0" title="{{ b.threat_count }} threat alert(s) in this slice"></div>
+                    <div class="w-2 h-2 rounded-full bg-rose-500 animate-pulse mb-1 shadow-sm shrink-0" title="{% blocktrans with count=b.threat_count %}{{ count }} threat alert(s) in this slice{% endblocktrans %}"></div>
                     {% endif %}
 
                     <!-- BAR GRAPH COLUMN -->
@@ -204,9 +204,11 @@
 
             <!-- HISTOGRAM TIME AXIS LABELS -->
             <div class="flex items-center justify-between text-[10px] text-zinc-400 pt-2 border-t border-zinc-200 dark:border-zinc-800 font-mono">
-                <span>{{ timeline_feed.stats.earliest_date|default:"Start" }}</span>
-                <span id="histogram-filter-label" class="text-blue-600 dark:text-blue-400 font-semibold uppercase tracking-wider">All Time Slices</span>
-                <span>{{ timeline_feed.stats.latest_date|default:"End" }}</span>
+                {% trans "Start" as start_label %}
+                {% trans "End" as end_label %}
+                <span>{{ timeline_feed.stats.earliest_date|default:start_label }}</span>
+                <span id="histogram-filter-label" class="text-blue-600 dark:text-blue-400 font-semibold uppercase tracking-wider">{% trans "All Time Slices" %}</span>
+                <span>{{ timeline_feed.stats.latest_date|default:end_label }}</span>
             </div>
         </div>
     </div>
@@ -222,7 +224,7 @@
                 </div>
                 <input type="text"
                        id="timeline-search-input"
-                       placeholder="Filter events by description, PID, command, IP, path, plugin..."
+                       placeholder="{% trans 'Filter events by description, PID, command, IP, path, plugin...' %}"
                        oninput="handleTimelineSearch(this.value)"
                        class="w-full pl-9 pr-8 py-2 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs text-zinc-800 dark:text-zinc-200 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition shadow-2xs">
                 <button type="button"
@@ -240,13 +242,13 @@
                         onclick="toggleTimelineSort()"
                         class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer shadow-2xs">
                     <i id="timeline-sort-icon" class="fa-solid fa-arrow-down-short-wide text-blue-500"></i>
-                    <span id="timeline-sort-text">Oldest First</span>
+                    <span id="timeline-sort-text">{% trans "Oldest First" %}</span>
                 </button>
                 <button type="button"
                         onclick="resetAllTimelineFilters()"
                         class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition cursor-pointer">
                     <i class="fa-solid fa-rotate-left"></i>
-                    <span>Reset</span>
+                    <span>{% trans "Reset" %}</span>
                 </button>
             </div>
         </div>
@@ -254,12 +256,12 @@
         <!-- CATEGORY BADGES -->
         {% if timeline_feed.categories %}
         <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-700/60">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mr-1">Categories:</span>
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mr-1">{% trans "Categories:" %}</span>
             <button type="button"
                     onclick="filterTimelineCategory('all')"
                     data-category-filter="all"
                     class="timeline-cat-btn active inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border border-blue-500 bg-blue-500 text-white cursor-pointer shadow-2xs">
-                <span>All</span>
+                <span>{% trans "All" %}</span>
                 <span class="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-white/20 text-white">{{ timeline_feed.stats.total_events }}</span>
             </button>
             {% for cat in timeline_feed.categories %}
@@ -284,15 +286,15 @@
         <!-- STREAM HEADER STATUS -->
         <div class="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 px-2 py-1">
             <div id="timeline-counter-label">
-                Showing <span id="visible-events-count" class="font-bold text-zinc-800 dark:text-zinc-200">{% if timeline_feed.events|length < 50 %}{{ timeline_feed.events|length }}{% else %}50{% endif %}</span> of <span id="total-events-count" class="font-bold text-zinc-800 dark:text-zinc-200">{% if timeline_feed.stats.total_events %}{{ timeline_feed.stats.total_events }}{% else %}{{ timeline_feed.events|length }}{% endif %}</span> events
+                {% trans "Showing" %} <span id="visible-events-count" class="font-bold text-zinc-800 dark:text-zinc-200">{% if timeline_feed.events|length < 50 %}{{ timeline_feed.events|length }}{% else %}50{% endif %}</span> {% trans "of" %} <span id="total-events-count" class="font-bold text-zinc-800 dark:text-zinc-200">{% if timeline_feed.stats.total_events %}{{ timeline_feed.stats.total_events }}{% else %}{{ timeline_feed.events|length }}{% endif %}</span> {% trans "events" %}
             </div>
             <div class="flex items-center gap-2">
                 <button type="button" onclick="expandAllTimelineDrawers()" class="hover:text-blue-500 cursor-pointer transition">
-                    <i class="fa-regular fa-square-plus mr-1"></i>Expand All
+                    <i class="fa-regular fa-square-plus mr-1"></i>{% trans "Expand All" %}
                 </button>
                 <span class="text-zinc-300 dark:text-zinc-700">&bull;</span>
                 <button type="button" onclick="collapseAllTimelineDrawers()" class="hover:text-blue-500 cursor-pointer transition">
-                    <i class="fa-regular fa-square-minus mr-1"></i>Collapse All
+                    <i class="fa-regular fa-square-minus mr-1"></i>{% trans "Collapse All" %}
                 </button>
             </div>
         </div>
@@ -322,7 +324,7 @@
                     <div class="mb-2 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between text-[11px]">
                         <div class="flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-300">
                             <i class="fa-solid fa-triangle-exclamation text-rose-500"></i>
-                            <span>THREAT ALERT [{{ ev.threat.severity }}]: {{ ev.threat.rule_name }}</span>
+                            <span>{% blocktrans with sev=ev.threat.severity rule=ev.threat.rule_name %}THREAT ALERT [{{ sev }}]: {{ rule }}{% endblocktrans %}</span>
                         </div>
                         {% if ev.threat.mitre %}
                         <span class="px-1.5 py-0.2 text-[10px] font-mono font-semibold rounded bg-rose-200/80 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300/60 dark:border-rose-700/60">{{ ev.threat.mitre }}</span>
@@ -341,7 +343,7 @@
                             {% endif %}
                             {% if ev.case_name %}
                             <!-- CASE ORIGIN -->
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60" title="Event of the case timeline">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60" title="{% trans 'Event of the case timeline' %}">
                                 <i class="fas fa-briefcase text-[10px]"></i>
                                 <span>{{ ev.case_name }} &bull; {{ ev.source }}</span>
                             </span>
@@ -352,13 +354,13 @@
                                 <i class="fa-regular fa-clock text-zinc-400 text-[11px]"></i>
                                 <span>{{ ev.timestamp_display }}</span>
                             </span>
-                            <span class="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80" title="Relative delta from incident start">
+                            <span class="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80" title="{% trans 'Relative delta from incident start' %}">
                                 {{ ev.relative_delta }}
                             </span>
 
                             {% if ev.macb %}
                             <!-- FORENSIC MACB BADGE -->
-                            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-extrabold rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 tracking-widest shadow-2xs" title="Forensic MACB: Modified, Accessed, Changed, Born">
+                            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-extrabold rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 tracking-widest shadow-2xs" title="{% trans 'Forensic MACB: Modified, Accessed, Changed, Born' %}">
                                 <span class="{% if 'M' in ev.macb %}text-amber-500 font-bold{% else %}text-zinc-300 dark:text-zinc-600{% endif %}">M</span>
                                 <span class="{% if 'A' in ev.macb %}text-sky-500 font-bold{% else %}text-zinc-300 dark:text-zinc-600{% endif %}">A</span>
                                 <span class="{% if 'C' in ev.macb %}text-purple-500 font-bold{% else %}text-zinc-300 dark:text-zinc-600{% endif %}">C</span>
@@ -384,7 +386,7 @@
                             <!-- ANNOTATE ROW -->
                             <button type="button"
                                     class="p-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                                    title="Add Row Annotation / Comment"
+                                    title="{% trans 'Add Row Annotation / Comment' %}"
                                     hx-get="{% url 'website:value_annotations' ev.value_id %}"
                                     hx-target="#orochi-modal-content"
                                     hx-swap="innerHTML"
@@ -394,7 +396,7 @@
                             <!-- ADD TO CASE EVIDENCE -->
                             <button type="button"
                                     class="p-1.5 text-xs text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 rounded-lg border border-purple-200 dark:border-purple-800/60 transition cursor-pointer"
-                                    title="Add to Case"
+                                    title="{% trans 'Add to Case' %}"
                                     hx-get="{% url 'website:evidence_create' %}"
                                     hx-vals='js:{"dump": "{{ ev.dump_index }}", "plugin": "{{ ev.plugin }}", "result_row": "{{ ev.id }}", "case": $("#case_detail_view").data("case-id") || ""}'
                                     hx-target="#orochi-modal-content"
@@ -408,7 +410,7 @@
                             <button type="button"
                                     onclick="copyEventText('{{ ev.description|escapejs }}')"
                                     class="p-1.5 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                                    title="Copy Description">
+                                    title="{% trans 'Copy Description' %}">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
 
@@ -416,7 +418,7 @@
                             <button type="button"
                                     onclick="filterTimelineByText('{{ ev.plugin|escapejs }}')"
                                     class="p-1.5 text-xs text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                                    title="Filter by this plugin">
+                                    title="{% trans 'Filter by this plugin' %}">
                                 <i class="fa-solid fa-filter"></i>
                             </button>
 
@@ -424,7 +426,7 @@
                             <button type="button"
                                     onclick="toggleTimelineDrawer('drawer-event-{{ forloop.counter }}')"
                                     class="p-1.5 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                                    title="Toggle Details">
+                                    title="{% trans 'Toggle Details' %}">
                                 <i class="fa-solid fa-chevron-down text-[10px]"></i>
                             </button>
                         </div>
@@ -438,11 +440,11 @@
                     <!-- EXPANDABLE DRAWER (Optional Raw Details) -->
                     <div id="drawer-event-{{ forloop.counter }}" class="hidden mt-2 pt-2 border-t border-zinc-100 dark:border-zinc-700/60 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 space-y-1">
                         <div class="flex items-center justify-between">
-                            <span><strong class="text-zinc-600 dark:text-zinc-300">Timestamp (ISO):</strong> {{ ev.timestamp_iso }}</span>
-                            <span><strong class="text-zinc-600 dark:text-zinc-300">Offset Seconds:</strong> +{{ ev.delta_seconds|floatformat:1 }}s</span>
+                            <span><strong class="text-zinc-600 dark:text-zinc-300">{% trans "Timestamp (ISO):" %}</strong> {{ ev.timestamp_iso }}</span>
+                            <span><strong class="text-zinc-600 dark:text-zinc-300">{% trans "Offset Seconds:" %}</strong> +{{ ev.delta_seconds|floatformat:1 }}s</span>
                         </div>
                         {% if ev.value_id %}
-                        <div><strong class="text-zinc-600 dark:text-zinc-300">Value Record ID:</strong> #{{ ev.value_id }}</div>
+                        <div><strong class="text-zinc-600 dark:text-zinc-300">{% trans "Value Record ID:" %}</strong> #{{ ev.value_id }}</div>
                         {% endif %}
                     </div>
                 </div>
@@ -450,15 +452,15 @@
             {% empty %}
             <div class="p-8 text-center bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400">
                 <i class="fa-solid fa-hourglass-empty text-3xl mb-2 text-zinc-400"></i>
-                <div class="text-sm font-semibold">No timeline events extracted yet.</div>
-                <div class="text-xs mt-1">Run <code class="text-blue-600 dark:text-blue-400">timeliner.Timeliner</code> plugin on your memory dump to generate events.</div>
+                <div class="text-sm font-semibold">{% trans "No timeline events extracted yet." %}</div>
+                <div class="text-xs mt-1">{% blocktrans %}Run <code class="text-blue-600 dark:text-blue-400">timeliner.Timeliner</code> plugin on your memory dump to generate events.{% endblocktrans %}</div>
             </div>
             {% endfor %}
         </div>
 
         <!-- SCROLL SENTINEL FOR INFINITE SCROLL -->
         <div id="timeline-scroll-sentinel" class="h-6 w-full flex items-center justify-center">
-            <span id="timeline-sentinel-loader" class="hidden text-xs text-zinc-400 py-2"><i class="fa-solid fa-circle-notch fa-spin mr-1 text-blue-500"></i> Loading more events...</span>
+            <span id="timeline-sentinel-loader" class="hidden text-xs text-zinc-400 py-2"><i class="fa-solid fa-circle-notch fa-spin mr-1 text-blue-500"></i> {% trans "Loading more events..." %}</span>
         </div>
 
         <!-- LOAD MORE / PAGINATION FOOTER -->
@@ -468,13 +470,13 @@
                     onclick="loadMoreTimelineEvents(50)"
                     class="px-4 py-2 text-xs font-semibold rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 transition shadow-xs cursor-pointer">
                 <i class="fa-solid fa-angles-down mr-1.5 text-blue-500"></i>
-                <span id="btn-load-more-text">Load More Events</span>
+                <span id="btn-load-more-text">{% trans "Load More Events" %}</span>
             </button>
             <button type="button"
                     id="btn-timeline-show-all"
                     onclick="showAllTimelineEvents()"
                     class="px-4 py-2 text-xs font-semibold rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition cursor-pointer">
-                Show All
+                {% trans "Show All" %}
             </button>
         </div>
     </div>
@@ -497,16 +499,52 @@
 <!-- ========================================================================= -->
 <script>
 (function() {
+    const TL_I18N = {
+        memoryDump: "{% trans 'Memory Dump'|escapejs %}",
+        unknown: "{% trans 'Unknown'|escapejs %}",
+        caseTimelineEvent: "{% trans 'Event of the case timeline'|escapejs %}",
+        macbTitle: "{% trans 'Forensic MACB: Modified, Accessed, Changed, Born'|escapejs %}",
+        threatAlertPrefix: "{% trans 'THREAT ALERT'|escapejs %}",
+        addAnnotationTitle: "{% trans 'Add Row Annotation / Comment'|escapejs %}",
+        addToCaseTitle: "{% trans 'Add to Case'|escapejs %}",
+        copyDescTitle: "{% trans 'Copy Description'|escapejs %}",
+        filterPluginTitle: "{% trans 'Filter by this plugin'|escapejs %}",
+        toggleDetailsTitle: "{% trans 'Toggle Details'|escapejs %}",
+        relativeDeltaTitle: "{% trans 'Relative delta from incident start'|escapejs %}",
+        offsetSecondsLabel: "{% trans 'Offset Seconds:'|escapejs %}",
+        valueRecordIdLabel: "{% trans 'Value Record ID:'|escapejs %}",
+        noMatchTitle: "{% trans 'No timeline events match the active filters.'|escapejs %}",
+        noMatchSub: "{% trans 'Try resetting search, zoom, or category selections.'|escapejs %}",
+        showingWord: "{% trans 'Showing'|escapejs %}",
+        ofWord: "{% trans 'of'|escapejs %}",
+        filteredEventsWord: "{% trans 'filtered events'|escapejs %}",
+        eventsWord: "{% trans 'events'|escapejs %}",
+        exportFailedTitle: "{% trans 'Export Failed'|escapejs %}",
+        exportNoEvents: "{% trans 'No timeline events to export.'|escapejs %}",
+        exportGeneratedTitle: "{% trans 'Export Generated'|escapejs %}",
+        exportedToast: "{% trans 'Exported {count} events to {file}'|escapejs %}",
+        eventTimestamp: "{% trans 'Event Timestamp'|escapejs %}",
+        oldestFirst: "{% trans 'Oldest First'|escapejs %}",
+        newestFirst: "{% trans 'Newest First'|escapejs %}",
+        slicePrefix: "{% trans 'Slice #'|escapejs %}",
+        allTimeSlices: "{% trans 'All Time Slices'|escapejs %}",
+        zoomInitial: "{% trans 'Zoom Initial 25%'|escapejs %}",
+        zoomFinal: "{% trans 'Zoom Final 25%'|escapejs %}",
+        spikeSlicePrefix: "{% trans 'Spike Slice #'|escapejs %}",
+        copiedTitle: "{% trans 'Copied!'|escapejs %}",
+        copiedContent: "{% trans 'Event description copied to clipboard'|escapejs %}"
+    };
+
     const CATEGORY_CONFIG = {
-        process: { name: "Process Execution", icon: "fa-solid fa-microchip", color: "#3b82f6", bg: "bg-blue-50 dark:bg-blue-950/40", text: "text-blue-700 dark:text-blue-300", border: "border-blue-200 dark:border-blue-800/60" },
-        network: { name: "Network & Sockets", icon: "fa-solid fa-network-wired", color: "#10b981", bg: "bg-emerald-50 dark:bg-emerald-950/40", text: "text-emerald-700 dark:emerald-300", border: "border-emerald-200 dark:border-emerald-800/60" },
-        registry: { name: "Registry & Persistence", icon: "fa-solid fa-key", color: "#f59e0b", bg: "bg-amber-50 dark:bg-amber-950/40", text: "text-amber-700 dark:amber-300", border: "border-amber-200 dark:border-amber-800/60" },
-        filesystem: { name: "File System", icon: "fa-solid fa-folder-open", color: "#8b5cf6", bg: "bg-purple-50 dark:bg-purple-950/40", text: "text-purple-700 dark:purple-300", border: "border-purple-200 dark:border-purple-800/60" },
-        command: { name: "Command Line / Terminal", icon: "fa-solid fa-terminal", color: "#ec4899", bg: "bg-pink-50 dark:bg-pink-950/40", text: "text-pink-700 dark:pink-300", border: "border-pink-200 dark:border-pink-800/60" },
-        service: { name: "Services & Drivers", icon: "fa-solid fa-gears", color: "#06b6d4", bg: "bg-cyan-50 dark:bg-cyan-950/40", text: "text-cyan-700 dark:cyan-300", border: "border-cyan-200 dark:border-cyan-800/60" },
-        memory: { name: "Memory & Injections", icon: "fa-solid fa-memory", color: "#ef4444", bg: "bg-red-50 dark:bg-red-950/40", text: "text-red-700 dark:red-300", border: "border-red-200 dark:border-red-800/60" },
-        manual: { name: "Manual Entries", icon: "fa-solid fa-pen", color: "#d97706", bg: "bg-amber-50 dark:bg-amber-950/40", text: "text-amber-700 dark:text-amber-300", border: "border-amber-200 dark:border-amber-800/60" },
-        system: { name: "System & Hardware", icon: "fa-solid fa-server", color: "#6b7280", bg: "bg-zinc-100 dark:bg-zinc-800", text: "text-zinc-700 dark:zinc-300", border: "border-zinc-200 dark:border-zinc-700" }
+        process: { name: "{% trans 'Process Execution'|escapejs %}", icon: "fa-solid fa-microchip", color: "#3b82f6", bg: "bg-blue-50 dark:bg-blue-950/40", text: "text-blue-700 dark:text-blue-300", border: "border-blue-200 dark:border-blue-800/60" },
+        network: { name: "{% trans 'Network & Sockets'|escapejs %}", icon: "fa-solid fa-network-wired", color: "#10b981", bg: "bg-emerald-50 dark:bg-emerald-950/40", text: "text-emerald-700 dark:emerald-300", border: "border-emerald-200 dark:border-emerald-800/60" },
+        registry: { name: "{% trans 'Registry & Persistence'|escapejs %}", icon: "fa-solid fa-key", color: "#f59e0b", bg: "bg-amber-50 dark:bg-amber-950/40", text: "text-amber-700 dark:amber-300", border: "border-amber-200 dark:border-amber-800/60" },
+        filesystem: { name: "{% trans 'File System'|escapejs %}", icon: "fa-solid fa-folder-open", color: "#8b5cf6", bg: "bg-purple-50 dark:bg-purple-950/40", text: "text-purple-700 dark:purple-300", border: "border-purple-200 dark:border-purple-800/60" },
+        command: { name: "{% trans 'Command Line / Terminal'|escapejs %}", icon: "fa-solid fa-terminal", color: "#ec4899", bg: "bg-pink-50 dark:bg-pink-950/40", text: "text-pink-700 dark:pink-300", border: "border-pink-200 dark:border-pink-800/60" },
+        service: { name: "{% trans 'Services & Drivers'|escapejs %}", icon: "fa-solid fa-gears", color: "#06b6d4", bg: "bg-cyan-50 dark:bg-cyan-950/40", text: "text-cyan-700 dark:cyan-300", border: "border-cyan-200 dark:border-cyan-800/60" },
+        memory: { name: "{% trans 'Memory & Injections'|escapejs %}", icon: "fa-solid fa-memory", color: "#ef4444", bg: "bg-red-50 dark:bg-red-950/40", text: "text-red-700 dark:red-300", border: "border-red-200 dark:border-red-800/60" },
+        manual: { name: "{% trans 'Manual Entries'|escapejs %}", icon: "fa-solid fa-pen", color: "#d97706", bg: "bg-amber-50 dark:bg-amber-950/40", text: "text-amber-700 dark:text-amber-300", border: "border-amber-200 dark:border-amber-800/60" },
+        system: { name: "{% trans 'System & Hardware'|escapejs %}", icon: "fa-solid fa-server", color: "#6b7280", bg: "bg-zinc-100 dark:bg-zinc-800", text: "text-zinc-700 dark:zinc-300", border: "border-zinc-200 dark:border-zinc-700" }
     };
 
     function escapeHtml(str) {
@@ -542,7 +580,7 @@
                 return {
                     id: card.id || `ev-${i}`,
                     vid: null,
-                    dump: 'Memory Dump',
+                    dump: TL_I18N.memoryDump,
                     didx: '',
                     dcol: '#3b82f6',
                     t: tsStr ? (new Date(tsStr)).getTime() / 1000 : 0,
@@ -573,8 +611,8 @@
     function createEventCardHtml(ev, idx) {
         const cat = CATEGORY_CONFIG[ev.c] || CATEGORY_CONFIG.system;
         const dumpColor = ev.dcol || '#3b82f6';
-        const dumpName = escapeHtml(ev.dump || 'Memory Dump');
-        const plugin = escapeHtml(ev.p || 'Unknown');
+        const dumpName = escapeHtml(ev.dump || TL_I18N.memoryDump);
+        const plugin = escapeHtml(ev.p || TL_I18N.unknown);
         const desc = escapeHtml(ev.desc || '');
         const rel = escapeHtml(ev.rel || '+0s');
         const ts = escapeHtml(ev.ts || '');
@@ -589,7 +627,7 @@
             </span>`;
         }
         if (ev.case) {
-            originHtml += `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60" title="Event of the case timeline">
+            originHtml += `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-700 dark:text-zinc-200 border border-zinc-200/60 dark:border-zinc-600/60" title="${escapeHtml(TL_I18N.caseTimelineEvent)}">
                 <i class="fas fa-briefcase text-[10px]"></i>
                 <span>${escapeHtml(ev.case)} &bull; ${escapeHtml(ev.src)}</span>
             </span>`;
@@ -602,7 +640,7 @@
             const hasC = ev.m.includes('C');
             const hasB = ev.m.includes('B');
             macbHtml = `
-            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-extrabold rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 tracking-widest shadow-2xs" title="Forensic MACB: Modified, Accessed, Changed, Born">
+            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-extrabold rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 tracking-widest shadow-2xs" title="${escapeHtml(TL_I18N.macbTitle)}">
                 <span class="${hasM ? 'text-amber-500 font-bold' : 'text-zinc-300 dark:text-zinc-600'}">M</span>
                 <span class="${hasA ? 'text-sky-500 font-bold' : 'text-zinc-300 dark:text-zinc-600'}">A</span>
                 <span class="${hasC ? 'text-purple-500 font-bold' : 'text-zinc-300 dark:text-zinc-600'}">C</span>
@@ -618,7 +656,7 @@
             <div class="mb-2 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between text-[11px]">
                 <div class="flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-300">
                     <i class="fa-solid fa-triangle-exclamation text-rose-500"></i>
-                    <span>THREAT ALERT [${escapeHtml(ev.th.severity)}]: ${escapeHtml(ev.th.rule_name)}</span>
+                    <span>${escapeHtml(TL_I18N.threatAlertPrefix)} [${escapeHtml(ev.th.severity)}]: ${escapeHtml(ev.th.rule_name)}</span>
                 </div>
                 ${ev.th.mitre ? `<span class="px-1.5 py-0.2 text-[10px] font-mono font-semibold rounded bg-rose-200/80 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300/60 dark:border-rose-700/60">${escapeHtml(ev.th.mitre)}</span>` : ''}
             </div>`;
@@ -636,7 +674,7 @@
             actionButtons += `
             <button type="button"
                     class="p-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                    title="Add Row Annotation / Comment"
+                    title="${escapeHtml(TL_I18N.addAnnotationTitle)}"
                     hx-get="/value_annotations/${ev.vid}"
                     hx-target="#orochi-modal-content"
                     hx-swap="innerHTML"
@@ -645,7 +683,7 @@
             </button>
             <button type="button"
                     class="p-1.5 text-xs text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 rounded-lg border border-purple-200 dark:border-purple-800/60 transition cursor-pointer"
-                    title="Add to Case"
+                    title="${escapeHtml(TL_I18N.addToCaseTitle)}"
                     hx-get="{% url 'website:evidence_create' %}"
                     hx-vals='${evValsJson}'
                     hx-target="#orochi-modal-content"
@@ -660,19 +698,19 @@
             <button type="button"
                     onclick="copyEventText(${jsArgument(ev.desc || '')})"
                     class="p-1.5 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                    title="Copy Description">
+                    title="${escapeHtml(TL_I18N.copyDescTitle)}">
                 <i class="fa-regular fa-copy"></i>
             </button>
             <button type="button"
-                    onclick="filterTimelineByText(${jsArgument(ev.p || 'Unknown')})"
+                    onclick="filterTimelineByText(${jsArgument(ev.p || TL_I18N.unknown)})"
                     class="p-1.5 text-xs text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                    title="Filter by this plugin">
+                    title="${escapeHtml(TL_I18N.filterPluginTitle)}">
                 <i class="fa-solid fa-filter"></i>
             </button>
             <button type="button"
                     onclick="toggleTimelineDrawer('drawer-event-${idx + 1}')"
                     class="p-1.5 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                    title="Toggle Details">
+                    title="${escapeHtml(TL_I18N.toggleDetailsTitle)}">
                 <i class="fa-solid fa-chevron-down text-[10px]"></i>
             </button>
         `;
@@ -699,7 +737,7 @@
                             <i class="fa-regular fa-clock text-zinc-400 text-[11px]"></i>
                             <span>${ts}</span>
                         </span>
-                        <span class="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80" title="Relative delta from incident start">
+                        <span class="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80" title="${escapeHtml(TL_I18N.relativeDeltaTitle)}">
                             ${rel}
                         </span>
                         ${macbHtml}
@@ -720,8 +758,8 @@
                 </div>
                 <div id="drawer-event-${idx + 1}" class="hidden mt-2 pt-2 border-t border-zinc-100 dark:border-zinc-700/60 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 space-y-1">
                     <div class="flex items-center justify-between">
-                        <span><strong class="text-zinc-600 dark:text-zinc-300">Offset Seconds:</strong> +${deltaSec}s</span>
-                        ${ev.vid ? `<span><strong class="text-zinc-600 dark:text-zinc-300">Value Record ID:</strong> #${ev.vid}</span>` : ''}
+                        <span><strong class="text-zinc-600 dark:text-zinc-300">${escapeHtml(TL_I18N.offsetSecondsLabel)}</strong> +${deltaSec}s</span>
+                        ${ev.vid ? `<span><strong class="text-zinc-600 dark:text-zinc-300">${escapeHtml(TL_I18N.valueRecordIdLabel)}</strong> #${ev.vid}</span>` : ''}
                     </div>
                 </div>
             </div>
@@ -745,8 +783,8 @@
             container.innerHTML = `
             <div class="p-8 text-center bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400">
                 <i class="fa-solid fa-filter-circle-xmark text-3xl mb-2 text-zinc-400"></i>
-                <div class="text-sm font-semibold">No timeline events match the active filters.</div>
-                <div class="text-xs mt-1">Try resetting search, zoom, or category selections.</div>
+                <div class="text-sm font-semibold">${escapeHtml(TL_I18N.noMatchTitle)}</div>
+                <div class="text-xs mt-1">${escapeHtml(TL_I18N.noMatchSub)}</div>
             </div>`;
         } else if (from < to) {
             const fragment = document.createDocumentFragment();
@@ -770,9 +808,9 @@
         const counterLabel = document.getElementById('timeline-counter-label');
         if (counterLabel) {
             if (totalFiltered < timelineState.allEvents.length) {
-                counterLabel.innerHTML = `Showing <span class="font-bold text-zinc-800 dark:text-zinc-200">${timelineState.renderedCount}</span> of <span class="font-bold text-zinc-800 dark:text-zinc-200">${totalFiltered}</span> filtered events`;
+                counterLabel.innerHTML = `${escapeHtml(TL_I18N.showingWord)} <span class="font-bold text-zinc-800 dark:text-zinc-200">${timelineState.renderedCount}</span> ${escapeHtml(TL_I18N.ofWord)} <span class="font-bold text-zinc-800 dark:text-zinc-200">${totalFiltered}</span> ${escapeHtml(TL_I18N.filteredEventsWord)}`;
             } else {
-                counterLabel.innerHTML = `Showing <span class="font-bold text-zinc-800 dark:text-zinc-200">${timelineState.renderedCount}</span> of <span class="font-bold text-zinc-800 dark:text-zinc-200">${timelineState.allEvents.length}</span> events`;
+                counterLabel.innerHTML = `${escapeHtml(TL_I18N.showingWord)} <span class="font-bold text-zinc-800 dark:text-zinc-200">${timelineState.renderedCount}</span> ${escapeHtml(TL_I18N.ofWord)} <span class="font-bold text-zinc-800 dark:text-zinc-200">${timelineState.allEvents.length}</span> ${escapeHtml(TL_I18N.eventsWord)}`;
             }
         }
 
@@ -875,9 +913,9 @@
         const events = timelineState.filteredEvents;
         if (!events || events.length === 0) {
             if (typeof toast === 'function') {
-                toast({ title: 'Export Failed', content: 'No timeline events to export.', type: 'warning' });
+                toast({ title: TL_I18N.exportFailedTitle, content: TL_I18N.exportNoEvents, type: 'warning' });
             } else {
-                alert('No timeline events to export.');
+                alert(TL_I18N.exportNoEvents);
             }
             return;
         }
@@ -928,7 +966,7 @@
                 const doc = {
                     datetime: ev.ts,
                     timestamp: Math.floor((ev.t || 0) * 1000000),
-                    timestamp_desc: ev.m ? `MACB: ${ev.m}` : 'Event Timestamp',
+                    timestamp_desc: ev.m ? `MACB: ${ev.m}` : TL_I18N.eventTimestamp,
                     message: ev.desc,
                     plugin_name: ev.p,
                     data_type: 'orochi:timeliner',
@@ -957,7 +995,7 @@
         URL.revokeObjectURL(url);
 
         if (typeof toast === 'function') {
-            toast({ title: 'Export Generated', content: `Exported ${events.length} events to ${filename}`, type: 'success' });
+            toast({ title: TL_I18N.exportGeneratedTitle, content: TL_I18N.exportedToast.replace('{count}', events.length).replace('{file}', filename), type: 'success' });
         }
     };
 
@@ -1009,10 +1047,10 @@
 
         if (timelineState.sortOrder === 'asc') {
             if (icon) icon.className = "fa-solid fa-arrow-down-short-wide text-blue-500";
-            if (text) text.innerText = "Oldest First";
+            if (text) text.innerText = TL_I18N.oldestFirst;
         } else {
             if (icon) icon.className = "fa-solid fa-arrow-up-short-wide text-amber-500";
-            if (text) text.innerText = "Newest First";
+            if (text) text.innerText = TL_I18N.newestFirst;
         }
 
         filterEvents();
@@ -1036,7 +1074,7 @@
 
         const label = document.getElementById('histogram-filter-label');
         if (label) {
-            label.innerText = labelText || `Slice #${bucketIdx + 1}`;
+            label.innerText = labelText || `${TL_I18N.slicePrefix}${bucketIdx + 1}`;
         }
 
         filterEvents();
@@ -1054,7 +1092,7 @@
         });
 
         const label = document.getElementById('histogram-filter-label');
-        if (label) label.innerText = 'All Time Slices';
+        if (label) label.innerText = TL_I18N.allTimeSlices;
 
         filterEvents();
     };
@@ -1068,7 +1106,7 @@
         if (targetBar) {
             const sTs = parseFloat(targetBar.dataset.startTs) || 0;
             const eTs = parseFloat(targetBar.dataset.endTs) || 0;
-            const lbl = targetBar.dataset.label || `Zoom ${pct < 0.5 ? 'Initial' : 'Final'} 25%`;
+            const lbl = targetBar.dataset.label || (pct < 0.5 ? TL_I18N.zoomInitial : TL_I18N.zoomFinal);
             filterTimelineByBucket(startIdx, sTs, eTs, lbl);
         }
     };
@@ -1087,7 +1125,7 @@
             const idx = parseInt(maxBar.dataset.bucketIdx);
             const sTs = parseFloat(maxBar.dataset.startTs) || 0;
             const eTs = parseFloat(maxBar.dataset.endTs) || 0;
-            const lbl = maxBar.dataset.label || `Spike Slice #${idx + 1}`;
+            const lbl = maxBar.dataset.label || `${TL_I18N.spikeSlicePrefix}${idx + 1}`;
             filterTimelineByBucket(idx, sTs, eTs, lbl);
         }
     };
@@ -1102,7 +1140,7 @@
         if (navigator.clipboard) {
             navigator.clipboard.writeText(text).then(() => {
                 if (typeof toast === 'function') {
-                    toast({ title: 'Copied!', content: 'Event description copied to clipboard', type: 'success' });
+                    toast({ title: TL_I18N.copiedTitle, content: TL_I18N.copiedContent, type: 'success' });
                 }
             });
         }

@@ -1,4 +1,4 @@
-{% load custom_tags %}
+{% load custom_tags i18n %}
 <script>
     // Ensure modal container is appropriately widened for forensic triage
     (function() {
@@ -14,7 +14,7 @@
     {% if task_enqueued or task_running %}
     <div class="mb-4 px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 text-xs text-blue-700 dark:text-blue-300 flex items-center gap-2 shrink-0" role="status">
         <i class="fa-solid fa-spinner fa-spin"></i>
-        <span>Behavioral triage evaluation is running in the background. You will be notified when results are ready.</span>
+        <span>{% trans "Behavioral triage evaluation is running in the background. You will be notified when results are ready." %}</span>
     </div>
     {% endif %}
     <!-- ========================================== -->
@@ -32,14 +32,14 @@
             </div>
             <div>
                 <div class="flex items-center gap-2.5 flex-wrap">
-                    <h3 class="text-lg font-bold text-zinc-900 dark:text-white tracking-tight">Forensic Triage & Behavioral Risk</h3>
+                    <h3 class="text-lg font-bold text-zinc-900 dark:text-white tracking-tight">{% trans "Forensic Triage & Behavioral Risk" %}</h3>
                 </div>
                 <div class="flex items-center gap-2 mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 flex-wrap">
-                    <span>Memory Dump: <span class="font-semibold text-zinc-800 dark:text-zinc-200">{{ dump.name }}</span></span>
+                    <span>{% trans "Memory Dump:" %} <span class="font-semibold text-zinc-800 dark:text-zinc-200">{{ dump.name }}</span></span>
                     <span class="text-zinc-300 dark:text-zinc-700">•</span>
                     <span class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-mono text-[11px] font-medium">{{ dump.operating_system }}</span>
                     <span class="text-zinc-300 dark:text-zinc-700">•</span>
-                    <span class="font-medium text-zinc-600 dark:text-zinc-300"><span id="triage-total-badge">{{ findings|length }}</span> Anomalies</span>
+                    <span class="font-medium text-zinc-600 dark:text-zinc-300">{% blocktrans count counter=findings|length %}<span id="triage-total-badge">{{ counter }}</span> Anomaly{% plural %}<span id="triage-total-badge">{{ counter }}</span> Anomalies{% endblocktrans %}</span>
                 </div>
             </div>
         </div>
@@ -53,13 +53,13 @@
                 {% elif dump.risk_score >= 25 %}bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/80 text-amber-800 dark:text-amber-200
                 {% else %}bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200{% endif %} shadow-2xs">
                 <div class="flex flex-col text-right">
-                    <span class="text-[9px] font-bold uppercase tracking-wider opacity-75">Assessed Risk</span>
+                    <span class="text-[9px] font-bold uppercase tracking-wider opacity-75">{% trans "Assessed Risk" %}</span>
                     <span class="text-xs font-black uppercase tracking-tight">
-                        {% if dump.risk_score >= 75 %}Critical Risk
-                        {% elif dump.risk_score >= 50 %}High Risk
-                        {% elif dump.risk_score >= 25 %}Medium Risk
-                        {% elif dump.risk_score > 0 %}Low Risk
-                        {% else %}Clean{% endif %}
+                        {% if dump.risk_score >= 75 %}{% trans "Critical Risk" %}
+                        {% elif dump.risk_score >= 50 %}{% trans "High Risk" %}
+                        {% elif dump.risk_score >= 25 %}{% trans "Medium Risk" %}
+                        {% elif dump.risk_score > 0 %}{% trans "Low Risk" %}
+                        {% else %}{% trans "Clean" %}{% endif %}
                     </span>
                 </div>
                 <div class="h-7 w-px bg-current opacity-20 mx-0.5"></div>
@@ -75,40 +75,40 @@
                         hx-get="{% url 'website:dump_playbooks' dump.index %}"
                         hx-target="#orochi-modal-content"
                         onclick="document.getElementById('modal-update')?.classList.remove('hidden'); document.getElementById('modal-update')?.classList.add('flex')"
-                        title="Run incident response auto-triage playbooks"
+                        title="{% trans 'Run incident response auto-triage playbooks' %}"
                         class="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 active:bg-indigo-200 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer">
                     <i class="fa-solid fa-play text-indigo-600 dark:text-indigo-400"></i>
-                    <span>Playbooks</span>
+                    <span>{% trans "Playbooks" %}</span>
                 </button>
                 <button type="button"
                         hx-get="{% url 'website:dump_narrative' dump.index %}"
                         hx-target="#orochi-modal-content"
                         onclick="document.getElementById('modal-update')?.classList.remove('hidden'); document.getElementById('modal-update')?.classList.add('flex')"
-                        title="Generate local Ollama forensic briefing"
+                        title="{% trans 'Generate local Ollama forensic briefing' %}"
                         class="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/50 hover:bg-purple-100 dark:hover:bg-purple-900/60 active:bg-purple-200 border border-purple-200 dark:border-purple-800 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer">
                     <i class="fa-solid fa-wand-magic-sparkles text-purple-600 dark:text-purple-400"></i>
-                    <span>AI Narrative</span>
+                    <span>{% trans "AI Narrative" %}</span>
                 </button>
                 {% if not readonly %}
                 <button type="button"
                         hx-post="{% url 'website:dump_triage' dump.index %}"
                         {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
-                        title="Re-run behavioral detection rules against plugin records"
+                        title="{% trans 'Re-run behavioral detection rules against plugin records' %}"
                         class="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 active:bg-blue-700 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer">
                     <i class="fa-solid fa-rotate"></i>
-                    <span>Re-Evaluate</span>
+                    <span>{% trans "Re-Evaluate" %}</span>
                 </button>
                 {% endif %}
                 {% if is_standalone %}
                 <a href="{% url 'website:index' %}"
-                   title="Back to Workbench"
+                   title="{% trans 'Back to Workbench' %}"
                    class="h-9 w-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
                     <i class="fa-solid fa-arrow-left text-base"></i>
                 </a>
                 {% else %}
                 <button type="button"
                         onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')"
-                        aria-label="Close modal"
+                        aria-label="{% trans 'Close modal' %}"
                         class="h-9 w-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
                     <i class="fa-solid fa-xmark text-base"></i>
                 </button>
@@ -127,11 +127,11 @@
                 id="kpi-btn-all"
                 class="triage-kpi-card text-left p-3 rounded-xl border border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-500/40 transition-all cursor-pointer hover:scale-[1.01] shadow-xs">
             <div class="flex items-center justify-between text-blue-600 dark:text-blue-400 mb-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider">All Anomalies</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider">{% trans "All Anomalies" %}</span>
                 <i class="fa-solid fa-layer-group text-xs"></i>
             </div>
             <div class="text-2xl font-black font-mono text-zinc-900 dark:text-white">{{ findings|length }}</div>
-            <div class="text-[10px] text-blue-700 dark:text-blue-300 font-medium mt-0.5">Full Scope</div>
+            <div class="text-[10px] text-blue-700 dark:text-blue-300 font-medium mt-0.5">{% trans "Full Scope" %}</div>
         </button>
 
         <!-- KPI 1: Critical -->
@@ -140,11 +140,11 @@
                 id="kpi-btn-critical"
                 class="triage-kpi-card text-left p-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer hover:scale-[1.01]">
             <div class="flex items-center justify-between text-rose-600 dark:text-rose-400 mb-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider">Critical</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider">{% trans "Critical" %}</span>
                 <i class="fa-solid fa-radiation text-xs"></i>
             </div>
             <div class="text-2xl font-black font-mono text-rose-700 dark:text-rose-300">{{ severity_kpis.critical|default:0 }}</div>
-            <div class="text-[10px] text-rose-600 dark:text-rose-400 font-medium mt-0.5">findings</div>
+            <div class="text-[10px] text-rose-600 dark:text-rose-400 font-medium mt-0.5">{% trans "findings" %}</div>
         </button>
 
         <!-- KPI 2: High -->
@@ -153,11 +153,11 @@
                 id="kpi-btn-high"
                 class="triage-kpi-card text-left p-3 rounded-xl border border-orange-200 dark:border-orange-900/60 bg-orange-50/40 dark:bg-orange-950/20 hover:bg-orange-50 dark:hover:bg-orange-950/40 transition-all cursor-pointer hover:scale-[1.01]">
             <div class="flex items-center justify-between text-orange-600 dark:text-orange-400 mb-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider">High</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider">{% trans "High" %}</span>
                 <i class="fa-solid fa-fire text-xs"></i>
             </div>
             <div class="text-2xl font-black font-mono text-orange-700 dark:text-orange-300">{{ severity_kpis.high|default:0 }}</div>
-            <div class="text-[10px] text-orange-600 dark:text-orange-400 font-medium mt-0.5">findings</div>
+            <div class="text-[10px] text-orange-600 dark:text-orange-400 font-medium mt-0.5">{% trans "findings" %}</div>
         </button>
 
         <!-- KPI 3: Medium -->
@@ -166,11 +166,11 @@
                 id="kpi-btn-medium"
                 class="triage-kpi-card text-left p-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-all cursor-pointer hover:scale-[1.01]">
             <div class="flex items-center justify-between text-amber-600 dark:text-amber-400 mb-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider">Medium</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider">{% trans "Medium" %}</span>
                 <i class="fa-solid fa-triangle-exclamation text-xs"></i>
             </div>
             <div class="text-2xl font-black font-mono text-amber-700 dark:text-amber-300">{{ severity_kpis.medium|default:0 }}</div>
-            <div class="text-[10px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">findings</div>
+            <div class="text-[10px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">{% trans "findings" %}</div>
         </button>
 
         <!-- KPI 4: Low / Clean -->
@@ -179,11 +179,11 @@
                 id="kpi-btn-low"
                 class="triage-kpi-card text-left p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-all cursor-pointer hover:scale-[1.01]">
             <div class="flex items-center justify-between text-emerald-600 dark:text-emerald-400 mb-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider">Low / Info</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider">{% trans "Low / Info" %}</span>
                 <i class="fa-solid fa-circle-check text-xs"></i>
             </div>
             <div class="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300">{{ severity_kpis.low|default:0 }}</div>
-            <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">findings</div>
+            <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">{% trans "findings" %}</div>
         </button>
     </div>
 
@@ -195,14 +195,14 @@
         <div class="flex items-center justify-between gap-2 mb-2">
             <div class="text-[11px] font-bold text-purple-800 dark:text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
                 <i class="fa-solid fa-crosshairs text-purple-600 dark:text-purple-400"></i>
-                <span>Detected MITRE ATT&CK Techniques ({{ mitre_techniques|length }})</span>
-                <span class="text-[10px] font-normal text-purple-600/80 dark:text-purple-400/80 ml-1">• Click badge to filter</span>
+                <span>{% blocktrans with count=mitre_techniques|length %}Detected MITRE ATT&CK Techniques ({{ count }}){% endblocktrans %}</span>
+                <span class="text-[10px] font-normal text-purple-600/80 dark:text-purple-400/80 ml-1">• {% trans "Click badge to filter" %}</span>
             </div>
             <button type="button"
                     onclick="clearMitreFilter()"
                     id="btn-clear-mitre"
                     class="hidden text-[10px] font-semibold text-purple-600 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-100 underline cursor-pointer">
-                Clear Technique Filter
+                {% trans "Clear Technique Filter" %}
             </button>
         </div>
         <div class="flex flex-wrap gap-1.5">
@@ -217,7 +217,7 @@
                 <a href="{{ tech|mitre_url }}"
                    target="_blank"
                    rel="noopener noreferrer"
-                   title="Open {{ tech|mitre_id }} on attack.mitre.org"
+                   title="{% blocktrans with tech_id=tech|mitre_id %}Open {{ tech_id }} on attack.mitre.org{% endblocktrans %}"
                    class="pr-2 pl-0.5 py-1 text-purple-400 hover:text-purple-700 dark:hover:text-purple-200 text-[10px] transition-colors border-l border-purple-100 dark:border-purple-800/60">
                     <i class="fa-solid fa-arrow-up-right-from-square"></i>
                 </a>
@@ -236,7 +236,7 @@
             <input type="text"
                    id="triage-search-input"
                    oninput="applyTriageFilters()"
-                   placeholder="Search findings by rule name, process, PID, evidence, or technique..."
+                   placeholder="{% trans 'Search findings by rule name, process, PID, evidence, or technique...' %}"
                    class="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700/80 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all" />
             <button type="button"
                     id="triage-clear-search"
@@ -247,12 +247,12 @@
         </div>
 
         <div class="flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400 shrink-0">
-            <span>Showing <span id="triage-visible-count" class="font-bold text-blue-600 dark:text-blue-400 font-mono">{{ findings|length }}</span> of {{ findings|length }}</span>
+            <span>{% blocktrans with total=findings|length %}Showing <span id="triage-visible-count" class="font-bold text-blue-600 dark:text-blue-400 font-mono">{{ total }}</span> of {{ total }}{% endblocktrans %}</span>
             <button type="button"
                     id="triage-reset-all-btn"
                     onclick="resetAllTriageFilters()"
                     class="hidden ml-1 px-2.5 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg border border-rose-200 dark:border-rose-900/60 transition-colors cursor-pointer">
-                Reset Filters
+                {% trans "Reset Filters" %}
             </button>
         </div>
     </div>
@@ -264,28 +264,28 @@
           {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
           hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
         <button type="button" data-action="triageSelectAll" class="px-2.5 py-1.5 font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 cursor-pointer">
-            <i class="fa-regular fa-square-check"></i> Select visible
+            <i class="fa-regular fa-square-check"></i> {% trans "Select visible" %}
         </button>
-        <select name="bulk_action" aria-label="Bulk action" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
-            <option value="false_positive">Mark false positive</option>
-            <option value="accepted">Accept risk</option>
-            <option value="escalated">Escalate</option>
-            <option value="open">Reopen</option>
-            <option value="promote">Add to case…</option>
+        <select name="bulk_action" aria-label="{% trans 'Bulk action' %}" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="false_positive">{% trans "Mark false positive" %}</option>
+            <option value="accepted">{% trans "Accept risk" %}</option>
+            <option value="escalated">{% trans "Escalate" %}</option>
+            <option value="open">{% trans "Reopen" %}</option>
+            <option value="promote">{% trans "Add to case…" %}</option>
         </select>
-        <select name="case_id" aria-label="Case" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
-            <option value="">Case (for "Add to case" or a case rule)</option>
+        <select name="case_id" aria-label="{% trans 'Case' %}" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="">{% trans 'Case (for "Add to case" or a case rule)' %}</option>
             {% for c in bulk_cases %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
         </select>
-        <select name="suppression_scope" aria-label="Suppression rule" title="False positives only: also create a suppression rule" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
-            <option value="">No suppression rule</option>
-            {% if dump.host_id %}<option value="host">Suppress on this host</option>{% endif %}
-            <option value="case">Suppress in the selected case</option>
-            {% if can_suppress_global %}<option value="global">Suppress everywhere</option>{% endif %}
+        <select name="suppression_scope" aria-label="{% trans 'Suppression rule' %}" title="{% trans 'False positives only: also create a suppression rule' %}" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5">
+            <option value="">{% trans "No suppression rule" %}</option>
+            {% if dump.host_id %}<option value="host">{% trans "Suppress on this host" %}</option>{% endif %}
+            <option value="case">{% trans "Suppress in the selected case" %}</option>
+            {% if can_suppress_global %}<option value="global">{% trans "Suppress everywhere" %}</option>{% endif %}
         </select>
-        <input name="disposition_note" placeholder="Note (optional)" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5 w-44">
-        <button type="submit" class="px-3 py-1.5 font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer">Apply to selected</button>
-        <a href="{% url 'website:triage_suppressions' %}" class="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"><i class="fa-solid fa-filter-circle-xmark"></i> Suppression rules</a>
+        <input name="disposition_note" placeholder="{% trans 'Note (optional)' %}" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 py-1.5 w-44">
+        <button type="submit" class="px-3 py-1.5 font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer">{% trans "Apply to selected" %}</button>
+        <a href="{% url 'website:triage_suppressions' %}" class="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"><i class="fa-solid fa-filter-circle-xmark"></i> {% trans "Suppression rules" %}</a>
     </form>
     {% endif %}
 
@@ -304,7 +304,7 @@
                 <div class="flex items-start justify-between gap-3">
                     <div class="flex items-center gap-2.5 flex-wrap">
                         {% if not readonly %}
-                        <input type="checkbox" name="finding" value="{{ f.id }}" form="triage-bulk-form" class="triage-select w-4 h-4 rounded border-zinc-300 text-indigo-600" aria-label="Select finding {{ f.rule_name }}">
+                        <input type="checkbox" name="finding" value="{{ f.id }}" form="triage-bulk-form" class="triage-select w-4 h-4 rounded border-zinc-300 text-indigo-600" aria-label="{% blocktrans with name=f.rule_name %}Select finding {{ name }}{% endblocktrans %}">
                         {% endif %}
                         <!-- Severity Badge -->
                         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wide
@@ -313,7 +313,7 @@
                             {% elif f.severity == 'Medium' %}bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30
                             {% else %}bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30{% endif %}">
                             <i class="fa-solid {% if f.severity == 'Critical' %}fa-radiation{% elif f.severity == 'High' %}fa-fire{% elif f.severity == 'Medium' %}fa-triangle-exclamation{% else %}fa-circle-check{% endif %} text-[10px]"></i>
-                            <span>{{ f.severity }} (+{{ f.score }})</span>
+                            <span>{% if f.severity == 'Critical' %}{% trans "Critical" %}{% elif f.severity == 'High' %}{% trans "High" %}{% elif f.severity == 'Medium' %}{% trans "Medium" %}{% else %}{% trans "Low" %}{% endif %} (+{{ f.score }})</span>
                         </span>
 
                         <!-- Rule Name -->
@@ -326,15 +326,15 @@
                         {% if f.case_finding %}
                         {% if f.case_finding.case_id in visible_case_ids %}
                         <a href="{% url 'website:case_detail' f.case_finding.case_id %}" class="triage-in-case text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold hover:underline">
-                            <i class="fa-solid fa-briefcase text-[10px]"></i> In case {{ f.case_finding.case.name }}
+                            <i class="fa-solid fa-briefcase text-[10px]"></i> {% blocktrans with case_name=f.case_finding.case.name %}In case {{ case_name }}{% endblocktrans %}
                         </a>
                         {% else %}
-                        <span class="triage-in-case text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold" title="Linked to a restricted case">
-                            <i class="fa-solid fa-briefcase text-[10px]"></i> In a case
+                        <span class="triage-in-case text-[11px] px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold" title="{% trans 'Linked to a restricted case' %}">
+                            <i class="fa-solid fa-briefcase text-[10px]"></i> {% trans "In a case" %}
                         </span>
                         {% endif %}
                         {% elif f.status == 'escalated' %}
-                        <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 font-semibold">Escalated</span>
+                        <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 font-semibold">{% trans "Escalated" %}</span>
                         {% endif %}
                     </div>
 
@@ -342,10 +342,10 @@
                     <div class="flex items-center gap-1.5 shrink-0">
                         <!-- View in Process Tree Button -->
                         <a href="{% url 'website:dump_process_tree' dump.index %}?focus={{ f.raw_data.PID|default:'' }}"
-                           title="Locate in Process Execution Tree"
+                           title="{% trans 'Locate in Process Execution Tree' %}"
                            class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/80 rounded-lg transition-all shadow-2xs">
                             <i class="fa-solid fa-sitemap text-xs"></i>
-                            <span>Process Tree</span>
+                            <span>{% trans "Process Tree" %}</span>
                         </a>
 
                         <!-- Inspect in Hex View Button -->
@@ -354,10 +354,10 @@
                                 hx-target="#orochi-modal-content"
                                 hx-swap="innerHTML"
                                 onclick="document.getElementById('modal-update')?.classList.remove('hidden'); document.getElementById('modal-update')?.classList.add('flex')"
-                                title="Inspect in Hex View"
+                                title="{% trans 'Inspect in Hex View' %}"
                                 class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/80 rounded-lg transition-all shadow-2xs cursor-pointer">
                             <i class="fa-solid fa-file-code text-xs"></i>
-                            <span>Hex View</span>
+                            <span>{% trans "Hex View" %}</span>
                         </button>
 
 
@@ -365,7 +365,7 @@
                         {% if f.evidence_snippet %}
                         <button type="button"
                                 onclick="copyEvidenceSnippet('{{ f.evidence_snippet|escapejs }}', this)"
-                                title="Copy Evidence Snippet"
+                                title="{% trans 'Copy Evidence Snippet' %}"
                                 class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700/80 transition-colors cursor-pointer">
                             <i class="fa-regular fa-copy text-xs"></i>
                         </button>
@@ -379,9 +379,9 @@
                                     hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
                                     hx-vals='{"status": "false_positive"}'
                                     {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
-                                    title="Mark as False Positive (recalculates risk score)"
+                                    title="{% trans 'Mark as False Positive (recalculates risk score)' %}"
                                     class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 rounded-lg transition-colors cursor-pointer">
-                                <i class="fa-solid fa-ban text-[10px]"></i> FP
+                                <i class="fa-solid fa-ban text-[10px]"></i> {% trans "FP" %}
                             </button>
                             {% if suppress_scope %}
                             <button type="button"
@@ -391,22 +391,22 @@
                                     data-default-scope="{{ suppress_scope }}"
                                     data-default-case-id="{{ suppress_case_id }}"
                                     data-hx-target="{% if is_standalone %}#dump-triage-container{% else %}#orochi-modal-content{% endif %}"
-                                    title="Mark FP &amp; create a {{ suppress_scope }} suppression rule"
+                                    title="{% blocktrans with scope=suppress_scope %}Mark FP &amp; create a {{ scope }} suppression rule{% endblocktrans %}"
                                     class="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 rounded-lg transition-colors cursor-pointer">
-                                <i class="fa-solid fa-filter-circle-xmark text-[10px]"></i> Suppress
+                                <i class="fa-solid fa-filter-circle-xmark text-[10px]"></i> {% trans "Suppress" %}
                             </button>
                             {% endif %}
                             {% else %}
                             <span class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">
-                                <i class="fa-solid fa-ban text-[10px] mr-1"></i>False Positive{% if f.suppressed_by_rule %} (Rule){% endif %}
+                                <i class="fa-solid fa-ban text-[10px] mr-1"></i>{% trans "False Positive" %}{% if f.suppressed_by_rule %} {% trans "(Rule)" %}{% endif %}
                             </span>
                             <button type="button"
                                     hx-post="{% url 'website:triage_finding_disposition' dump.index f.id %}"
                                     hx-vals='{"status": "open"}'
                                     {% if is_standalone %}hx-target="#dump-triage-container"{% else %}hx-target="#orochi-modal-content"{% endif %}
-                                    title="Reopen finding"
+                                    title="{% trans 'Reopen finding' %}"
                                     class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
-                                Reopen
+                                {% trans "Reopen" %}
                             </button>
                             {% endif %}
                         </div>
@@ -414,10 +414,10 @@
                                 hx-get="{% url 'website:promote_to_finding' %}?type=triage&id={{ f.id }}"
                                 hx-target="#orochi-modal-content"
                                 onclick="document.getElementById('modal-update')?.classList.remove('hidden'); document.getElementById('modal-update')?.classList.add('flex')"
-                                title="Promote to Case Finding"
+                                title="{% trans 'Promote to Case Finding' %}"
                                 class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/50 hover:bg-purple-100 dark:hover:bg-purple-900/60 active:bg-purple-200 border border-purple-200 dark:border-purple-800/80 rounded-lg transition-all shadow-2xs cursor-pointer">
                             <i class="fa-solid fa-briefcase text-xs"></i>
-                            <span>Add to Case</span>
+                            <span>{% trans "Add to Case" %}</span>
                         </button>
                         {% endif %}
                     </div>
@@ -427,7 +427,7 @@
                 {% if f.entity %}
                 <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40 text-xs">
                     <span class="text-blue-600 dark:text-blue-400 font-bold uppercase tracking-wider text-[10px] flex items-center gap-1">
-                        <i class="fa-solid fa-crosshairs text-[11px]"></i> Target Entity:
+                        <i class="fa-solid fa-crosshairs text-[11px]"></i> {% trans "Target Entity:" %}
                     </span>
                     <span class="font-mono font-bold text-blue-800 dark:text-blue-300 select-all">{{ f.entity }}</span>
                 </div>
@@ -443,7 +443,7 @@
                 <div class="rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-200 p-3 space-y-2 select-text shadow-inner">
                     <div class="flex items-center justify-between text-[10px] font-mono font-semibold text-zinc-400 uppercase tracking-wider border-b border-zinc-800/80 pb-1.5">
                         <span class="flex items-center gap-1.5 text-zinc-300">
-                            <i class="fa-solid fa-terminal text-blue-400 text-xs"></i> Forensic Evidence Artifact
+                            <i class="fa-solid fa-terminal text-blue-400 text-xs"></i> {% trans "Forensic Evidence Artifact" %}
                         </span>
                     </div>
 
@@ -477,7 +477,7 @@
                         <a href="{{ f.mitre_technique|mitre_url }}"
                            target="_blank"
                            rel="noopener noreferrer"
-                           title="Open technique details on attack.mitre.org"
+                           title="{% trans 'Open technique details on attack.mitre.org' %}"
                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 font-semibold hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors">
                             <i class="fa-solid fa-tag text-[10px]"></i>
                             <span>{{ f.mitre_technique }}</span>
@@ -487,7 +487,7 @@
                     </div>
 
                     <div class="font-mono text-zinc-400 dark:text-zinc-400 text-[11px]">
-                        Rule ID: <span class="text-zinc-600 dark:text-zinc-300 font-medium">{{ f.rule_id }}</span>
+                        {% trans "Rule ID:" %} <span class="text-zinc-600 dark:text-zinc-300 font-medium">{{ f.rule_id }}</span>
                     </div>
                 </div>
             </div>
@@ -497,20 +497,20 @@
                 <div class="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center justify-center text-3xl mx-auto mb-3.5 shadow-xs">
                     <i class="fa-solid fa-shield-check"></i>
                 </div>
-                <h4 class="text-base font-bold text-zinc-800 dark:text-zinc-200">No Behavioral Anomalies Detected</h4>
-                <p class="text-xs text-zinc-400 mt-1 max-w-md mx-auto">All processes, kernel objects, memory segments, network sockets, and command strings align with normal baseline behavior.</p>
+                <h4 class="text-base font-bold text-zinc-800 dark:text-zinc-200">{% trans "No Behavioral Anomalies Detected" %}</h4>
+                <p class="text-xs text-zinc-400 mt-1 max-w-md mx-auto">{% trans "All processes, kernel objects, memory segments, network sockets, and command strings align with normal baseline behavior." %}</p>
             </div>
         {% endif %}
 
         <!-- Empty Filter State (When Search or Filter yields 0 items) -->
         <div id="triage-no-matches" class="hidden text-center py-14 text-zinc-400">
             <i class="fa-solid fa-filter-circle-xmark text-3xl text-zinc-300 dark:text-zinc-600 mb-2.5 block"></i>
-            <p class="text-sm font-semibold text-zinc-700 dark:text-zinc-300">No Findings Match Current Filters</p>
-            <p class="text-xs text-zinc-400 mt-1 mb-3">Try adjusting your search terms or clearing severity / MITRE filters.</p>
+            <p class="text-sm font-semibold text-zinc-700 dark:text-zinc-300">{% trans "No Findings Match Current Filters" %}</p>
+            <p class="text-xs text-zinc-400 mt-1 mb-3">{% trans "Try adjusting your search terms or clearing severity / MITRE filters." %}</p>
             <button type="button"
                     onclick="resetAllTriageFilters()"
                     class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer">
-                Reset All Filters
+                {% trans "Reset All Filters" %}
             </button>
         </div>
     </div>
@@ -672,28 +672,28 @@
     <input type="hidden" name="suppression_case_id" value="{{ suppress_case_id }}">
     <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-700 pb-3">
       <div>
-        <h3 class="text-sm font-bold text-zinc-900 dark:text-white">Create Suppression Rule</h3>
+        <h3 class="text-sm font-bold text-zinc-900 dark:text-white">{% trans "Create Suppression Rule" %}</h3>
         <p class="text-[11px] text-zinc-500 dark:text-zinc-400" data-suppress-rule-label></p>
       </div>
-      <button type="button" data-action="closeSuppressDialog" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer" aria-label="Close">
+      <button type="button" data-action="closeSuppressDialog" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer" aria-label="{% trans 'Close' %}">
         <i class="fa-solid fa-xmark text-sm"></i>
       </button>
     </div>
     <div>
-      <label for="suppress-reason-input" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Reason <span class="text-rose-500">*</span></label>
-      <input id="suppress-reason-input" name="disposition_note" type="text" required maxlength="300" placeholder="e.g. Authorized IT admin script on DC01" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
+      <label for="suppress-reason-input" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Reason" %} <span class="text-rose-500">*</span></label>
+      <input id="suppress-reason-input" name="disposition_note" type="text" required maxlength="300" placeholder="{% trans 'e.g. Authorized IT admin script on DC01' %}" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
     </div>
     <div>
-      <label for="suppress-scope-select" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Scope</label>
+      <label for="suppress-scope-select" class="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Scope" %}</label>
       <select id="suppress-scope-select" name="suppression_scope" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 text-xs">
-        {% if dump.host_id %}<option value="host">This host ({{ dump.host.name }})</option>{% endif %}
-        {% if suppress_case_id %}<option value="case">Linked case</option>{% endif %}
-        {% if can_suppress_global %}<option value="global">Global (all dumps)</option>{% endif %}
+        {% if dump.host_id %}<option value="host">{% blocktrans with host=dump.host.name %}This host ({{ host }}){% endblocktrans %}</option>{% endif %}
+        {% if suppress_case_id %}<option value="case">{% trans "Linked case" %}</option>{% endif %}
+        {% if can_suppress_global %}<option value="global">{% trans "Global (all dumps)" %}</option>{% endif %}
       </select>
     </div>
     <div class="flex justify-end gap-2 pt-2">
-      <button type="button" data-action="closeSuppressDialog" class="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold cursor-pointer">Cancel</button>
-      <button type="submit" data-action="closeSuppressDialog" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer">Mark FP &amp; Suppress</button>
+      <button type="button" data-action="closeSuppressDialog" class="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold cursor-pointer">{% trans "Cancel" %}</button>
+      <button type="submit" data-action="closeSuppressDialog" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer">{% trans "Mark FP &amp; Suppress" %}</button>
     </div>
   </form>
 </dialog>

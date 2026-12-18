@@ -1,5 +1,5 @@
 {% extends "allauth/layouts/base.html" %}
-{% load allauth %}
+{% load allauth i18n %}
 {% block fullpage %}
     <div class="flex flex-col md:flex-row w-full lg:w-4/5 mx-auto gap-6 mt-6">
         <aside class="w-full md:w-64 shrink-0">
@@ -9,49 +9,49 @@
                     {% if email_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_email %}{% endblock %}"
-                               href="{% url 'account_email' %}">Change Email</a>
+                               href="{% url 'account_email' %}">{% trans "Change Email" %}</a>
                         </li>
                     {% endif %}
                     {% url 'account_change_password' as change_password_url %}
                     {% if change_password_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_password %}{% endblock %}"
-                               href="{% url 'account_change_password' %}">Change Password</a>
+                               href="{% url 'account_change_password' %}">{% trans "Change Password" %}</a>
                         </li>
                     {% endif %}
                     {% url 'socialaccount_connections' as connections_url %}
                     {% if connections_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_socialaccount %}{% endblock %}"
-                               href="{{ connections_url }}">Third-Party Accounts</a>
+                               href="{{ connections_url }}">{% trans "Third-Party Accounts" %}</a>
                         </li>
                     {% endif %}
                     {% url 'mfa_index' as mfa_index_url %}
                     {% if mfa_index_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_mfa %}{% endblock %}"
-                               href="{{ mfa_index_url }}">Two-Factor Authentication</a>
+                               href="{{ mfa_index_url }}">{% trans "Two-Factor Authentication" %}</a>
                         </li>
                     {% endif %}
                     {% url 'usersessions_list' as usersessions_list_url %}
                     {% if usersessions_list_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_usersessions %}{% endblock %}"
-                               href="{{ usersessions_list_url }}">Sessions</a>
+                               href="{{ usersessions_list_url }}">{% trans "Sessions" %}</a>
                         </li>
                     {% endif %}
                     {% url 'users:notifications' as notifications_url %}
                     {% if notifications_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_notifications %}{% endblock %}"
-                               href="{{ notifications_url }}">Notifications</a>
+                               href="{{ notifications_url }}">{% trans "Notifications" %}</a>
                         </li>
                     {% endif %}
                     {% url 'users:tokens' as tokens_url %}
                     {% if tokens_url %}
                         <li>
                             <a class="block px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors {% block nav_class_tokens %}{% endblock %}"
-                               href="{{ tokens_url }}">API Tokens</a>
+                               href="{{ tokens_url }}">{% trans "API Tokens" %}</a>
                         </li>
                     {% endif %}
                 </ul>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static i18n %}
 
-{% block title %}Operations & Maintenance — Orochi{% endblock title %}
+{% block title %}{% trans "Operations & Maintenance — Orochi" %}{% endblock title %}
 
 {% block content %}
 <div class="space-y-6">
@@ -12,18 +12,18 @@
         <i class="fa-solid fa-heart-pulse"></i>
       </div>
       <div>
-        <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">Operations &amp; Periodic Maintenance</h1>
+        <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">{% trans "Operations &amp; Periodic Maintenance" %}</h1>
         <p class="text-xs text-zinc-500 dark:text-zinc-400">
-          System health, storage footprint, Dask worker status, and scheduled maintenance jobs.
+          {% trans "System health, storage footprint, Dask worker status, and scheduled maintenance jobs." %}
         </p>
       </div>
     </div>
     <div class="flex items-center gap-2">
       <a href="{% url 'admin:extra_settings_setting_changelist' %}" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg transition-colors">
-        <i class="fa-solid fa-sliders"></i> Configure Intervals
+        <i class="fa-solid fa-sliders"></i> {% trans "Configure Intervals" %}
       </a>
       <a href="{% url 'website:operations' %}" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-xs">
-        <i class="fa-solid fa-rotate"></i> Refresh
+        <i class="fa-solid fa-rotate"></i> {% trans "Refresh" %}
       </a>
     </div>
   </div>
@@ -33,16 +33,16 @@
     <!-- MEDIA_ROOT Disk -->
     <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
       <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Media Storage</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "Media Storage" %}</span>
         <i class="fa-solid fa-hard-drive text-blue-500"></i>
       </div>
-      <div class="text-2xl font-bold text-zinc-900 dark:text-white">{{ metrics.disk.used_percent }}% used</div>
+      <div class="text-2xl font-bold text-zinc-900 dark:text-white">{% blocktrans with pct=metrics.disk.used_percent %}{{ pct }}% used{% endblocktrans %}</div>
       <div class="w-full h-2 bg-zinc-200 dark:bg-zinc-700 rounded-full overflow-hidden my-2.5">
         <div class="h-full {% if metrics.disk.used_percent >= 85 %}bg-rose-500{% elif metrics.disk.used_percent >= 70 %}bg-amber-500{% else %}bg-blue-500{% endif %}" style="width: {{ metrics.disk.used_percent }}%"></div>
       </div>
       <p class="text-xs text-zinc-500 dark:text-zinc-400">
-        Free: <span class="font-semibold text-zinc-700 dark:text-zinc-200">{{ metrics.disk.free_bytes|filesizeformat }}</span>
-        / Total: {{ metrics.disk.total_bytes|filesizeformat }}
+        {% trans "Free:" %} <span class="font-semibold text-zinc-700 dark:text-zinc-200">{{ metrics.disk.free_bytes|filesizeformat }}</span>
+        / {% trans "Total:" %} {{ metrics.disk.total_bytes|filesizeformat }}
         <span class="block text-[11px] font-mono mt-0.5 truncate">{{ metrics.disk.path }}</span>
       </p>
     </div>
@@ -50,19 +50,19 @@
     <!-- Dask Cluster -->
     <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
       <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Dask Workers</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "Dask Workers" %}</span>
         <i class="fa-solid fa-microchip {% if not metrics.dask_state.connected %}text-rose-500{% elif metrics.dask_state.paused_workers %}text-amber-500{% else %}text-emerald-500{% endif %}"></i>
       </div>
       {% if metrics.dask_state.connected %}
       <div class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-        {{ metrics.dask_state.workers|length }} Connected
+        {% blocktrans with count=metrics.dask_state.workers|length %}{{ count }} Connected{% endblocktrans %}
       </div>
       <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-        {{ metrics.dask_state.running_workers }} running / {{ metrics.dask_state.paused_workers }} paused / {{ metrics.dask_state.other_workers }} other
+        {% blocktrans with run=metrics.dask_state.running_workers paused=metrics.dask_state.paused_workers other=metrics.dask_state.other_workers %}{{ run }} running / {{ paused }} paused / {{ other }} other{% endblocktrans %}
       </p>
       {% if metrics.dask_state.paused_workers %}
       <p class="text-xs text-amber-700 dark:text-amber-400 mt-1">
-        Paused workers do not accept new tasks.
+        {% trans "Paused workers do not accept new tasks." %}
       </p>
       {% endif %}
       <ul class="mt-2 space-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -71,9 +71,10 @@
         {% endfor %}
       </ul>
       {% else %}
-      <div class="text-2xl font-bold text-rose-600 dark:text-rose-400">Disconnected</div>
+      <div class="text-2xl font-bold text-rose-600 dark:text-rose-400">{% trans "Disconnected" %}</div>
       <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 truncate">
-        {{ metrics.dask_state.error|default:"Scheduler unavailable" }}
+        {% trans "Scheduler unavailable" as sched_unavail %}
+        {{ metrics.dask_state.error|default:sched_unavail }}
       </p>
       {% endif %}
     </div>
@@ -81,21 +82,21 @@
     <!-- Retention & Snapshots -->
     <div class="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60">
       <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Recycle Bin &amp; Snapshots</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "Recycle Bin &amp; Snapshots" %}</span>
         <i class="fa-solid fa-box-archive text-amber-500"></i>
       </div>
       <div class="flex items-baseline gap-4">
         <div>
           <span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ metrics.recycle_bin_count }}</span>
-          <span class="text-xs text-zinc-500 dark:text-zinc-400 ml-1">in recycle bin</span>
+          <span class="text-xs text-zinc-500 dark:text-zinc-400 ml-1">{% trans "in recycle bin" %}</span>
         </div>
         <div>
           <span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ metrics.snapshot_count }}</span>
-          <span class="text-xs text-zinc-500 dark:text-zinc-400 ml-1">ResultRun snapshots</span>
+          <span class="text-xs text-zinc-500 dark:text-zinc-400 ml-1">{% trans "ResultRun snapshots" %}</span>
         </div>
       </div>
       <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
-        Run <code class="px-1 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-700 text-[11px]">python manage.py run_scheduled_jobs</code> via cron/timer.
+        {% blocktrans %}Run <code class="px-1 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-700 text-[11px]">python manage.py run_scheduled_jobs</code> via cron/timer.{% endblocktrans %}
       </p>
     </div>
   </div>
@@ -104,24 +105,24 @@
   <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
     <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex items-center justify-between">
       <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-        <i class="fa-solid fa-clock-rotate-left text-blue-500"></i> Periodic Maintenance Jobs
+        <i class="fa-solid fa-clock-rotate-left text-blue-500"></i> {% trans "Periodic Maintenance Jobs" %}
       </h2>
       <span class="text-[11px] text-zinc-500 dark:text-zinc-400" data-scheduler-heartbeat>
-        {% if metrics.scheduler_heartbeat %}Scheduler loop last checked {{ metrics.scheduler_heartbeat_at|timesince }} ago
-        {% else %}<span class="text-amber-600 dark:text-amber-400 font-semibold"><i class="fa-solid fa-triangle-exclamation"></i> Scheduler loop not running: start the <code>cron</code> service</span>{% endif %}
-        · Redis-locked against duplicate replica runs
+        {% if metrics.scheduler_heartbeat %}{% blocktrans with elapsed=metrics.scheduler_heartbeat_at|timesince %}Scheduler loop last checked {{ elapsed }} ago{% endblocktrans %}
+        {% else %}<span class="text-amber-600 dark:text-amber-400 font-semibold"><i class="fa-solid fa-triangle-exclamation"></i> {% blocktrans %}Scheduler loop not running: start the <code>cron</code> service{% endblocktrans %}</span>{% endif %}
+        · {% trans "Redis-locked against duplicate replica runs" %}
       </span>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full text-left text-xs">
         <thead class="bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
           <tr>
-            <th class="px-5 py-3">Job</th>
-            <th class="px-5 py-3">Interval</th>
-            <th class="px-5 py-3">Last Run</th>
-            <th class="px-5 py-3">Next Run</th>
-            <th class="px-5 py-3">Status</th>
-            <th class="px-5 py-3 text-right">Action</th>
+            <th class="px-5 py-3">{% trans "Job" %}</th>
+            <th class="px-5 py-3">{% trans "Interval" %}</th>
+            <th class="px-5 py-3">{% trans "Last Run" %}</th>
+            <th class="px-5 py-3">{% trans "Next Run" %}</th>
+            <th class="px-5 py-3">{% trans "Status" %}</th>
+            <th class="px-5 py-3 text-right">{% trans "Action" %}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/80">
@@ -132,21 +133,21 @@
               <div class="text-[11px] text-zinc-500 dark:text-zinc-400">{{ job.description }}</div>
             </td>
             <td class="px-5 py-3.5 font-mono text-zinc-700 dark:text-zinc-300">
-              {% if job.interval_hours > 0 %}Every {{ job.interval_hours }}h{% else %}<span class="text-zinc-400">Disabled</span>{% endif %}
+              {% if job.interval_hours > 0 %}{% blocktrans with hours=job.interval_hours %}Every {{ hours }}h{% endblocktrans %}{% else %}<span class="text-zinc-400">{% trans "Disabled" %}</span>{% endif %}
               <div class="text-[10px] text-zinc-400">{{ job.setting_name }}</div>
             </td>
             <td class="px-5 py-3.5 text-zinc-600 dark:text-zinc-300">
-              {% if job.last_log %}{{ job.last_log.created_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Never</span>{% endif %}
+              {% if job.last_log %}{{ job.last_log.created_at|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">{% trans "Never" %}</span>{% endif %}
             </td>
             <td class="px-5 py-3.5 text-zinc-600 dark:text-zinc-300">
-              {% if job.interval_hours <= 0 %}<span class="text-zinc-400">—</span>{% elif job.next_run %}{{ job.next_run|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">Next loop</span>{% endif %}
+              {% if job.interval_hours <= 0 %}<span class="text-zinc-400">—</span>{% elif job.next_run %}{{ job.next_run|date:"Y-m-d H:i" }}{% else %}<span class="text-zinc-400">{% trans "Next loop" %}</span>{% endif %}
             </td>
             <td class="px-5 py-3.5">
               {% if job.last_log %}
                 {% if job.last_log.status == "Success" %}
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Success</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">{% trans "Success" %}</span>
                 {% elif job.last_log.status == "Error" %}
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" title="{{ job.last_log.error }}">Error</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" title="{{ job.last_log.error }}">{% trans "Error" %}</span>
                 {% else %}
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">{{ job.last_log.status }}</span>
                 {% endif %}
@@ -159,7 +160,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="job" value="{{ job.key }}" />
                 <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/60 rounded-lg transition-colors cursor-pointer">
-                  <i class="fa-solid fa-play text-[10px]"></i> Run Now
+                  <i class="fa-solid fa-play text-[10px]"></i> {% trans "Run Now" %}
                 </button>
               </form>
             </td>
@@ -176,22 +177,22 @@
     <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-          <i class="fa-solid fa-paper-plane text-teal-500"></i> Event Deliveries (SIEM &amp; webhook)
+          <i class="fa-solid fa-paper-plane text-teal-500"></i> {% trans "Event Deliveries (SIEM &amp; webhook)" %}
         </h2>
         {% if ed.failed %}
         <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-          <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ ed.failed }} failed ({{ ed.hours }}h)
+          <i class="fa-solid fa-triangle-exclamation mr-1"></i>{% blocktrans with count=ed.failed hours=ed.hours %}{{ count }} failed ({{ hours }}h){% endblocktrans %}
         </span>
         {% endif %}
         {% if ed.pending_alert %}
         <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-          <i class="fa-solid fa-clock mr-1"></i>High pending backlog ({{ ed.pending }})
+          <i class="fa-solid fa-clock mr-1"></i>{% blocktrans with count=ed.pending %}High pending backlog ({{ count }}){% endblocktrans %}
         </span>
         {% endif %}
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
         <div class="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-white dark:bg-zinc-900">
-          <a href="{% url 'website:operations' %}#event-deliveries" class="px-2.5 py-1 {% if not ed.service_filter %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">All</a>
+          <a href="{% url 'website:operations' %}#event-deliveries" class="px-2.5 py-1 {% if not ed.service_filter %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">{% trans "All" %}</a>
           <a href="{% url 'website:operations' %}?ed_service=siem#event-deliveries" class="px-2.5 py-1 border-l border-zinc-200 dark:border-zinc-700 {% if ed.service_filter == 'siem' %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">SIEM</a>
           <a href="{% url 'website:operations' %}?ed_service=webhook#event-deliveries" class="px-2.5 py-1 border-l border-zinc-200 dark:border-zinc-700 {% if ed.service_filter == 'webhook' %}bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">Webhook</a>
         </div>
@@ -201,28 +202,28 @@
           <input type="hidden" name="action" value="retry_all_failed">
           {% if ed.service_filter %}<input type="hidden" name="ed_service" value="{{ ed.service_filter }}">{% endif %}
           <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-pointer">
-            <i class="fa-solid fa-rotate-right"></i> Retry All Failed ({{ ed.total_failed }})
+            <i class="fa-solid fa-rotate-right"></i> {% blocktrans with count=ed.total_failed %}Retry All Failed ({{ count }}){% endblocktrans %}
           </button>
         </form>
         {% endif %}
       </div>
     </div>
     <div class="px-5 py-4 flex flex-wrap gap-6 text-xs">
-      <div><span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ ed.pending }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">pending</span></div>
-      <div><span class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{{ ed.delivered }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">delivered ({{ ed.hours }}h)</span></div>
-      <div><span class="text-2xl font-bold {% if ed.failed %}text-rose-600 dark:text-rose-400{% else %}text-zinc-900 dark:text-white{% endif %}">{{ ed.failed }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">failed ({{ ed.hours }}h)</span></div>
+      <div><span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ ed.pending }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">{% trans "pending" %}</span></div>
+      <div><span class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{{ ed.delivered }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">{% blocktrans with hours=ed.hours %}delivered ({{ hours }}h){% endblocktrans %}</span></div>
+      <div><span class="text-2xl font-bold {% if ed.failed %}text-rose-600 dark:text-rose-400{% else %}text-zinc-900 dark:text-white{% endif %}">{{ ed.failed }}</span> <span class="text-zinc-500 dark:text-zinc-400 ml-1">{% blocktrans with hours=ed.hours %}failed ({{ hours }}h){% endblocktrans %}</span></div>
     </div>
     {% if ed.recent_failures %}
     <div class="overflow-x-auto border-t border-zinc-200 dark:border-zinc-700">
       <table class="w-full text-left text-xs">
         <thead class="bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
           <tr>
-            <th class="px-5 py-2.5">Last failures</th>
-            <th class="px-5 py-2.5">Service</th>
-            <th class="px-5 py-2.5">Attempts</th>
-            <th class="px-5 py-2.5">Error</th>
-            <th class="px-5 py-2.5">When</th>
-            <th class="px-5 py-2.5 text-right">Actions</th>
+            <th class="px-5 py-2.5">{% trans "Last failures" %}</th>
+            <th class="px-5 py-2.5">{% trans "Service" %}</th>
+            <th class="px-5 py-2.5">{% trans "Attempts" %}</th>
+            <th class="px-5 py-2.5">{% trans "Error" %}</th>
+            <th class="px-5 py-2.5">{% trans "When" %}</th>
+            <th class="px-5 py-2.5 text-right">{% trans "Actions" %}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -232,13 +233,13 @@
             <td class="px-5 py-2">{{ f.service }}</td>
             <td class="px-5 py-2">{{ f.attempts }}</td>
             <td class="px-5 py-2 text-rose-600 dark:text-rose-400">{{ f.error|default:"-" }}</td>
-            <td class="px-5 py-2 text-zinc-500 dark:text-zinc-400">{{ f.at|timesince }} ago</td>
+            <td class="px-5 py-2 text-zinc-500 dark:text-zinc-400">{% blocktrans with elapsed=f.at|timesince %}{{ elapsed }} ago{% endblocktrans %}</td>
             <td class="px-5 py-2 text-right whitespace-nowrap space-x-2">
               <details class="inline-block text-left align-middle">
                 <summary class="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 list-none">
-                  <i class="fa-solid fa-code"></i> Payload
+                  <i class="fa-solid fa-code"></i> {% trans "Payload" %}
                 </summary>
-                <div class="mt-2 p-3 rounded-xl bg-zinc-900 text-zinc-100 text-[11px] font-mono max-w-lg max-h-64 overflow-auto whitespace-pre-wrap shadow-lg border border-zinc-700">Event ID: {{ f.event_id }} | HTTP: {{ f.status_code|default:"n/a" }}
+                <div class="mt-2 p-3 rounded-xl bg-zinc-900 text-zinc-100 text-[11px] font-mono max-w-lg max-h-64 overflow-auto whitespace-pre-wrap shadow-lg border border-zinc-700">{% blocktrans with eid=f.event_id code=f.status_code|default:"n/a" %}Event ID: {{ eid }} | HTTP: {{ code }}{% endblocktrans %}
 {{ f.payload_json }}</div>
               </details>
               <form method="post" class="inline">
@@ -246,7 +247,7 @@
                 <input type="hidden" name="action" value="retry_delivery">
                 <input type="hidden" name="delivery_id" value="{{ f.id }}">
                 <button type="submit" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 cursor-pointer">
-                  <i class="fa-solid fa-rotate-right"></i> Retry
+                  <i class="fa-solid fa-rotate-right"></i> {% trans "Retry" %}
                 </button>
               </form>
             </td>
@@ -263,16 +264,16 @@
   <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
     <div class="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700 flex items-center justify-between">
       <h2 class="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-        <i class="fa-solid fa-database text-indigo-500"></i> PostgreSQL Table Footprint
+        <i class="fa-solid fa-database text-indigo-500"></i> {% trans "PostgreSQL Table Footprint" %}
       </h2>
-      <span class="text-[11px] text-zinc-500 dark:text-zinc-400">Cached in Redis (60s TTL)</span>
+      <span class="text-[11px] text-zinc-500 dark:text-zinc-400">{% trans "Cached in Redis (60s TTL)" %}</span>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full text-left text-xs">
         <thead class="bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 uppercase text-[11px] border-b border-zinc-200 dark:border-zinc-700">
           <tr>
-            <th class="px-5 py-2.5">Table</th>
-            <th class="px-5 py-2.5 text-right">Total Relation Size</th>
+            <th class="px-5 py-2.5">{% trans "Table" %}</th>
+            <th class="px-5 py-2.5 text-right">{% trans "Total Relation Size" %}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/80">

@@ -5,6 +5,17 @@
 (function () {
   "use strict";
 
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+  var interpolate = typeof window.interpolate === "function"
+    ? window.interpolate
+    : function (fmt, obj, named) {
+        if (named) return fmt.replace(/%\(\w+\)s/g, function (m) { return String(obj[m.slice(2, -2)]); });
+        var i = 0;
+        return fmt.replace(/%s/g, function () { return String(obj[i++]); });
+      };
+
+  var ACTION_LABELS = { Publish: gettext("Publish"), Unpublish: gettext("Unpublish") };
+
   function initRulesPage() {
     var configEl = document.getElementById("orochi-rules-config");
     if (!configEl || typeof window.jQuery === "undefined") return;
@@ -70,11 +81,11 @@
           render: function (data, type, row) {
             var id = encodeURIComponent(row.id);
             var down =
-              "<a href='/api/rules/" + id + "/download' type='button' class='inline-flex items-center justify-center p-1.5 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg border border-blue-200 dark:border-blue-800/60 transition-colors shadow-2xs mr-1' target='_blank' title='Download'><i class='fa fa-download'></i></a>";
+              "<a href='/api/rules/" + id + "/download' type='button' class='inline-flex items-center justify-center p-1.5 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg border border-blue-200 dark:border-blue-800/60 transition-colors shadow-2xs mr-1' target='_blank' title='" + escapeHtml(gettext("Download")) + "'><i class='fa fa-download'></i></a>";
             down +=
               "<button class='inline-flex items-center justify-center p-1.5 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 rounded-lg border border-amber-200 dark:border-amber-800/60 transition-colors shadow-2xs btn-show cursor-pointer' data-id='" +
               escapeHtml(row.id) +
-              "' title='Edit'><i class='fa fa-edit'></i></button>";
+              "' title='" + escapeHtml(gettext("Edit")) + "'><i class='fa fa-edit'></i></button>";
             return down;
           },
         },
@@ -99,12 +110,12 @@
           sortable: false,
           render: function (data, type, row) {
             if (data === true) {
-              return "<button class='inline-flex items-center justify-center p-1.5 text-xs text-amber-500 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-800/60 transition-colors shadow-2xs' title='Default Rule'><i class='fa fa-star'></i></button>";
+              return "<button class='inline-flex items-center justify-center p-1.5 text-xs text-amber-500 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-800/60 transition-colors shadow-2xs' title='" + escapeHtml(gettext("Default Rule")) + "'><i class='fa fa-star'></i></button>";
             }
             return (
               "<button type='button' class='star-rule inline-flex items-center justify-center p-1.5 text-xs text-zinc-400 hover:text-amber-500 bg-white dark:bg-zinc-800 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors shadow-2xs cursor-pointer' data-pk='" +
               escapeHtml(row.id) +
-              "' title='Set Default'><i class='far fa-star'></i></button>"
+              "' title='" + escapeHtml(gettext("Set Default")) + "'><i class='far fa-star'></i></button>"
             );
           },
         },
@@ -115,7 +126,7 @@
             return (
               "<a href='/api/customrules/" +
               id +
-              "/download' type='button' class='inline-flex items-center justify-center p-1.5 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg border border-blue-200 dark:border-blue-800/60 transition-colors shadow-2xs' target='_blank' title='Download'><i class='fa fa-download'></i></a>"
+              "/download' type='button' class='inline-flex items-center justify-center p-1.5 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg border border-blue-200 dark:border-blue-800/60 transition-colors shadow-2xs' target='_blank' title='" + escapeHtml(gettext("Download")) + "'><i class='fa fa-download'></i></a>"
             );
           },
         },
@@ -129,10 +140,10 @@
       var rowsSelected = table.column(0).checkboxes.selected();
       if (rowsSelected.length > 0) {
         Swal.fire({
-          title: "Delete selected rules in your ruleset?",
+          title: gettext("Delete selected rules in your ruleset?"),
           icon: "warning",
           showCancelButton: true,
-          confirmButtonText: "Yes",
+          confirmButtonText: gettext("Yes"),
         }).then(function (result) {
           if (result.isConfirmed) {
             table.column(0).checkboxes.deselectAll();
@@ -146,10 +157,10 @@
               dataType: "json",
               success: function (data) {
                 table.ajax.reload();
-                toast({ title: "Rules Deleted!", content: data.message, type: "success" });
+                toast({ title: gettext("Rules Deleted!"), content: data.message, type: "success" });
               },
               error: function (data) {
-                toast({ title: "Delete Rules error!", content: data.responseJSON.errors, type: "error" });
+                toast({ title: gettext("Delete Rules error!"), content: data.responseJSON.errors, type: "error" });
               },
             });
           }
@@ -161,17 +172,17 @@
     $(document).on("click", "#build-rules", function () {
       var rowsSelected = table.column(0).checkboxes.selected();
       if (rowsSelected.length === 0) {
-        toast({ title: "No rules selected", content: "Select at least one rule to build.", type: "warning" });
+        toast({ title: gettext("No rules selected"), content: gettext("Select at least one rule to build."), type: "warning" });
         return;
       }
       Swal.fire({
-        title: "Select name for compiled custom rule:",
+        title: gettext("Select name for compiled custom rule:"),
         input: "text",
         showCancelButton: true,
-        confirmButtonText: "Build",
+        confirmButtonText: gettext("Build"),
         inputValidator: function (value) {
           if (!value || !value.trim()) {
-            return "Please enter a name for the compiled rule.";
+            return gettext("Please enter a name for the compiled rule.");
           }
         },
       }).then(function (result) {
@@ -189,8 +200,8 @@
             beforeSend: function () {
               if (items.length > 50) {
                 Swal.fire({
-                  title: "Please wait...",
-                  html: "Building rule.",
+                  title: gettext("Please wait..."),
+                  html: escapeHtml(gettext("Building rule.")),
                   allowOutsideClick: false,
                   didOpen: function () { Swal.showLoading(); },
                 });
@@ -200,12 +211,12 @@
               table.column(0).checkboxes.deselectAll();
               ruletable.ajax.reload();
               if (items.length > 50) Swal.close();
-              toast({ title: "Build Rule status!", content: data.message, type: "success" });
+              toast({ title: gettext("Build Rule status!"), content: data.message, type: "success" });
             },
             error: function (data) {
               if (items.length > 50) Swal.close();
-              var errMsg = errorMessage(data, "Failed to build custom rule.");
-              toast({ title: "Build Rule Error!", content: errMsg, type: "error" });
+              var errMsg = errorMessage(data, gettext("Failed to build custom rule."));
+              toast({ title: gettext("Build Rule Error!"), content: errMsg, type: "error" });
               closeOrochiModal();
             },
           });
@@ -241,7 +252,7 @@
       var fileInput = form.find('input[type="file"]');
       var files = fileInput.length ? fileInput[0].files : [];
       if (!files || files.length === 0) {
-        toast({ title: "No file selected", content: "Choose at least one YARA rule file (or a zip of rules) to upload.", type: "error" });
+        toast({ title: gettext("No file selected"), content: gettext("Choose at least one YARA rule file (or a zip of rules) to upload."), type: "error" });
         return;
       }
       for (var i = 0; i < files.length; i++) {
@@ -258,11 +269,12 @@
         success: function (data) {
           closeOrochiModal();
           table.ajax.reload();
-          toast({ title: "Rules added!", content: data.length + " rule(s) added!", type: "success" });
+          toast({ title: gettext("Rules added!"), content: interpolate(gettext("%(count)s rule(s) added!"), { count: data.length }, true), type: "success" });
         },
         error: function (data) {
-          var errMsg = errorMessage(data, "Failed to upload rules.");
-          toast({ title: "Error!", content: errMsg, type: "error" });
+          var _uploadFallback = gettext("Failed to upload rules.");
+          var errMsg = gettext(errorMessage(data, "Failed to upload rules.")) || _uploadFallback;
+          toast({ title: gettext("Error!"), content: errMsg, type: "error" });
         },
       });
     });
@@ -287,10 +299,10 @@
         success: function (data) {
           closeOrochiModal();
           table.ajax.reload();
-          toast({ title: "Rules updated!", content: data.message, type: "success" });
+          toast({ title: gettext("Rules updated!"), content: data.message, type: "success" });
         },
         error: function (data) {
-          toast({ title: "Error!", content: data.responseJSON.errors, type: "error" });
+          toast({ title: gettext("Error!"), content: data.responseJSON.errors, type: "error" });
         },
       });
     });
@@ -312,7 +324,7 @@
         error: function () {
           var modal = document.getElementById("modal-update");
           if (modal) { modal.classList.add("hidden"); modal.classList.remove("flex"); }
-          toast({ title: "Error!", content: "Error during rule loading.", type: "error" });
+          toast({ title: gettext("Error!"), content: gettext("Error during rule loading."), type: "error" });
         },
       });
     });
@@ -322,10 +334,10 @@
       var rowsSelected = ruletable.column(0).checkboxes.selected();
       if (rowsSelected.length > 0) {
         Swal.fire({
-          title: "Delete selected custom rules?",
+          title: gettext("Delete selected custom rules?"),
           icon: "warning",
           showCancelButton: true,
-          confirmButtonText: "Yes",
+          confirmButtonText: gettext("Yes"),
         }).then(function (result) {
           if (result.isConfirmed) {
             ruletable.column(0).checkboxes.deselectAll();
@@ -339,10 +351,10 @@
               dataType: "json",
               success: function (data) {
                 ruletable.ajax.reload();
-                toast({ title: "Custom Rules Deleted!", content: data.message, type: "success" });
+                toast({ title: gettext("Custom Rules Deleted!"), content: data.message, type: "success" });
               },
               error: function (data) {
-                toast({ title: "Delete Custom Rules error!", content: data.responseJSON.errors, type: "error" });
+                toast({ title: gettext("Delete Custom Rules error!"), content: data.responseJSON.errors, type: "error" });
               },
             });
           }
@@ -356,10 +368,10 @@
       var rowsSelected = ruletable.column(0).checkboxes.selected();
       if (rowsSelected.length > 0) {
         Swal.fire({
-          title: action + " selected custom rules?",
+          title: interpolate(gettext("%(action)s selected custom rules?"), { action: ACTION_LABELS[action] || gettext(action) }, true),
           icon: "question",
           showCancelButton: true,
-          confirmButtonText: "Yes",
+          confirmButtonText: gettext("Yes"),
         }).then(function (result) {
           if (result.isConfirmed) {
             ruletable.column(0).checkboxes.deselectAll();
@@ -375,7 +387,7 @@
                 ruletable.ajax.reload();
               },
               error: function (data) {
-                toast({ title: "Error performing action!", content: data.responseJSON.errors, type: "error" });
+                toast({ title: gettext("Error performing action!"), content: data.responseJSON.errors, type: "error" });
               },
             });
           }
@@ -387,10 +399,10 @@
     $(document).on("click", ".star-rule", function () {
       var rule = $(this).data("pk");
       Swal.fire({
-        title: "Make selected rule as default?",
+        title: gettext("Make selected rule as default?"),
         icon: "question",
         showCancelButton: true,
-        confirmButtonText: "Yes",
+        confirmButtonText: gettext("Yes"),
       }).then(function (result) {
         if (result.isConfirmed) {
           $.ajaxSetup({ headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() } });
@@ -402,7 +414,7 @@
               ruletable.ajax.reload();
             },
             error: function (data) {
-              toast({ title: "Error performing action!", content: data.responseJSON.errors, type: "error" });
+              toast({ title: gettext("Error performing action!"), content: data.responseJSON.errors, type: "error" });
             },
           });
         }
@@ -462,7 +474,7 @@
       $("#yara-sandbox-file").val("");
       $("#yara-sandbox-results").html(
         '<div class="text-zinc-400 dark:text-zinc-500 italic flex items-center gap-2">' +
-          '<i class="fas fa-radar"></i> Ready — configure a YARA-X rule and click <strong>Run YARA Hunt</strong>.' +
+          '<i class="fas fa-radar"></i> ' + gettext('Ready — configure a YARA-X rule and click <strong>Run YARA Hunt</strong>.') +
         "</div>"
       );
     });
@@ -488,10 +500,10 @@
       var $out = $("#yara-sandbox-results");
       if (data.mode === "text" || data.filename) {
         if (!data.matches || data.matches.length === 0) {
-          $out.html('<div class="text-emerald-600 dark:text-emerald-400 font-semibold"><i class="fas fa-circle-check mr-1"></i> No YARA matches found.</div>');
+          $out.html('<div class="text-emerald-600 dark:text-emerald-400 font-semibold"><i class="fas fa-circle-check mr-1"></i> ' + escapeHtml(gettext("No YARA matches found.")) + "</div>");
           return;
         }
-        var html = '<div class="font-bold text-rose-600 dark:text-rose-400 mb-2"><i class="fas fa-triangle-exclamation mr-1"></i> ' + escapeHtml(data.matches.length) + ' Rule(s) Matched</div><div class="space-y-2">';
+        var html = '<div class="font-bold text-rose-600 dark:text-rose-400 mb-2"><i class="fas fa-triangle-exclamation mr-1"></i> ' + escapeHtml(interpolate(gettext("%(count)s Rule(s) Matched"), { count: data.matches.length }, true)) + '</div><div class="space-y-2">';
         data.matches.forEach(function (m) {
           var mitreBadges = (m.mitre_techniques || [])
             .map(function (t) {
@@ -501,7 +513,7 @@
           var strCount = (m.strings || []).length;
           html +=
             '<div class="p-2 rounded-lg bg-white dark:bg-zinc-800 border border-rose-200 dark:border-rose-900/50">' +
-              '<div class="flex items-center justify-between gap-2"><span class="font-mono font-bold text-rose-700 dark:text-rose-300">' + escapeHtml(m.rule) + '</span><span class="text-[10px] text-zinc-500">' + strCount + " string hit(s)</span></div>" +
+              '<div class="flex items-center justify-between gap-2"><span class="font-mono font-bold text-rose-700 dark:text-rose-300">' + escapeHtml(m.rule) + '</span><span class="text-[10px] text-zinc-500">' + escapeHtml(interpolate(gettext("%(count)s string hit(s)"), { count: strCount }, true)) + "</span></div>" +
               (mitreBadges ? '<div class="mt-1 flex flex-wrap gap-1">' + mitreBadges + "</div>" : "") +
             "</div>";
         });
@@ -513,8 +525,8 @@
       var hits = data.hits || [];
       var summary =
         data.mode === "dump_files"
-          ? "Scanned " + (data.scanned_files || 0) + " extracted file(s) across " + (data.dumps_scanned || 0) + " dump(s) — " + hits.length + " matched."
-          : "Scanned " + (data.scanned_rows || 0) + " indexed artifact row(s) across " + (data.dumps_scanned || 0) + " dump(s) — " + hits.length + " matched.";
+          ? interpolate(gettext("Scanned %(files)s extracted file(s) across %(dumps)s dump(s) — %(hits)s matched."), { files: data.scanned_files || 0, dumps: data.dumps_scanned || 0, hits: hits.length }, true)
+          : interpolate(gettext("Scanned %(rows)s indexed artifact row(s) across %(dumps)s dump(s) — %(hits)s matched."), { rows: data.scanned_rows || 0, dumps: data.dumps_scanned || 0, hits: hits.length }, true);
       if (hits.length === 0) {
         $out.html('<div class="text-zinc-600 dark:text-zinc-400 font-medium"><i class="fas fa-circle-info mr-1"></i> ' + escapeHtml(summary) + "</div>");
         return;
@@ -540,13 +552,13 @@
       var ruleSource = $("#yara-sandbox-source").val();
       var csrfToken = $('input[name="csrfmiddlewaretoken"]').val();
 
-      $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i> Hunting...');
+      $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i> ' + escapeHtml(gettext("Hunting...")));
 
       if (mode === "upload_file") {
         var fileInput = document.getElementById("yara-sandbox-file");
         if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
           $btn.prop("disabled", false).html(origHtml);
-          toast({ title: "YARA Scan", content: "Please select a sample file first.", type: "error" });
+          toast({ title: gettext("YARA Scan"), content: gettext("Please select a sample file first."), type: "error" });
           return;
         }
         var fd = new FormData();
@@ -567,7 +579,7 @@
           },
           error: function (xhr) {
             $btn.prop("disabled", false).html(origHtml);
-            var err = xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "YARA scan failed.";
+            var err = xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("YARA scan failed.");
             $("#yara-sandbox-results").html('<div class="text-rose-600 dark:text-rose-400 font-semibold">' + escapeHtml(err) + "</div>");
           },
         });
@@ -593,7 +605,7 @@
         },
         error: function (xhr) {
           $btn.prop("disabled", false).html(origHtml);
-          var err = xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "YARA hunt failed.";
+          var err = xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("YARA hunt failed.");
           $("#yara-sandbox-results").html('<div class="text-rose-600 dark:text-rose-400 font-semibold">' + escapeHtml(err) + "</div>");
         },
       });

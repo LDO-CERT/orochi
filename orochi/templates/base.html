@@ -463,17 +463,17 @@
   {% endblock modal %}
   {% block javascript %}
   <script src="{% url 'javascript-catalog' %}"></script>
-  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261209_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261218_1" type="text/javascript"></script>
   <script src="{% static 'js/orochi_csp.js' %}?v=20261209_1" type="text/javascript"></script>
   <script src="{% static 'js/sweetalert2.all.min.js' %}"></script>
   <script src="{% static 'js/flowbite.min.js' %}"></script>
   <script src="{% static 'js/htmx/htmx.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/orochi_htmx_patch.js' %}?v=20261202_1" type="text/javascript"></script>
-  <script defer src="{% static 'js/components.js' %}" type="text/javascript" language="javascript"></script>
+  <script defer src="{% static 'js/components.js' %}?v=20261218_1" type="text/javascript" language="javascript"></script>
   <script defer src="{% static 'js/fontawesome/all.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/jquery-3.7.1.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/dataTables.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/orochi_datatables_init.js' %}?v=20261202_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_datatables_init.js' %}?v=20261218_1" type="text/javascript"></script>
   <script src="{% static 'js/datatables/dataTables.buttons.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/jszip.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/buttons.html5.min.js' %}" type="text/javascript" language="javascript"></script>
@@ -484,8 +484,8 @@
   <script src="{% static 'js/marked/marked.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'colorfield/coloris/coloris.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'colorfield/colorfield.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/orochi_ui.js' %}?v=20261218_1" type="text/javascript"></script>
-  <script src="{% static 'js/orochi_base.js' %}?v=20261203_3" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_ui.js' %}?v=20261218_2" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_base.js' %}?v=20261218_1" type="text/javascript"></script>
   {% if request.user.is_authenticated %}
   <script id="orochi-palette-config" type="application/json">{
     "indexUrl": "{% url 'website:index' %}",
@@ -499,7 +499,7 @@
     "operationsUrl": "{% url 'website:operations' %}",
     "auditUrl": "{% url 'website:audit_log' %}"{% endif %}
   }</script>
-  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261209_4" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261218_1" type="text/javascript"></script>
   {% endif %}
   {% endblock javascript %}
   {% block flash_toasts %}

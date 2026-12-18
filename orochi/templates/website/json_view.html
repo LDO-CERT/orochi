@@ -1,11 +1,12 @@
-{% load static %}
+{% load static i18n %}
+{% get_current_language as LANGUAGE_CODE %}
 <!DOCTYPE html>
-<html lang="en" class="h-full">
+<html lang="{{ LANGUAGE_CODE|default:'en' }}" class="h-full">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JSON Viewer — Orochi</title>
+    <title>{% trans "JSON Viewer — Orochi" %}</title>
     <link rel="icon" type="image/png" sizes="16x16" href="{% static 'images/favicons/favicon.ico' %}" />
     <link href="{% static 'css/jsoneditor/jse-theme-dark.css' %}" rel="stylesheet" type="text/css">
     <style>
@@ -52,7 +53,7 @@
             });
         } catch (err) {
             console.error("Failed to parse or render JSON:", err);
-            container.innerHTML = "<div style='padding: 20px; color: #ef4444;'>Failed to load JSON data.</div>";
+            container.innerHTML = "<div style='padding: 20px; color: #ef4444;'>{% trans 'Failed to load JSON data.'|escapejs %}</div>";
         }
     </script>
 </body>

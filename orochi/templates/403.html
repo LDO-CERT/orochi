@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Forbidden (403){% endblock %}
+{% block title %}{% trans "Forbidden (403)" %}{% endblock %}
 
 {% block fullpage %}
 <div class="min-h-[70vh] flex items-center justify-center p-6">
@@ -8,11 +9,12 @@
         <div class="w-14 h-14 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 flex items-center justify-center text-rose-500 text-2xl">
             <i class="fas fa-shield-halved"></i>
         </div>
-        <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">Access Forbidden</h1>
-        <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ reason|default:"You do not have permission to access this page or perform this action." }}</p>
+        <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">{% trans "Access Forbidden" %}</h1>
+        {% trans "You do not have permission to access this page or perform this action." as default_forbidden_reason %}
+        <p class="text-xs text-zinc-600 dark:text-zinc-400">{{ reason|default:default_forbidden_reason }}</p>
         <div class="pt-2">
             <a href="{% url 'website:index' %}" class="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs rounded-lg shadow-sm transition-all cursor-pointer">
-                <i class="fas fa-house"></i> Return Home
+                <i class="fas fa-house"></i> {% trans "Return Home" %}
             </a>
         </div>
     </div>

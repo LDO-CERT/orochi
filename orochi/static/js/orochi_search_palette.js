@@ -1,6 +1,17 @@
 (function () {
   "use strict";
 
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+  var interpolate =
+    typeof window.interpolate === "function"
+      ? window.interpolate
+      : function (fmt, obj, named) {
+          if (!named) return fmt;
+          return fmt.replace(/%\(([^)]+)\)s/g, function (_, k) {
+            return obj[k];
+          });
+        };
+
   function escapeHtml(text) {
     return String(text == null ? "" : text)
       .replace(/&/g, "&amp;")
@@ -134,10 +145,10 @@
         if (!$active.length) return;
         var selector =
           key === "d"
-            ? 'a[href*="/dossier"], button[title*="Dossier"]'
+            ? '[data-row-action="dossier"], a[href*="/dossier"], button[title*="Dossier"]'
             : key === "a"
-              ? 'button[title*="Annotation"], button[title*="Comment"]'
-              : 'button[title*="Add to Case"], button[title*="Promote"]';
+              ? '[data-row-action="annotate"], button[title*="Annotation"], button[title*="Comment"]'
+              : '[data-row-action="promote"], button[title*="Add to Case"], button[title*="Promote"]';
         var $btn = $active.find(selector).first();
         if ($btn.length) {
           e.preventDefault();
@@ -179,74 +190,74 @@
     var COMMAND_PALETTE_ACTIONS = [];
     if (config.indexUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Workbench",
+        label: gettext("Go to Workbench"),
         icon: "fa-terminal",
         run: function () { navigateInternal(config.indexUrl); },
       });
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Cases",
+        label: gettext("Go to Cases"),
         icon: "fa-briefcase",
         run: function () { navigateInternal(config.indexUrl + "?tab=cases"); },
       });
     }
     if (config.playbooksUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Playbooks",
+        label: gettext("Go to Playbooks"),
         icon: "fa-wand-magic-sparkles",
         run: function () { navigateInternal(config.playbooksUrl); },
       });
     }
     if (config.hostsUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Hosts",
+        label: gettext("Go to Hosts"),
         icon: "fa-server",
         run: function () { navigateInternal(config.hostsUrl); },
       });
     }
     if (config.huntUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Retro-Hunt",
+        label: gettext("Go to Retro-Hunt"),
         icon: "fa-crosshairs",
         run: function () { navigateInternal(config.huntUrl); },
       });
     }
     if (config.bookmarksUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Bookmarks",
+        label: gettext("Go to Bookmarks"),
         icon: "fa-bookmark",
         run: function () { navigateInternal(config.bookmarksUrl); },
       });
     }
     if (config.tokensUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Manage API Tokens",
+        label: gettext("Manage API Tokens"),
         icon: "fa-key",
         run: function () { navigateInternal(config.tokensUrl); },
       });
     }
     if (config.ctfUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to CTF Challenges",
+        label: gettext("Go to CTF Challenges"),
         icon: "fa-flag-checkered",
         run: function () { navigateInternal(config.ctfUrl); },
       });
     }
     if (config.operationsUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Operations Dashboard",
+        label: gettext("Go to Operations Dashboard"),
         icon: "fa-heart-pulse",
         run: function () { navigateInternal(config.operationsUrl); },
       });
     }
     if (config.auditUrl) {
       COMMAND_PALETTE_ACTIONS.push({
-        label: "Go to Audit Trail Explorer",
+        label: gettext("Go to Audit Trail Explorer"),
         icon: "fa-clipboard-list",
         run: function () { navigateInternal(config.auditUrl); },
       });
     }
     COMMAND_PALETTE_ACTIONS.push({
-      label: "Toggle Dark Mode",
+      label: gettext("Toggle Dark Mode"),
       icon: "fa-moon",
       run: function () {
         var btn = document.getElementById("theme-toggle");
@@ -255,7 +266,7 @@
       },
     });
     COMMAND_PALETTE_ACTIONS.push({
-      label: "Toggle Sidebar",
+      label: gettext("Toggle Sidebar"),
       icon: "fa-bars-staggered",
       run: function () {
         var btn = document.querySelector('[data-drawer-toggle="sidemenu"]');
@@ -279,7 +290,17 @@
         $searchResults.html(
           '<div class="p-6 flex flex-col items-center gap-2 text-center text-zinc-400">' +
             '<i class="fas fa-keyboard text-2xl text-zinc-300 dark:text-zinc-600"></i>' +
-            '<span>Type to search across cases, dumps, and Volatility plugin results, or type <code class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-200">&gt;</code> for quick commands</span>' +
+            "<span>" +
+            interpolate(
+              gettext(
+                "Type to search across cases, dumps, and Volatility plugin results, or type %(cmd)s for quick commands"
+              ),
+              {
+                cmd: '<code class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-200">&gt;</code>',
+              },
+              true
+            ) +
+            "</span>" +
           "</div>"
         );
         return;
@@ -291,7 +312,11 @@
           return !needle || a.label.toLowerCase().indexOf(needle) !== -1;
         });
         if (!matched.length) {
-          $searchResults.html('<div class="p-4 text-center text-xs text-zinc-400">No matching commands.</div>');
+          $searchResults.html(
+            '<div class="p-4 text-center text-xs text-zinc-400">' +
+              escapeHtml(gettext("No matching commands.")) +
+            "</div>"
+          );
           return;
         }
         var html = matched
@@ -330,7 +355,8 @@
           $searchSpinner.addClass("hidden");
           $searchResults.html(
             '<div class="p-4 text-center text-rose-500">' +
-              '<i class="fas fa-exclamation-triangle mr-1"></i> An error occurred while searching.' +
+              '<i class="fas fa-exclamation-triangle mr-1"></i> ' +
+              escapeHtml(gettext("An error occurred while searching.")) +
             "</div>"
           );
         },
@@ -342,7 +368,9 @@
         $searchResults.html(
           '<div class="p-6 text-center text-zinc-400">' +
             '<i class="fas fa-circle-question text-2xl mb-2 text-zinc-300 dark:text-zinc-600 block"></i>' +
-            '<span>No matches found for "' + escapeHtml(query) + '"</span>' +
+            "<span>" +
+            escapeHtml(interpolate(gettext('No matches found for "%(query)s"'), { query: query }, true)) +
+            "</span>" +
           "</div>"
         );
         return;
@@ -352,9 +380,9 @@
 
       if (data.cases && data.cases.length > 0) {
         html +=
-          '<div>' +
+          "<div>" +
             '<div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 flex items-center gap-1.5">' +
-              '<i class="fas fa-briefcase"></i> Cases (' + escapeHtml(data.cases_count) + ")" +
+              '<i class="fas fa-briefcase"></i> ' + escapeHtml(gettext("Cases")) + " (" + escapeHtml(data.cases_count) + ")" +
             "</div>" +
             '<div class="space-y-1 mt-1">';
         data.cases.slice(0, 5).forEach(function (c) {
@@ -372,9 +400,9 @@
 
       if (data.dumps && data.dumps.length > 0) {
         html +=
-          '<div>' +
+          "<div>" +
             '<div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 flex items-center gap-1.5">' +
-              '<i class="fas fa-database"></i> Dumps (' + escapeHtml(data.dumps_count) + ")" +
+              '<i class="fas fa-database"></i> ' + escapeHtml(gettext("Dumps")) + " (" + escapeHtml(data.dumps_count) + ")" +
             "</div>" +
             '<div class="space-y-1 mt-1">';
         data.dumps.slice(0, 5).forEach(function (d) {
@@ -395,9 +423,9 @@
 
       if (data.plugin_results && data.plugin_results.length > 0) {
         html +=
-          '<div>' +
+          "<div>" +
             '<div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">' +
-              '<i class="fas fa-dice-d20"></i> Plugin Results (' + escapeHtml(data.plugin_results_count) + ")" +
+              '<i class="fas fa-dice-d20"></i> ' + escapeHtml(gettext("Plugin Results")) + " (" + escapeHtml(data.plugin_results_count) + ")" +
             "</div>" +
             '<div class="space-y-1 mt-1">';
         data.plugin_results.slice(0, 7).forEach(function (r) {
@@ -417,7 +445,7 @@
                 "</div>" +
                 '<div class="text-[11px] text-zinc-500 dark:text-zinc-400 truncate font-mono mt-0.5">' + summaryStr + "</div>" +
               "</div>" +
-              '<span class="text-[10px] text-blue-600 dark:text-blue-400 font-semibold group-hover:underline shrink-0">Open &rarr;</span>' +
+              '<span class="text-[10px] text-blue-600 dark:text-blue-400 font-semibold group-hover:underline shrink-0">' + escapeHtml(gettext("Open")) + " &rarr;</span>" +
             "</a>";
         });
         html += "</div></div>";

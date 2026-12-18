@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static i18n custom_tags %}
 
-{% block title %}Vector Global Search - Orochi{% endblock title %}
+{% block title %}{% trans "Vector Global Search - Orochi" %}{% endblock title %}
 
 {% block content %}
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24">
@@ -13,23 +13,23 @@
           <span class="w-10 h-10 rounded-xl bg-blue-600/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl shadow-xs border border-blue-500/20">
             <i class="fas fa-search"></i>
           </span>
-          Vector Global Search
+          {% trans "Vector Global Search" %}
         </h1>
         <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Fast PostgreSQL full-text vector search across cases, memory dumps, and Volatility plugin results.
+          {% trans "Fast PostgreSQL full-text vector search across cases, memory dumps, and Volatility plugin results." %}
         </p>
       </div>
 
       {% if query %}
       <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs font-medium text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 shadow-xs">
         <i class="fas fa-bolt text-amber-500"></i>
-        <span>{{ results.total_count }} matches found in {{ results.duration }}s</span>
+        <span>{% blocktrans with count=results.total_count duration=results.duration %}{{ count }} matches found in {{ duration }}s{% endblocktrans %}</span>
       </div>
       {% if not request.user|has_group:"ReadOnly" %}
       <a href="{% url 'website:watchlists' %}?query={{ query|urlencode }}" id="save-as-watchlist"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-200 dark:border-cyan-800 hover:bg-cyan-100"
-         title="Run this query on every plugin that completes from now on">
-        <i class="fas fa-binoculars"></i> Save as watchlist
+         title="{% trans 'Run this query on every plugin that completes from now on' %}">
+        <i class="fas fa-binoculars"></i> {% trans "Save as watchlist" %}
       </a>
       {% endif %}
       {% endif %}
@@ -43,16 +43,16 @@
         </div>
         <input type="text" name="q" value="{{ query }}" autofocus
           class="block w-full ps-12 pe-32 py-4 text-base text-zinc-900 dark:text-white bg-transparent border-0 focus:ring-0 placeholder:text-zinc-400"
-          placeholder="Search cases, dumps, process names, paths, hashes, offsets..." />
+          placeholder="{% trans 'Search cases, dumps, process names, paths, hashes, offsets...' %}" />
         <input type="hidden" name="scope" id="scope_input" value="{{ scope }}" />
         <div class="absolute inset-y-0 end-0 flex items-center pe-3 gap-2">
           {% if query %}
-          <a href="{% url 'website:global_search' %}" class="p-2 text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 rounded-lg transition-colors" title="Clear Search">
+          <a href="{% url 'website:global_search' %}" class="p-2 text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 rounded-lg transition-colors" title="{% trans 'Clear Search' %}">
             <i class="fas fa-xmark"></i>
           </a>
           {% endif %}
           <button type="submit" class="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold rounded-xl transition-all shadow-md cursor-pointer">
-            <span>Search</span>
+            <span>{% trans "Search" %}</span>
             <i class="fas fa-arrow-right text-xs"></i>
           </button>
         </div>
@@ -63,28 +63,28 @@
         <a href="?q={{ query }}&scope=all"
           class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {% if scope == 'all' %}bg-blue-600 text-white shadow-sm{% else %}bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700{% endif %}">
           <i class="fas fa-layer-group"></i>
-          <span>All Data</span>
+          <span>{% trans "All Data" %}</span>
           {% if query %}<span class="px-1.5 py-0.2 rounded-full text-[10px] {% if scope == 'all' %}bg-blue-700 text-blue-100{% else %}bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200{% endif %}">{{ results.total_count }}</span>{% endif %}
         </a>
 
         <a href="?q={{ query }}&scope=cases"
           class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {% if scope == 'cases' %}bg-purple-600 text-white shadow-sm{% else %}bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700{% endif %}">
           <i class="fas fa-briefcase"></i>
-          <span>Cases</span>
+          <span>{% trans "Cases" %}</span>
           {% if query %}<span class="px-1.5 py-0.2 rounded-full text-[10px] {% if scope == 'cases' %}bg-purple-700 text-purple-100{% else %}bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200{% endif %}">{{ results.cases_count }}</span>{% endif %}
         </a>
 
         <a href="?q={{ query }}&scope=dumps"
           class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {% if scope == 'dumps' %}bg-blue-600 text-white shadow-sm{% else %}bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700{% endif %}">
           <i class="fas fa-database"></i>
-          <span>Dumps</span>
+          <span>{% trans "Dumps" %}</span>
           {% if query %}<span class="px-1.5 py-0.2 rounded-full text-[10px] {% if scope == 'dumps' %}bg-blue-700 text-blue-100{% else %}bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200{% endif %}">{{ results.dumps_count }}</span>{% endif %}
         </a>
 
         <a href="?q={{ query }}&scope=results"
           class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {% if scope == 'results' %}bg-emerald-600 text-white shadow-sm{% else %}bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700{% endif %}">
           <i class="fas fa-dice-d20"></i>
-          <span>Plugin Results</span>
+          <span>{% trans "Plugin Results" %}</span>
           {% if query %}<span class="px-1.5 py-0.2 rounded-full text-[10px] {% if scope == 'results' %}bg-emerald-700 text-emerald-100{% else %}bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200{% endif %}">{{ results.plugin_results_count }}</span>{% endif %}
         </a>
       </div>
@@ -98,31 +98,31 @@
     <div class="w-16 h-16 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center text-2xl mx-auto mb-4 border border-blue-100 dark:border-blue-900/50 shadow-sm">
       <i class="fas fa-bolt-lightning"></i>
     </div>
-    <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-2">Search everything</h3>
+    <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-2">{% trans "Search everything" %}</h3>
     <p class="text-sm text-zinc-500 dark:text-zinc-400 max-w-lg mx-auto mb-6">
-      Type any keyword, phrase, PID, memory address, or hash to search across all your authorized digital forensics data.
+      {% trans "Type any keyword, phrase, PID, memory address, or hash to search across all your authorized digital forensics data." %}
     </p>
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto text-left">
       <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-800/80">
         <div class="text-xs font-bold text-purple-600 dark:text-purple-400 mb-1 flex items-center gap-1.5">
-          <i class="fas fa-briefcase"></i> Cases
+          <i class="fas fa-briefcase"></i> {% trans "Cases" %}
         </div>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">Search by case title, status, description, findings, and collaborator notes.</p>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">{% trans "Search by case title, status, description, findings, and collaborator notes." %}</p>
       </div>
 
       <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-800/80">
         <div class="text-xs font-bold text-blue-600 dark:text-blue-400 mb-1 flex items-center gap-1.5">
-          <i class="fas fa-database"></i> Dumps
+          <i class="fas fa-database"></i> {% trans "Dumps" %}
         </div>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">Search memory dumps by hostname, MD5/SHA256 hash, comments, OS, and banner.</p>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">{% trans "Search memory dumps by hostname, MD5/SHA256 hash, comments, OS, and banner." %}</p>
       </div>
 
       <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-800/80">
         <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400 mb-1 flex items-center gap-1.5">
-          <i class="fas fa-dice-d20"></i> Plugin Results
+          <i class="fas fa-dice-d20"></i> {% trans "Plugin Results" %}
         </div>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">Search full JSON rows from Volatility plugins (process trees, sockets, drivers, DLLs).</p>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">{% trans "Search full JSON rows from Volatility plugins (process trees, sockets, drivers, DLLs)." %}</p>
       </div>
     </div>
   </div>
@@ -133,12 +133,12 @@
     <div class="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center text-2xl mx-auto mb-4 border border-rose-100 dark:border-rose-900/50">
       <i class="fas fa-circle-exclamation"></i>
     </div>
-    <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-2">No matching records found</h3>
+    <h3 class="text-lg font-bold text-zinc-900 dark:text-white mb-2">{% trans "No matching records found" %}</h3>
     <p class="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto mb-4">
-      We couldn't find any results for <span class="font-semibold text-zinc-800 dark:text-zinc-200">"{{ query }}"</span>.
+      {% blocktrans %}We couldn't find any results for <span class="font-semibold text-zinc-800 dark:text-zinc-200">"{{ query }}"</span>.{% endblocktrans %}
     </p>
     <p class="text-xs text-zinc-400 dark:text-zinc-500">
-      Tip: Try searching for a substring, process name (e.g. <code class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700">svchost</code>), or check your scope filters.
+      {% blocktrans %}Tip: Try searching for a substring, process name (e.g. <code class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700">svchost</code>), or check your scope filters.{% endblocktrans %}
     </p>
   </div>
 
@@ -152,7 +152,7 @@
       <div class="flex items-center justify-between pb-3 mb-4 border-b border-zinc-200 dark:border-zinc-700">
         <h2 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
           <i class="fas fa-briefcase text-purple-500"></i>
-          <span>Cases</span>
+          <span>{% trans "Cases" %}</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
             {{ results.cases_count }}
           </span>
@@ -181,11 +181,11 @@
 
           <div class="pt-3 border-t border-zinc-100 dark:border-zinc-700/60 flex items-center justify-between text-xs text-zinc-400">
             <div class="flex items-center gap-3">
-              <span title="Evidences"><i class="fas fa-folder-open text-purple-400 mr-1"></i>{{ case.evidences_count }}</span>
-              <span title="Findings"><i class="fas fa-flag text-rose-400 mr-1"></i>{{ case.findings_count }}</span>
+              <span title="{% trans 'Evidences' %}"><i class="fas fa-folder-open text-purple-400 mr-1"></i>{{ case.evidences_count }}</span>
+              <span title="{% trans 'Findings' %}"><i class="fas fa-flag text-rose-400 mr-1"></i>{{ case.findings_count }}</span>
             </div>
             <a href="{{ case.url }}" class="inline-flex items-center gap-1 text-purple-600 dark:text-purple-400 font-semibold hover:underline">
-              <span>View Case</span>
+              <span>{% trans "View Case" %}</span>
               <i class="fas fa-chevron-right text-[10px]"></i>
             </a>
           </div>
@@ -204,7 +204,7 @@
       <div class="flex items-center justify-between pb-3 mb-4 border-b border-zinc-200 dark:border-zinc-700">
         <h2 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
           <i class="fas fa-database text-blue-500"></i>
-          <span>Memory Dumps</span>
+          <span>{% trans "Memory Dumps" %}</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
             {{ results.dumps_count }}
           </span>
@@ -216,7 +216,7 @@
         <div class="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-5 shadow-xs hover:shadow-md hover:border-blue-500/50 transition-all flex flex-col justify-between group">
           <div>
             <div class="flex items-center gap-2.5 mb-2">
-              <label class="inline-flex items-center cursor-pointer" title="Select dump to add to case">
+              <label class="inline-flex items-center cursor-pointer" title="{% trans 'Select dump to add to case' %}">
                 <input type="checkbox" class="dump-select-cb w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-700 cursor-pointer" value="{{ dump.id }}" data-name="{{ dump.name }}" />
               </label>
               <div class="w-3.5 h-3.5 rounded shadow-xs ring-1 ring-black/10 shrink-0" style="background-color: {{ dump.color }};"></div>
@@ -251,9 +251,9 @@
           </div>
 
           <div class="pt-3 border-t border-zinc-100 dark:border-zinc-700/60 flex items-center justify-between text-xs text-zinc-400">
-            <span>By <strong class="text-zinc-600 dark:text-zinc-300 font-medium">{{ dump.author }}</strong></span>
+            <span>{% blocktrans with author=dump.author %}By <strong class="text-zinc-600 dark:text-zinc-300 font-medium">{{ author }}</strong>{% endblocktrans %}</span>
             <a href="/#dump_{{ dump.index }}" class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-semibold hover:underline">
-              <span>Workbench</span>
+              <span>{% trans "Workbench" %}</span>
               <i class="fas fa-chevron-right text-[10px]"></i>
             </a>
           </div>
@@ -272,7 +272,7 @@
       <div class="flex items-center justify-between pb-3 mb-4 border-b border-zinc-200 dark:border-zinc-700">
         <h2 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
           <i class="fas fa-dice-d20 text-emerald-500"></i>
-          <span>Plugin Results</span>
+          <span>{% trans "Plugin Results" %}</span>
           <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
             {{ results.plugin_results_count }}
           </span>
@@ -282,7 +282,7 @@
         {% if not request.user|has_group:"ReadOnly" %}
         <label class="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer select-none">
           <input type="checkbox" id="select_all_results" class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-700 cursor-pointer" />
-          <span>Select All Results</span>
+          <span>{% trans "Select All Results" %}</span>
         </label>
         {% endif %}
       </div>
@@ -293,7 +293,7 @@
           <div class="flex items-start md:items-center gap-3 max-w-4xl">
             <!-- Item Checkbox -->
             {% if not request.user|has_group:"ReadOnly" %}
-            <label class="mt-0.5 md:mt-0 inline-flex items-center cursor-pointer" title="Select to add to case">
+            <label class="mt-0.5 md:mt-0 inline-flex items-center cursor-pointer" title="{% trans 'Select to add to case' %}">
               <input type="checkbox" class="value-select-cb w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-700 cursor-pointer" value="{{ item.id }}" data-plugin="{{ item.plugin_name }}" data-dump="{{ item.dump_name }}" />
             </label>
             {% endif %}
@@ -328,9 +328,9 @@
 
           <!-- Actions -->
           <div class="shrink-0 flex items-center gap-2 self-end md:self-center">
-            <a href="{{ item.workbench_url }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-all shadow-xs" title="Open Dump & Plugin in Workbench with Filter">
+            <a href="{{ item.workbench_url }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-all shadow-xs" title="{% trans 'Open Dump & Plugin in Workbench with Filter' %}">
               <i class="fas fa-microscope text-[11px]"></i>
-              <span>Inspect</span>
+              <span>{% trans "Inspect" %}</span>
             </a>
           </div>
         </div>
@@ -349,15 +349,15 @@
   <div class="bg-zinc-900/95 dark:bg-zinc-800/95 backdrop-blur-md text-white px-5 py-3 rounded-2xl shadow-2xl border border-zinc-700/80 flex items-center justify-between gap-4">
     <div class="flex items-center gap-2.5">
       <span class="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold" id="selected_count_badge">0</span>
-      <span class="text-xs font-medium text-zinc-200" id="selected_count_text">items selected</span>
+      <span class="text-xs font-medium text-zinc-200" id="selected_count_text">{% trans "items selected" %}</span>
     </div>
     <div class="flex items-center gap-2">
       <button type="button" id="clear_selection_btn" class="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-white transition-colors cursor-pointer">
-        Deselect
+        {% trans "Deselect" %}
       </button>
       <button type="button" id="open_add_to_case_btn" class="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer">
         <i class="fas fa-briefcase"></i>
-        <span>Add to Case</span>
+        <span>{% trans "Add to Case" %}</span>
       </button>
     </div>
   </div>
@@ -371,7 +371,7 @@
       <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-700">
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
           <i class="fas fa-briefcase text-purple-600 dark:text-purple-400"></i>
-          <span>Add Evidence to Case</span>
+          <span>{% trans "Add Evidence to Case" %}</span>
         </h3>
         <button type="button" id="close_case_modal_btn" class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1 text-sm cursor-pointer">
           <i class="fas fa-xmark"></i>
@@ -387,27 +387,27 @@
         <div class="p-3 bg-purple-50 dark:bg-purple-950/40 rounded-xl border border-purple-200 dark:border-purple-800/60 flex items-center justify-between text-xs text-purple-900 dark:text-purple-200">
           <span class="flex items-center gap-2">
             <i class="fas fa-circle-info text-purple-500"></i>
-            <span id="modal_summary_text">Adding selected items as evidence</span>
+            <span id="modal_summary_text">{% trans "Adding selected items as evidence" %}</span>
           </span>
         </div>
 
         <!-- Case Mode Radio Choice -->
         <div>
-          <label class="block text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider mb-2">Target Case</label>
+          <label class="block text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider mb-2">{% trans "Target Case" %}</label>
           <div class="grid grid-cols-2 gap-3">
             <label class="flex items-center p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 transition-colors cursor-pointer has-[:checked]:border-purple-600 has-[:checked]:ring-2 has-[:checked]:ring-purple-500/20">
               <input type="radio" name="case_mode" value="existing" class="text-purple-600 focus:ring-purple-500 mr-2.5" {% if user_cases %}checked{% else %}disabled{% endif %}>
               <div class="text-xs">
-                <div class="font-bold text-zinc-800 dark:text-zinc-200">Existing Case</div>
-                <div class="text-zinc-400 text-[11px]">Append to active case</div>
+                <div class="font-bold text-zinc-800 dark:text-zinc-200">{% trans "Existing Case" %}</div>
+                <div class="text-zinc-400 text-[11px]">{% trans "Append to active case" %}</div>
               </div>
             </label>
 
             <label class="flex items-center p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 transition-colors cursor-pointer has-[:checked]:border-purple-600 has-[:checked]:ring-2 has-[:checked]:ring-purple-500/20">
               <input type="radio" name="case_mode" value="new" class="text-purple-600 focus:ring-purple-500 mr-2.5" {% if not user_cases %}checked{% endif %}>
               <div class="text-xs">
-                <div class="font-bold text-zinc-800 dark:text-zinc-200">Create New Case</div>
-                <div class="text-zinc-400 text-[11px]">Start a fresh incident</div>
+                <div class="font-bold text-zinc-800 dark:text-zinc-200">{% trans "Create New Case" %}</div>
+                <div class="text-zinc-400 text-[11px]">{% trans "Start a fresh incident" %}</div>
               </div>
             </label>
           </div>
@@ -415,10 +415,10 @@
 
         <!-- Panel: Existing Case -->
         <div id="existing_case_panel" class="space-y-2 {% if not user_cases %}hidden{% endif %}">
-          <label for="existing_case_select" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">Select Case</label>
+          <label for="existing_case_select" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">{% trans "Select Case" %}</label>
           <select id="existing_case_select" name="case_id" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all">
             {% for c in user_cases %}
-            <option value="{{ c.pk }}">{{ c.name }} ({{ c.status }} - {{ c.evidences.count }} evidences)</option>
+            <option value="{{ c.pk }}">{{ c.name }} ({{ c.status }} - {% blocktrans count counter=c.evidences.count %}{{ counter }} evidence{% plural %}{{ counter }} evidences{% endblocktrans %})</option>
             {% endfor %}
           </select>
         </div>
@@ -426,19 +426,19 @@
         <!-- Panel: New Case -->
         <div id="new_case_panel" class="space-y-3 {% if user_cases %}hidden{% endif %}">
           <div>
-            <label for="new_case_name" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Case Name *</label>
-            <input type="text" id="new_case_name" name="case_name" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="e.g. Operation Darkside Triage" />
+            <label for="new_case_name" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Case Name *" %}</label>
+            <input type="text" id="new_case_name" name="case_name" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="{% trans 'e.g. Operation Darkside Triage' %}" />
           </div>
 
           <div>
-            <label for="new_case_desc" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Description</label>
-            <textarea id="new_case_desc" name="case_description" rows="2" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="Initial incident context or hypothesis..."></textarea>
+            <label for="new_case_desc" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Description" %}</label>
+            <textarea id="new_case_desc" name="case_description" rows="2" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="{% trans 'Initial incident context or hypothesis...' %}"></textarea>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label for="new_case_folder" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Folder (optional)</label>
-              <input type="text" id="new_case_folder" name="folder_name" list="case_folders_datalist" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="Folder name" />
+              <label for="new_case_folder" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Folder (optional)" %}</label>
+              <input type="text" id="new_case_folder" name="folder_name" list="case_folders_datalist" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="{% trans 'Folder name' %}" />
               <datalist id="case_folders_datalist">
                 {% for f in user_folders %}
                 <option value="{{ f.name }}"></option>
@@ -449,7 +449,7 @@
             <div class="flex items-center pt-5">
               <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-zinc-700 dark:text-zinc-300">
                 <input type="checkbox" name="is_ctf" class="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-700" />
-                <span class="font-medium">CTF Challenge</span>
+                <span class="font-medium">{% trans "CTF Challenge" %}</span>
               </label>
             </div>
           </div>
@@ -457,18 +457,18 @@
 
         <!-- Optional Notes for Evidence -->
         <div>
-          <label for="case_evidence_notes" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Evidence Notes (optional)</label>
-          <input type="text" id="case_evidence_notes" name="notes" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="e.g. Identified during global vector search for suspicious activity" />
+          <label for="case_evidence_notes" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Evidence Notes (optional)" %}</label>
+          <input type="text" id="case_evidence_notes" name="notes" class="w-full bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 p-2.5 transition-all" placeholder="{% trans 'e.g. Identified during global vector search for suspicious activity' %}" />
         </div>
 
         <!-- Submit Actions -->
         <div class="pt-4 border-t border-zinc-200 dark:border-zinc-700 flex items-center justify-end gap-3">
           <button type="button" id="cancel_case_modal_btn" class="px-4 py-2 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-xl transition-all cursor-pointer">
-            Cancel
+            {% trans "Cancel" %}
           </button>
           <button type="submit" id="submit_add_to_case_btn" class="inline-flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer">
             <i class="fas fa-check"></i>
-            <span>Add Evidences to Case</span>
+            <span>{% trans "Add Evidences to Case" %}</span>
           </button>
         </div>
       </form>
@@ -479,8 +479,29 @@
 
 {% block javascript %}
 {{ block.super }}
+{% trans "item selected" as gs_i18n_item_sel %}
+{% trans "items selected" as gs_i18n_items_sel %}
+{% trans "Adding {values} plugin result(s) and {dumps} dump(s) as evidence." as gs_i18n_adding %}
+{% trans "Evidence Added!" as gs_i18n_added %}
+{% trans "Successfully attached evidence items." as gs_i18n_attached %}
+{% trans "Go to Case" as gs_i18n_goto_case %}
+{% trans "Stay on Search" as gs_i18n_stay %}
+{% trans "An error occurred while saving evidence." as gs_i18n_err_saving %}
+{% trans "Failed to Add Evidence" as gs_i18n_failed_add %}
 <script type="text/javascript">
   $(document).ready(function () {
+    const SEARCH_I18N = {
+      itemSelected: '{{ gs_i18n_item_sel|escapejs }}',
+      itemsSelected: '{{ gs_i18n_items_sel|escapejs }}',
+      addingSummary: '{{ gs_i18n_adding|escapejs }}',
+      evidenceAdded: '{{ gs_i18n_added|escapejs }}',
+      attached: '{{ gs_i18n_attached|escapejs }}',
+      goToCase: '{{ gs_i18n_goto_case|escapejs }}',
+      stayOnSearch: '{{ gs_i18n_stay|escapejs }}',
+      errorSaving: '{{ gs_i18n_err_saving|escapejs }}',
+      failedToAdd: '{{ gs_i18n_failed_add|escapejs }}'
+    };
+
     const $actionDock = $("#selection_action_bar");
     const $countBadge = $("#selected_count_badge");
     const $countText = $("#selected_count_text");
@@ -494,7 +515,7 @@
 
       if (totalSelected > 0) {
         $countBadge.text(totalSelected);
-        $countText.text(totalSelected === 1 ? "item selected" : "items selected");
+        $countText.text(totalSelected === 1 ? SEARCH_I18N.itemSelected : SEARCH_I18N.itemsSelected);
         $actionDock.removeClass("hidden");
       } else {
         $actionDock.addClass("hidden");
@@ -502,7 +523,7 @@
 
       $("#form_selected_values").val(selectedValues.join(","));
       $("#form_selected_dumps").val(selectedDumps.join(","));
-      $("#modal_summary_text").text(`Adding ${selectedValues.length} plugin result(s) and ${selectedDumps.length} dump(s) as evidence.`);
+      $("#modal_summary_text").text(SEARCH_I18N.addingSummary.replace("{values}", selectedValues.length).replace("{dumps}", selectedDumps.length));
     }
 
     $(document).on("change", ".value-select-cb, .dump-select-cb", function () {
@@ -563,12 +584,12 @@
           if (resp && resp.case_url) {
             Swal.fire({
               icon: "success",
-              title: "Evidence Added!",
-              text: resp.message || "Successfully attached evidence items.",
+              title: SEARCH_I18N.evidenceAdded,
+              text: resp.message || SEARCH_I18N.attached,
               showConfirmButton: true,
-              confirmButtonText: "Go to Case",
+              confirmButtonText: SEARCH_I18N.goToCase,
               showCancelButton: true,
-              cancelButtonText: "Stay on Search"
+              cancelButtonText: SEARCH_I18N.stayOnSearch
             }).then((result) => {
               if (result.isConfirmed) {
                 window.location.href = resp.case_url;
@@ -578,10 +599,10 @@
         },
         error: function (xhr) {
           $submitBtn.prop("disabled", false).removeClass("opacity-70");
-          const errorMsg = (xhr.responseJSON && xhr.responseJSON.error) || "An error occurred while saving evidence.";
+          const errorMsg = (xhr.responseJSON && xhr.responseJSON.error) || SEARCH_I18N.errorSaving;
           Swal.fire({
             icon: "error",
-            title: "Failed to Add Evidence",
+            title: SEARCH_I18N.failedToAdd,
             text: errorMsg
           });
         }

@@ -1,5 +1,6 @@
-{% load custom_tags %}
+{% load i18n custom_tags %}
 {% include "website/partial_note.html" %}
+{% trans "Add to Case" as msg_add_to_case %}
 
 {% if is_pstree and pstree_dump_index %}
 <div class="flex flex-wrap items-center justify-between gap-3 p-3 mb-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 shadow-2xs">
@@ -8,15 +9,15 @@
             <i class="fa-solid fa-sitemap text-sm"></i>
         </div>
         <div>
-            <h4 class="text-xs font-bold text-zinc-900 dark:text-white">Process Execution Visualization</h4>
-            <p class="text-[11px] text-zinc-500 dark:text-zinc-400">View this process hierarchy as an interactive graph with threat and secret indicators.</p>
+            <h4 class="text-xs font-bold text-zinc-900 dark:text-white">{% trans "Process Execution Visualization" %}</h4>
+            <p class="text-[11px] text-zinc-500 dark:text-zinc-400">{% trans "View this process hierarchy as an interactive graph with threat and secret indicators." %}</p>
         </div>
     </div>
     <div class="flex items-center gap-2">
         <a href="{% url 'website:dump_process_tree' pstree_dump_index %}" target="_blank"
            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition">
             <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
-            <span>Open Interactive Tree</span>
+            <span>{% trans "Open Interactive Tree" %}</span>
         </a>
     </div>
 </div>
@@ -25,18 +26,18 @@
 {% if not empty %}
 <div class="grid-wrapper mb-4">
   <div id="demo-controls" class="hide-on-welcome flex items-center gap-2 mb-3">
-    <button id="expand-all" class="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 rounded-lg shadow-2xs transition-colors cursor-pointer" title="Expand all">
+    <button id="expand-all" class="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 rounded-lg shadow-2xs transition-colors cursor-pointer" title="{% trans 'Expand all' %}">
       <i class="fas fa-plus"></i>
     </button>
-    <button id="toggle-all" class="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 rounded-lg shadow-2xs transition-colors cursor-pointer" title="Collapse all">
+    <button id="toggle-all" class="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 rounded-lg shadow-2xs transition-colors cursor-pointer" title="{% trans 'Collapse all' %}">
       <i class="fas fa-minus"></i>
     </button>
     <div class="h-4 border-r border-zinc-200 dark:border-zinc-700 mx-1"></div>
     <div class="relative">
-      <input id="filterQuery" type="search" placeholder="Filter nodes..." class="bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs" />
+      <input id="filterQuery" type="search" placeholder="{% trans 'Filter nodes...' %}" class="bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs" />
     </div>
     <button type="button" class="p-1.5 text-xs text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none border border-zinc-300 dark:border-zinc-600 rounded-lg shadow-2xs transition-colors cursor-pointer" id="filter-hide"
-      title="Hide unmatched nodes">
+      title="{% trans 'Hide unmatched nodes' %}">
       <i class="fas fa-filter"></i>
     </button>
   </div>
@@ -78,7 +79,7 @@
     <output id="parentPath" class="hide-on-welcome hidden"></output>
     <div id="demo-tree" class="wb-skeleton wb-initializing wb-no-select wb-alternate max-h-[600px] overflow-auto">
       <h1>{{plugin}}</h1>
-      <p>Loading&hellip;</p>
+      <p>{% trans "Loading…" %}</p>
     </div>
   </main>
 </div>
@@ -119,9 +120,9 @@
         {% if forloop.first %}
           { id: "*", title: "{{col}}" },
         {% elif col == "orochi_color" %}
-          { id: "orochi_color", title: "Color", width: "70px" },
+          { id: "orochi_color", title: "{% trans 'Color'|escapejs %}", width: "70px" },
         {% elif col == "actions" %}
-          { id: "actions", title: "Actions", width: "70px" },
+          { id: "actions", title: "{% trans 'Actions'|escapejs %}", width: "70px" },
         {% else %}
           { id: "{{col}}", title: "{{col}}" }, //, sortable: true },
         {% endif %}
@@ -155,7 +156,7 @@
             col.elem.innerHTML = node.data[col.id]? '<svg class="bd-placeholder-img rounded me-2" width="20" height="20" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice"focusable="false" role="img"><rect width="100%" height="100%" fill="' + node.data[col.id] + '"></rect></svg>' : '';
             break;
           case "actions":
-            col.elem.innerHTML = `<button type="button" class="btn-tree-add-case p-1.5 text-xs text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 rounded-md border border-purple-200 dark:border-purple-800/60 transition-colors cursor-pointer" title="Add to Case"><i class="fas fa-briefcase"></i></button>`;
+            col.elem.innerHTML = `<button type="button" class="btn-tree-add-case p-1.5 text-xs text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 rounded-md border border-purple-200 dark:border-purple-800/60 transition-colors cursor-pointer" data-row-action="promote" title="{{ msg_add_to_case|escapejs }}"><i class="fas fa-briefcase"></i></button>`;
             break;
           default:
             col.elem.textContent = node.data[col.id];
@@ -194,6 +195,6 @@
 </script>
 {% else %}
 <div id="data" class="demo p-4 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-center text-xs text-zinc-500 dark:text-zinc-400" style="width: 100%">
-  No data to display.
+  {% trans "No data to display." %}
 </div>
 {% endif %}

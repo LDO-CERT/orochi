@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 
 {% block modal %}
 <div id="modal-update" tabindex="-1" aria-hidden="true" class="hidden overflow-y-auto overflow-x-hidden fixed top-0 right-0 left-0 z-50 justify-center items-center w-full md:inset-0 h-[calc(100%-1rem)] max-h-full bg-zinc-900/60 backdrop-blur-sm">
@@ -20,7 +20,7 @@
       <i class="fas fa-bookmark"></i>
     </div>
     <h2 class="text-xl font-bold text-zinc-900 dark:text-white">
-      Manage Bookmarks
+      {% trans "Manage Bookmarks" %}
     </h2>
   </div>
 
@@ -30,13 +30,13 @@
       <table id='example' class='w-full text-xs text-left text-zinc-600 dark:text-zinc-300' style="width:100%">
         <thead class="text-[11px] font-bold text-zinc-700 uppercase tracking-wider bg-zinc-50 dark:bg-zinc-700/60 dark:text-zinc-200 border-b border-zinc-200 dark:border-zinc-700">
           <tr>
-            <th class="px-4 py-3">Icon</th>
-            <th class="px-4 py-3">Name</th>
-            <th class="px-4 py-3">Dumps</th>
-            <th class="px-4 py-3">Plugin</th>
-            <th class="px-4 py-3">Query</th>
-            <th class="px-4 py-3 text-center">Star</th>
-            <th class="px-4 py-3 text-right">Action</th>
+            <th class="px-4 py-3">{% trans "Icon" %}</th>
+            <th class="px-4 py-3">{% trans "Name" %}</th>
+            <th class="px-4 py-3">{% trans "Dumps" %}</th>
+            <th class="px-4 py-3">{% trans "Plugin" %}</th>
+            <th class="px-4 py-3">{% trans "Query" %}</th>
+            <th class="px-4 py-3 text-center">{% trans "Star" %}</th>
+            <th class="px-4 py-3 text-right">{% trans "Action" %}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/60">
@@ -62,22 +62,22 @@
             <td class="px-4 py-3 text-center">
               <button type="button" class="star-index inline-flex items-center justify-center p-1.5 rounded-lg text-xs transition-colors shadow-2xs cursor-pointer {% if bookmark.star %}text-amber-500 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60{% else %}text-zinc-400 hover:text-amber-500 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700{% endif %}"
                 data-up="{{bookmark.pk}}" data-name="{{bookmark.name}}"
-                data-star="{% if bookmark.star%}true{% else %}false{% endif %}" title="Star bookmark">
+                data-star="{% if bookmark.star%}true{% else %}false{% endif %}" title="{% trans 'Star bookmark' %}">
                 <i class="fas fa-star"></i>
               </button>
             </td>
             <td class="px-4 py-3 text-right">
               <div class="inline-flex items-center gap-1">
                 <a class="open-index inline-flex items-center justify-center p-1.5 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg border border-blue-200 dark:border-blue-800/60 transition-colors shadow-2xs"
-                  href="{% url 'website:bookmarks' indexes=bookmark.indexes_list plugin=bookmark.plugin query=bookmark.query %}" title="Open Bookmark">
+                  href="{% url 'website:bookmarks' indexes=bookmark.indexes_list plugin=bookmark.plugin query=bookmark.query %}" title="{% trans 'Open Bookmark' %}">
                   <i class="fas fa-arrow-up-right-from-square"></i>
                 </a>
                 <button type="button" class="edit-index inline-flex items-center justify-center p-1.5 text-xs text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors shadow-2xs cursor-pointer" data-up="{{bookmark.pk}}"
-                  data-name="{{bookmark.name}}" title="Edit Bookmark">
+                  data-name="{{bookmark.name}}" title="{% trans 'Edit Bookmark' %}">
                   <i class="fas fa-pen-to-square"></i>
                 </button>
                 <button type="button" class="remove-index inline-flex items-center justify-center p-1.5 text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded-lg border border-rose-200 dark:border-rose-900/60 transition-colors shadow-2xs cursor-pointer" data-up="{{bookmark.pk}}"
-                  data-name="{{bookmark.name}}" title="Delete Bookmark">
+                  data-name="{{bookmark.name}}" title="{% trans 'Delete Bookmark' %}">
                   <i class="fas fa-trash"></i>
                 </button>
               </div>
@@ -97,6 +97,13 @@
 {{block.super}}
 <script type="text/javascript">
   $(document).ready(function () {
+    const BM_I18N = {
+      statusTitle: "{% trans 'Bookmark status!'|escapejs %}",
+      updatedMsg: "{% trans 'Bookmark updated.'|escapejs %}",
+      submitErrMsg: "{% trans 'Error during submission.'|escapejs %}",
+      areYouSure: "{% trans 'Are you sure?'|escapejs %}",
+      yesDelete: "{% trans 'Yes, delete it'|escapejs %}"
+    };
 
     var table = $("#example").DataTable();
     var row = null;
@@ -148,16 +155,16 @@
           d[4] = data.query;
           table.row(row).data(d).draw();
           toast({
-            title: 'Bookmark status!',
-            content: 'Bookmark updated.',
+            title: BM_I18N.statusTitle,
+            content: BM_I18N.updatedMsg,
             type: 'success'
           });
           document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex');
         },
         error: function () {
           toast({
-            title: 'Bookmark status!',
-            content: 'Error during submission.',
+            title: BM_I18N.statusTitle,
+            content: BM_I18N.submitErrMsg,
             type: 'error'
           });
           document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex');
@@ -171,10 +178,10 @@
       var bookmark_pk = $(this).data('up');
 
       Swal.fire({
-        title: 'Are you sure?',
+        title: BM_I18N.areYouSure,
         icon: 'warning',
         showCancelButton: true,
-        confirmButtonText: 'Yes, delete it'
+        confirmButtonText: BM_I18N.yesDelete
       }).then((result) => {
         if (result.isConfirmed) {
 
@@ -190,14 +197,14 @@
             success: function (data) {
               table.row($(bookmark).closest('tr')).remove().draw(false);
               toast({
-                title: 'Bookmark status!',
+                title: BM_I18N.statusTitle,
                 content: data.message,
                 type: 'success'
               });
             },
             error: function (data) {
               toast({
-                title: 'Bookmark status!',
+                title: BM_I18N.statusTitle,
                 content: data.responseJSON.errors,
                 type: 'error'
               });
@@ -235,14 +242,14 @@
               .addClass('text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60');
           }
           toast({
-            title: 'Bookmark status!',
+            title: BM_I18N.statusTitle,
             content: data.message,
             type: 'success'
           });
         },
         error: function (data) {
           toast({
-            title: 'Bookmark status!',
+            title: BM_I18N.statusTitle,
             content: data.responseJSON.errors,
             type: 'error'
           });

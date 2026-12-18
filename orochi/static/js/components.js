@@ -1,3 +1,24 @@
+(function () {
+"use strict";
+
+var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+var ngettext = typeof window.ngettext === "function" ? window.ngettext : function (s, p, n) { return n === 1 ? s : p; };
+var interpolate =
+    typeof window.interpolate === "function"
+        ? window.interpolate
+        : function (fmt, obj, named) {
+            if (!named) return fmt;
+            return fmt.replace(/%\(([^)]+)\)s/g, function (_, k) {
+                return obj[k];
+            });
+        };
+
+function escapeJsAttr(value) {
+    return String(value == null ? '' : value)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'");
+}
+
 function orochiEscapeHtml(value) {
     if (value === null || value === undefined) return '';
     return String(value)
@@ -21,7 +42,7 @@ class OrochiPlugin extends HTMLElement {
     set data(plugin) {
         const esc = orochiEscapeHtml;
         const lockBadge = plugin.can_execute === false
-            ? `<span class="ml-auto text-[10px] font-semibold text-zinc-400 dark:text-zinc-500 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700/80 shrink-0" title="Execution restricted: requires ${esc(plugin.min_role || 'higher')} role"><i class="fas fa-lock text-[9px] mr-1 text-rose-400"></i>${esc(plugin.min_role || '')}</span>`
+            ? `<span class="ml-auto text-[10px] font-semibold text-zinc-400 dark:text-zinc-500 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700/80 shrink-0" title="${esc(interpolate(gettext("Execution restricted: requires %(role)s role"), { role: plugin.min_role || gettext("higher") }, true))}"><i class="fas fa-lock text-[9px] mr-1 text-rose-400"></i>${esc(plugin.min_role || '')}</span>`
             : '';
 
         this.innerHTML = `
@@ -72,25 +93,28 @@ class OrochiDump extends HTMLElement {
                    hx-get="/hex_view/${safeUrlIndex}"
                    hx-target="#modal-update .modal-content"
                    onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
-                    <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> Hex View
+                    <i class="fas fa-asterisk w-4 text-zinc-400 mr-2 text-xs"></i> ${esc(gettext("Hex View"))}
                 </a>
             </li>
             <li>
                 <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/info?index=${safeUrlIndex}" hx-target="#modal-update .modal-content">
-                    <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> Info
+                    <i class="fas fa-circle-info w-4 text-blue-500 mr-2 text-xs"></i> ${esc(gettext("Info"))}
                 </a>
             </li>`;
 
         if (!isReadOnly) {
+            const reloadSuccessTitle = esc(escapeJsAttr(gettext("Operation successful!")));
+            const reloadErrorTitle = esc(escapeJsAttr(gettext("Operation error!")));
+            const reloadErrorFallback = esc(escapeJsAttr(gettext("Error reloading symbols.")));
             actionButtons += `
                 <li>
                     <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/edit?index=${safeUrlIndex}" hx-target="#modal-update .modal-content">
-                        <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> Edit
+                        <i class="fas fa-pen w-4 text-amber-500 mr-2 text-xs"></i> ${esc(gettext("Edit"))}
                     </a>
                 </li>
                 <li>
                     <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors remove-index" data-index="${safeIndex}">
-                        <i class="fas fa-trash w-4 text-rose-500 mr-2 text-xs"></i> Delete
+                        <i class="fas fa-trash w-4 text-rose-500 mr-2 text-xs"></i> ${esc(gettext("Delete"))}
                     </a>
                 </li>`;
 
@@ -98,37 +122,37 @@ class OrochiDump extends HTMLElement {
                 actionButtons += `
                     <li>
                         <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')" hx-get="/banner_symbols?index=${safeUrlIndex}" hx-target="#modal-update .modal-content">
-                            <i class="fas fa-cloud-arrow-down w-4 text-blue-500 mr-2 text-xs"></i> Download Symbols
+                            <i class="fas fa-cloud-arrow-down w-4 text-blue-500 mr-2 text-xs"></i> ${esc(gettext("Download Symbols"))}
                         </a>
                     </li>
                     <li>
                         <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"
                             hx-get="/api/dumps/${safeUrlIndex}/reload_symbols"
-                            hx-confirm="Are you sure you want to reload symbols?"
+                            hx-confirm="${esc(gettext("Are you sure you want to reload symbols?"))}"
                             hx-swap="none"
                             hx-on:htmx:after-request="
                               if(event.detail.successful) {
-                                  toast({title: 'Operation successful!', content: JSON.parse(event.detail.xhr.response).message, type: 'success'});
+                                  toast({title: '${reloadSuccessTitle}', content: JSON.parse(event.detail.xhr.response).message, type: 'success'});
                                   selectedPlugin = null;
                                   if (typeof updateSidebar === 'function') updateSidebar();
                               } else {
-                                  toast({title: 'Operation error!', content: JSON.parse(event.detail.xhr.response).errors || 'Error reloading symbols.', type: 'error'});
+                                  toast({title: '${reloadErrorTitle}', content: JSON.parse(event.detail.xhr.response).errors || '${reloadErrorFallback}', type: 'error'});
                               }">
-                            <i class="fas fa-arrows-rotate w-4 text-blue-500 mr-2 text-xs"></i> Reload Symbols
+                            <i class="fas fa-arrows-rotate w-4 text-blue-500 mr-2 text-xs"></i> ${esc(gettext("Reload Symbols"))}
                         </a>
                     </li>`;
             } else if (dump.status === 2) {
                 actionButtons += `
                     <li>
                         <span class="flex items-center px-3 py-1.5 text-amber-500 text-xs">
-                            <i class="fas fa-file-zipper animate-pulse w-4 mr-2"></i> Unzipping...
+                            <i class="fas fa-file-zipper animate-pulse w-4 mr-2"></i> ${esc(gettext("Unzipping..."))}
                         </span>
                     </li>`;
             } else if (dump.status === 5) {
                 actionButtons += `
                     <li>
                         <a href="#" class="flex items-center px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors error-index btn-log" data-log="${esc(dump.description)}">
-                            <i class="fas fa-triangle-exclamation w-4 text-rose-500 mr-2 text-xs"></i> View Error
+                            <i class="fas fa-triangle-exclamation w-4 text-rose-500 mr-2 text-xs"></i> ${esc(gettext("View Error"))}
                         </a>
                     </li>`;
             }
@@ -139,7 +163,7 @@ class OrochiDump extends HTMLElement {
                             hx-get="/restart?index=${safeUrlIndex}"
                             hx-target="#modal-update .modal-content"
                             onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
-                            <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> Restart Auto Plugin
+                            <i class="fas fa-rotate-left w-4 text-blue-500 mr-2 text-xs"></i> ${esc(gettext("Restart Auto Plugin"))}
                         </a>
                     </li>`;
             }
@@ -150,7 +174,7 @@ class OrochiDump extends HTMLElement {
             actionButtons += `
             <li>
                 <a href="#" class="flex items-center px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors download_obj download-index" data-path="${esc(downloadPath)}">
-                    <i class="fas fa-file-arrow-down w-4 text-zinc-400 mr-2 text-xs"></i> Download Dump
+                    <i class="fas fa-file-arrow-down w-4 text-zinc-400 mr-2 text-xs"></i> ${esc(gettext("Download Dump"))}
                 </a>
             </li>`;
         }
@@ -169,7 +193,7 @@ class OrochiDump extends HTMLElement {
                         <abbr title="${safeName}" class="dump_title text-xs font-medium text-zinc-700 dark:text-zinc-200 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors truncate no-underline block w-full max-w-[140px]">${safeName}</abbr>
                     </label>
                     <div class="relative group/dropdown ml-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" style="overflow: visible;">
-                        <button type="button" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded transition-colors" data-toggle="tooltip" data-placement="top" title="Actions">
+                        <button type="button" class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded transition-colors" data-toggle="tooltip" data-placement="top" title="${esc(gettext("Actions"))}">
                             <i class="fas fa-ellipsis-vertical px-1 text-xs"></i>
                         </button>
                         <div class="absolute right-0 mt-1 w-48 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl opacity-0 invisible group-hover/dropdown:opacity-100 group-hover/dropdown:visible transition-all z-50">
@@ -211,7 +235,7 @@ customElements.define('orochi-dump-folder', OrochiDumpFolder);
 class OrochiJsonModal extends HTMLElement {
     set data(opts) {
         const esc = orochiEscapeHtml;
-        const title = esc(opts.title || 'JSON Report');
+        const title = esc(opts.title || gettext('JSON Report'));
         const errors = opts.data && opts.data.errors;
         const jsonData = opts.data;
 
@@ -227,7 +251,7 @@ class OrochiJsonModal extends HTMLElement {
             <h5 class="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
                 <i class="fas fa-code text-blue-500"></i> ${title}
             </h5>
-            <button type="button" class="text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-white rounded-lg text-sm w-8 h-8 inline-flex items-center justify-center transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')" aria-label="Close">
+            <button type="button" class="text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-white rounded-lg text-sm w-8 h-8 inline-flex items-center justify-center transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')" aria-label="${esc(gettext('Close'))}">
                 <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
                     <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6"/>
                 </svg>
@@ -237,7 +261,7 @@ class OrochiJsonModal extends HTMLElement {
             ${bodyContent}
         </div>
         <div class="flex items-center justify-end p-4 md:p-5 border-t border-zinc-200 dark:border-zinc-700 rounded-b">
-            <button type="button" class="px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-lg transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">Close</button>
+            <button type="button" class="px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-lg transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">${esc(gettext('Close'))}</button>
         </div>`;
 
         if (!errors) {
@@ -323,6 +347,7 @@ function setupEntityAutocomplete(options) {
         datalistId,
         entityName,
         entityNameLower,
+        labels,
         iconClass,
         iconColorClass,
         createIconClass,
@@ -330,6 +355,14 @@ function setupEntityAutocomplete(options) {
         ensureCreatedFn,
         windowKnownKey
     } = options;
+    const itemLabels = Object.assign({
+        pickExisting: `Pick Existing ${entityName}`,
+        newBadge: `New ${entityName}`,
+        createAction: `Create ${entityNameLower} "%(name)s"`,
+        creatingStatus: `Creating ${entityNameLower} "%(name)s"...`,
+        createdStatus: `${entityName} "%(name)s" created`,
+        willCreateHint: `New ${entityNameLower} "%(name)s" will be created`
+    }, labels || {});
 
     const input = document.getElementById(inputId);
     const datalist = document.getElementById(datalistId);
@@ -381,11 +414,13 @@ function setupEntityAutocomplete(options) {
     let activeIndex = -1;
 
     function showFeedback(text, isError = false) {
+        badge.dataset.state = isError ? 'error' : 'created';
         badge.className = `mt-1.5 flex items-center gap-1.5 text-xs ${isError ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400 font-medium'}`;
         badge.innerHTML = isError
             ? `<i class="fas fa-exclamation-circle"></i> <span>${orochiEscapeHtml(text)}</span>`
             : `<i class="fas fa-check-circle text-emerald-500"></i> <span>${orochiEscapeHtml(text)}</span>`;
         setTimeout(() => {
+            badge.dataset.state = '';
             badge.className = 'mt-1.5 hidden items-center gap-1.5 text-xs transition-all';
         }, 3500);
     }
@@ -395,14 +430,17 @@ function setupEntityAutocomplete(options) {
         dropdown.classList.add('hidden');
 
         if (isNew) {
+            badge.dataset.state = 'creating';
             badge.className = 'mt-1.5 flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-medium';
-            badge.innerHTML = `<svg class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>Creating ${entityNameLower} "${orochiEscapeHtml(name)}"...</span>`;
+            const creatingText = interpolate(itemLabels.creatingStatus, { name: orochiEscapeHtml(name) }, true);
+            badge.innerHTML = `<svg class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>${creatingText}</span>`;
 
             await ensureCreatedFn(name);
             knownItems.add(name);
             if (window[windowKnownKey]) window[windowKnownKey].add(name);
-            showFeedback(`${entityName} "${name}" created`);
+            showFeedback(interpolate(itemLabels.createdStatus, { name: name }, true));
         } else {
+            badge.dataset.state = '';
             badge.className = 'mt-1.5 hidden items-center gap-1.5 text-xs transition-all';
         }
     }
@@ -420,10 +458,12 @@ function setupEntityAutocomplete(options) {
         if (optionsArray.length > 0 && matching.length > 0) {
             const header = document.createElement('li');
             header.className = 'px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 bg-zinc-50/80 dark:bg-zinc-800/80 sticky top-0 flex items-center justify-between';
-            header.innerHTML = `<span><i class="${iconClass} mr-1 ${iconColorClass}"></i> Pick Existing ${entityName}</span><span class="text-[10px] font-normal">${matching.length} available</span>`;
+            const availableLabel = interpolate(ngettext("%(count)s available", "%(count)s available", matching.length), { count: matching.length }, true);
+            header.innerHTML = `<span><i class="${iconClass} mr-1 ${iconColorClass}"></i> ${orochiEscapeHtml(itemLabels.pickExisting)}</span><span class="text-[10px] font-normal">${orochiEscapeHtml(availableLabel)}</span>`;
             dropdown.appendChild(header);
         }
 
+        const selectLabel = orochiEscapeHtml(gettext("Select"));
         matching.forEach(opt => {
             const li = document.createElement('li');
             li.className = `${entityNameLower}-opt-item px-3.5 py-2 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 cursor-pointer text-zinc-900 dark:text-zinc-100 transition-colors flex items-center justify-between group`;
@@ -445,7 +485,7 @@ function setupEntityAutocomplete(options) {
                     <i class="${iconClass} ${iconColorClass} text-xs"></i>
                     <span>${labelHtml}</span>
                 </span>
-                <span class="text-[10px] text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity">Select</span>
+                <span class="text-[10px] text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity">${selectLabel}</span>
             `;
 
             li.onmousedown = (e) => {
@@ -459,12 +499,13 @@ function setupEntityAutocomplete(options) {
         if (rawVal && !exactMatch) {
             const createLi = document.createElement('li');
             createLi.className = `create-${entityNameLower}-item px-3.5 py-2.5 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-600 dark:text-blue-400 cursor-pointer transition-colors flex items-center justify-between font-medium`;
+            const createText = interpolate(itemLabels.createAction, { name: `<strong>${orochiEscapeHtml(rawVal)}</strong>` }, true);
             createLi.innerHTML = `
                 <span class="flex items-center gap-2">
                     <i class="${createIconClass} text-blue-500 text-sm"></i>
-                    <span>Create ${entityNameLower} "<strong>${orochiEscapeHtml(rawVal)}</strong>"</span>
+                    <span>${createText}</span>
                 </span>
-                <span class="text-[10px] font-bold uppercase tracking-wider bg-blue-100 dark:bg-blue-800 text-blue-700 dark:text-blue-200 px-2 py-0.5 rounded-full shadow-2xs">New ${entityName}</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider bg-blue-100 dark:bg-blue-800 text-blue-700 dark:text-blue-200 px-2 py-0.5 rounded-full shadow-2xs">${orochiEscapeHtml(itemLabels.newBadge)}</span>
             `;
             createLi.onmousedown = async (e) => {
                 e.preventDefault();
@@ -481,9 +522,12 @@ function setupEntityAutocomplete(options) {
 
         // Live helper badge if typing a new non-existing entity
         if (rawVal && !exactMatch) {
+            badge.dataset.state = 'hint';
             badge.className = 'mt-1.5 flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-medium';
-            badge.innerHTML = `<i class="fas fa-circle-plus text-blue-500 text-xs"></i> <span>New ${entityNameLower} "<strong>${orochiEscapeHtml(rawVal)}</strong>" will be created</span>`;
-        } else if ((!rawVal || exactMatch) && (!badge.innerHTML.includes('created') && !badge.innerHTML.includes('Creating'))) {
+            const hintText = interpolate(itemLabels.willCreateHint, { name: `<strong>${orochiEscapeHtml(rawVal)}</strong>` }, true);
+            badge.innerHTML = `<i class="fas fa-circle-plus text-blue-500 text-xs"></i> <span>${hintText}</span>`;
+        } else if ((!rawVal || exactMatch) && badge.dataset.state !== 'created' && badge.dataset.state !== 'creating') {
+            badge.dataset.state = '';
             badge.className = 'mt-1.5 hidden items-center gap-1.5 text-xs transition-all';
         }
     }
@@ -496,9 +540,12 @@ function setupEntityAutocomplete(options) {
             dropdown.classList.add('hidden');
             const val = input.value.trim();
             if (val && !knownItems.has(val)) {
+                badge.dataset.state = 'hint';
                 badge.className = 'mt-1.5 flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-medium';
-                badge.innerHTML = `<i class="fas fa-circle-plus text-blue-500 text-xs"></i> <span>New ${entityNameLower} "<strong>${orochiEscapeHtml(val)}</strong>" will be created</span>`;
-            } else if ((!val || knownItems.has(val)) && (!badge.innerHTML.includes('created') && !badge.innerHTML.includes('Creating'))) {
+                const hintText = interpolate(itemLabels.willCreateHint, { name: `<strong>${orochiEscapeHtml(val)}</strong>` }, true);
+                badge.innerHTML = `<i class="fas fa-circle-plus text-blue-500 text-xs"></i> <span>${hintText}</span>`;
+            } else if ((!val || knownItems.has(val)) && badge.dataset.state !== 'created' && badge.dataset.state !== 'creating') {
+                badge.dataset.state = '';
                 badge.className = 'mt-1.5 hidden items-center gap-1.5 text-xs transition-all';
             }
         }, 200);
@@ -560,6 +607,14 @@ function setupFolderAutocomplete(inputId, datalistId) {
         datalistId: datalistId,
         entityName: 'Folder',
         entityNameLower: 'folder',
+        labels: {
+            pickExisting: gettext('Pick Existing Folder'),
+            newBadge: gettext('New Folder'),
+            createAction: gettext('Create folder "%(name)s"'),
+            creatingStatus: gettext('Creating folder "%(name)s"...'),
+            createdStatus: gettext('Folder "%(name)s" created'),
+            willCreateHint: gettext('New folder "%(name)s" will be created')
+        },
         iconClass: 'fas fa-folder',
         iconColorClass: 'text-amber-500',
         createIconClass: 'fas fa-folder-plus',
@@ -577,6 +632,14 @@ function setupHostAutocomplete(inputId, datalistId) {
         datalistId: datalistId,
         entityName: 'Host',
         entityNameLower: 'host',
+        labels: {
+            pickExisting: gettext('Pick Existing Host'),
+            newBadge: gettext('New Host'),
+            createAction: gettext('Create host "%(name)s"'),
+            creatingStatus: gettext('Creating host "%(name)s"...'),
+            createdStatus: gettext('Host "%(name)s" created'),
+            willCreateHint: gettext('New host "%(name)s" will be created')
+        },
         iconClass: 'fas fa-server',
         iconColorClass: 'text-indigo-500',
         createIconClass: 'fas fa-server',
@@ -594,6 +657,14 @@ function setupCaseAutocomplete(inputId, datalistId) {
         datalistId: datalistId,
         entityName: 'Case',
         entityNameLower: 'case',
+        labels: {
+            pickExisting: gettext('Pick Existing Case'),
+            newBadge: gettext('New Case'),
+            createAction: gettext('Create case "%(name)s"'),
+            creatingStatus: gettext('Creating case "%(name)s"...'),
+            createdStatus: gettext('Case "%(name)s" created'),
+            willCreateHint: gettext('New case "%(name)s" will be created')
+        },
         iconClass: 'fas fa-briefcase',
         iconColorClass: 'text-purple-500',
         createIconClass: 'fas fa-folder-plus',
@@ -643,10 +714,11 @@ function setupAutocomplete(inputId, datalistId) {
             return;
         }
 
+        const selectLabel = orochiEscapeHtml(gettext('Select'));
         filtered.forEach(opt => {
             const li = document.createElement('li');
             li.className = 'px-3.5 py-2 hover:bg-zinc-100 dark:hover:bg-zinc-700/70 cursor-pointer text-zinc-900 dark:text-zinc-100 transition-colors flex items-center justify-between';
-            li.innerHTML = `<span>${opt}</span><span class="text-[10px] text-zinc-400">Select</span>`;
+            li.innerHTML = `<span>${orochiEscapeHtml(opt)}</span><span class="text-[10px] text-zinc-400">${selectLabel}</span>`;
             li.onmousedown = (e) => {
                 e.preventDefault();
                 input.value = opt;
@@ -663,3 +735,4 @@ function setupAutocomplete(inputId, datalistId) {
     input.removeAttribute('list');
 }
 window.setupAutocomplete = setupAutocomplete;
+})();

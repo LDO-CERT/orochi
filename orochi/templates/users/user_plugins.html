@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 {% load custom_tags %}
 
 {% block fullpage %}
@@ -12,12 +12,12 @@
       <ul class="flex flex-wrap -mb-px text-xs font-semibold uppercase tracking-wider text-center gap-1" id="pluginTabs" role="tablist">
           <li role="presentation">
               <button class="inline-flex items-center gap-2 py-2.5 px-4 border-b-2 rounded-t-lg text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400 tab-btn cursor-pointer" id="manage-tab" data-target="#manage_panel" type="button" role="tab" aria-selected="true">
-                <i class="fas fa-toggle-on"></i> Manage Plugins
+                <i class="fas fa-toggle-on"></i> {% trans "Manage Plugins" %}
               </button>
           </li>
           <li role="presentation">
               <button class="inline-flex items-center gap-2 py-2.5 px-4 border-b-2 border-transparent rounded-t-lg hover:text-zinc-800 dark:hover:text-white text-zinc-500 dark:text-zinc-400 tab-btn cursor-pointer" id="new-tab" data-target="#new_panel" type="button" role="tab" aria-selected="false">
-                <i class="fas fa-cloud-arrow-down"></i> New Plugins
+                <i class="fas fa-cloud-arrow-down"></i> {% trans "New Plugins" %}
               </button>
           </li>
       </ul>
@@ -29,23 +29,23 @@
         {% csrf_token %}
         <div class="bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl overflow-hidden shadow-2xs">
           <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-700/30 flex items-center justify-between">
-            <h5 class="text-base font-bold text-zinc-900 dark:text-white">Manage Automatic Plugins</h5>
+            <h5 class="text-base font-bold text-zinc-900 dark:text-white">{% trans "Manage Automatic Plugins" %}</h5>
             <div class="flex items-center gap-2 flex-wrap">
               <input type="hidden" value="enable" name="action" id="action">
               <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="enable">
-                <i class="fas fa-toggle-on mr-1"></i> Auto Enable
+                <i class="fas fa-toggle-on mr-1"></i> {% trans "Auto Enable" %}
               </button>
               <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="disable">
-                <i class="fas fa-toggle-off mr-1"></i> Auto Disable
+                <i class="fas fa-toggle-off mr-1"></i> {% trans "Auto Disable" %}
               </button>
               <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="allow_exec">
-                <i class="fas fa-key mr-1"></i> Allow Exec
+                <i class="fas fa-key mr-1"></i> {% trans "Allow Exec" %}
               </button>
               <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="deny_exec">
-                <i class="fas fa-lock mr-1"></i> Deny Exec
+                <i class="fas fa-lock mr-1"></i> {% trans "Deny Exec" %}
               </button>
               <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-700/50 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="reset_exec">
-                <i class="fas fa-rotate-left mr-1"></i> Reset Default
+                <i class="fas fa-rotate-left mr-1"></i> {% trans "Reset Default" %}
               </button>
             </div>
           </div>
@@ -53,11 +53,11 @@
             <table class="w-full text-xs text-left text-zinc-600 dark:text-zinc-300" id="example">
               <thead class="text-[11px] font-bold text-zinc-700 uppercase tracking-wider bg-zinc-50 dark:bg-zinc-700/60 dark:text-zinc-200 border-b border-zinc-200 dark:border-zinc-700">
                 <tr>
-                  <th scope="col" class="px-4 py-3">ID</th>
-                  <th scope="col" class="px-4 py-3">Plugin</th>
-                  <th scope="col" class="px-4 py-3">Role Required</th>
-                  <th scope="col" class="px-4 py-3">Execution Status</th>
-                  <th scope="col" class="px-4 py-3">Automatic</th>
+                  <th scope="col" class="px-4 py-3">{% trans "ID" %}</th>
+                  <th scope="col" class="px-4 py-3">{% trans "Plugin" %}</th>
+                  <th scope="col" class="px-4 py-3">{% trans "Role Required" %}</th>
+                  <th scope="col" class="px-4 py-3">{% trans "Execution Status" %}</th>
+                  <th scope="col" class="px-4 py-3">{% trans "Automatic" %}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/60">
@@ -71,34 +71,34 @@
                   <td class="px-4 py-3">
                     {% if plugin.plugin.min_role == "Admin" %}
                     <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60">
-                      <i class="fas fa-shield-halved mr-1 text-[9px]"></i> Admin
+                      <i class="fas fa-shield-halved mr-1 text-[9px]"></i> {% trans "Admin" %}
                     </span>
                     {% elif plugin.plugin.min_role == "Reviewer" %}
                     <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
-                      <i class="fas fa-eye mr-1 text-[9px]"></i> Reviewer
+                      <i class="fas fa-eye mr-1 text-[9px]"></i> {% trans "Reviewer" %}
                     </span>
                     {% else %}
                     <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60">
-                      <i class="fas fa-magnifying-glass mr-1 text-[9px]"></i> Analyst
+                      <i class="fas fa-magnifying-glass mr-1 text-[9px]"></i> {% trans "Analyst" %}
                     </span>
                     {% endif %}
                   </td>
                   <td class="px-4 py-3">
                     {% if plugin.can_execute == True %}
                     <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-                      <i class="fas fa-circle-check"></i> Allowed (Explicit)
+                      <i class="fas fa-circle-check"></i> {% trans "Allowed (Explicit)" %}
                     </span>
                     {% elif plugin.can_execute == False %}
                     <span class="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                      <i class="fas fa-circle-xmark"></i> Denied (Explicit)
+                      <i class="fas fa-circle-xmark"></i> {% trans "Denied (Explicit)" %}
                     </span>
                     {% elif user|can_run_plugin:plugin.plugin %}
                     <span class="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300 text-xs font-medium">
-                      <i class="fas fa-check text-emerald-500"></i> Role Allowed
+                      <i class="fas fa-check text-emerald-500"></i> {% trans "Role Allowed" %}
                     </span>
                     {% else %}
                     <span class="inline-flex items-center gap-1 text-zinc-400 dark:text-zinc-500 text-xs font-medium">
-                      <i class="fas fa-lock text-rose-400"></i> Role Restricted
+                      <i class="fas fa-lock text-rose-400"></i> {% trans "Role Restricted" %}
                     </span>
                     {% endif %}
                   </td>
@@ -125,38 +125,38 @@
         <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-700/30 flex items-center justify-between flex-wrap gap-2">
           <div>
             <h5 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-              <i class="fas fa-file-zipper text-blue-500"></i> Upload Custom Plugin (.zip)
+              <i class="fas fa-file-zipper text-blue-500"></i> {% trans "Upload Custom Plugin (.zip)" %}
             </h5>
             <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Upload a local ZIP archive containing Volatility 3 Python plugin (<code class="font-mono">.py</code>) files and optional <code class="font-mono">requirements.txt</code>.
+              {% blocktrans %}Upload a local ZIP archive containing Volatility 3 Python plugin (<code class="font-mono">.py</code>) files and optional <code class="font-mono">requirements.txt</code>.{% endblocktrans %}
             </p>
           </div>
         </div>
         <form id="custom-plugin-upload-form" class="p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
           <div class="md:col-span-5">
-            <label for="custom_plugin_file" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Plugin Archive (.zip)</label>
+            <label for="custom_plugin_file" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Plugin Archive (.zip)" %}</label>
             <input type="file" id="custom_plugin_file" name="plugin_file" accept=".zip" required
               class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 dark:file:bg-blue-950/50 dark:file:text-blue-300 hover:file:bg-blue-100 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">
           </div>
           <div class="md:col-span-2">
-            <label for="custom_plugin_os" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Target OS</label>
+            <label for="custom_plugin_os" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Target OS" %}</label>
             <select id="custom_plugin_os" name="operating_system"
               class="block w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 px-3 py-2">
               <option value="Linux">Linux</option>
               <option value="Windows">Windows</option>
               <option value="Mac">Mac</option>
-              <option value="Other">Other / Cross-OS</option>
+              <option value="Other">{% trans "Other / Cross-OS" %}</option>
             </select>
           </div>
           <div class="md:col-span-3">
-            <label for="custom_plugin_comment" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Description (Optional)</label>
-            <input type="text" id="custom_plugin_comment" name="comment" placeholder="Custom forensic plugin..."
+            <label for="custom_plugin_comment" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Description (Optional)" %}</label>
+            <input type="text" id="custom_plugin_comment" name="comment" placeholder="{% trans 'Custom forensic plugin...' %}"
               class="block w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 px-3 py-2">
           </div>
           <div class="md:col-span-2 flex justify-end">
             <button type="submit" id="btn-upload-custom-plugin"
               class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors shadow-2xs cursor-pointer">
-              <i class="fas fa-upload"></i> Upload & Install
+              <i class="fas fa-upload"></i> {% trans "Upload & Install" %}
             </button>
           </div>
         </form>
@@ -167,27 +167,27 @@
         <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-700/30 flex items-center justify-between flex-wrap gap-2">
           <div>
             <h5 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-              <i class="fas fa-boxes-stacked text-emerald-500"></i> Community Plugins Catalog (<code class="text-xs font-mono">orochi_plugins</code>)
+              <i class="fas fa-boxes-stacked text-emerald-500"></i> {% trans "Community Plugins Catalog" %} (<code class="text-xs font-mono">orochi_plugins</code>)
             </h5>
             <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Curated Volatility 3 community plugins from <a href="https://github.com/dadokkio/orochi_plugins" target="_blank" rel="noopener" class="text-blue-600 dark:text-blue-400 hover:underline">github.com/dadokkio/orochi_plugins</a>.
+              {% blocktrans %}Curated Volatility 3 community plugins from <a href="https://github.com/dadokkio/orochi_plugins" target="_blank" rel="noopener" class="text-blue-600 dark:text-blue-400 hover:underline">github.com/dadokkio/orochi_plugins</a>.{% endblocktrans %}
             </p>
           </div>
           <button type="button" id="btn-refresh-catalog" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/60 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg transition-colors cursor-pointer">
-            <i class="fas fa-arrows-rotate"></i> Refresh Catalog
+            <i class="fas fa-arrows-rotate"></i> {% trans "Refresh Catalog" %}
           </button>
         </div>
         <div class="p-5 overflow-x-auto">
           <table class="w-full text-xs text-left text-zinc-600 dark:text-zinc-300" id="new_plugins">
             <thead class="text-[11px] font-bold text-zinc-700 uppercase tracking-wider bg-zinc-50 dark:bg-zinc-700/60 dark:text-zinc-200 border-b border-zinc-200 dark:border-zinc-700">
               <tr>
-                <th scope="col" class="px-4 py-3">Author</th>
-                <th scope="col" class="px-4 py-3">Name</th>
-                <th scope="col" class="px-4 py-3">Description</th>
-                <th scope="col" class="px-4 py-3">Upstream Repo</th>
-                <th scope="col" class="px-4 py-3">Install / Status</th>
-                <th scope="col" class="px-4 py-3">Last Update</th>
-                <th scope="col" class="px-4 py-3">OS</th>
+                <th scope="col" class="px-4 py-3">{% trans "Author" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Name" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Description" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Upstream Repo" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Install / Status" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Last Update" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "OS" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/60">
@@ -203,14 +203,14 @@
       {% csrf_token %}
       <div class="bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl overflow-hidden shadow-2xs">
         <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-700/30 flex items-center justify-between">
-          <h5 class="text-base font-bold text-zinc-900 dark:text-white">Manage Automatic Plugins</h5>
+          <h5 class="text-base font-bold text-zinc-900 dark:text-white">{% trans "Manage Automatic Plugins" %}</h5>
           <div class="flex items-center gap-2">
             <input type="hidden" value="enable" name="action" id="action">
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="enable">
-              <i class="fas fa-toggle-on mr-1"></i> Enable
+              <i class="fas fa-toggle-on mr-1"></i> {% trans "Enable" %}
             </button>
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 rounded-lg transition-colors shadow-2xs btn-action cursor-pointer" data-action="disable">
-              <i class="fas fa-toggle-off mr-1"></i> Disable
+              <i class="fas fa-toggle-off mr-1"></i> {% trans "Disable" %}
             </button>
           </div>
         </div>
@@ -218,11 +218,11 @@
           <table class="w-full text-xs text-left text-zinc-600 dark:text-zinc-300" id="example">
             <thead class="text-[11px] font-bold text-zinc-700 uppercase tracking-wider bg-zinc-50 dark:bg-zinc-700/60 dark:text-zinc-200 border-b border-zinc-200 dark:border-zinc-700">
               <tr>
-                <th scope="col" class="px-4 py-3">ID</th>
-                <th scope="col" class="px-4 py-3">Plugin</th>
-                <th scope="col" class="px-4 py-3">Role Required</th>
-                <th scope="col" class="px-4 py-3">Execution Status</th>
-                <th scope="col" class="px-4 py-3">Automatic</th>
+                <th scope="col" class="px-4 py-3">{% trans "ID" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Plugin" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Role Required" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Execution Status" %}</th>
+                <th scope="col" class="px-4 py-3">{% trans "Automatic" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700/60">
@@ -236,34 +236,34 @@
                 <td class="px-4 py-3">
                   {% if plugin.plugin.min_role == "Admin" %}
                   <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60">
-                    <i class="fas fa-shield-halved mr-1 text-[9px]"></i> Admin
+                    <i class="fas fa-shield-halved mr-1 text-[9px]"></i> {% trans "Admin" %}
                   </span>
                   {% elif plugin.plugin.min_role == "Reviewer" %}
                   <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
-                    <i class="fas fa-eye mr-1 text-[9px]"></i> Reviewer
+                    <i class="fas fa-eye mr-1 text-[9px]"></i> {% trans "Reviewer" %}
                   </span>
                   {% else %}
                   <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60">
-                    <i class="fas fa-magnifying-glass mr-1 text-[9px]"></i> Analyst
+                    <i class="fas fa-magnifying-glass mr-1 text-[9px]"></i> {% trans "Analyst" %}
                   </span>
                   {% endif %}
                 </td>
                 <td class="px-4 py-3">
                   {% if plugin.can_execute == True %}
                   <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-                    <i class="fas fa-circle-check"></i> Allowed (Explicit)
+                    <i class="fas fa-circle-check"></i> {% trans "Allowed (Explicit)" %}
                   </span>
                   {% elif plugin.can_execute == False %}
                   <span class="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                    <i class="fas fa-circle-xmark"></i> Denied (Explicit)
+                    <i class="fas fa-circle-xmark"></i> {% trans "Denied (Explicit)" %}
                   </span>
                   {% elif user|can_run_plugin:plugin.plugin %}
                   <span class="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300 text-xs font-medium">
-                    <i class="fas fa-check text-emerald-500"></i> Role Allowed
+                    <i class="fas fa-check text-emerald-500"></i> {% trans "Role Allowed" %}
                   </span>
                   {% else %}
                   <span class="inline-flex items-center gap-1 text-zinc-400 dark:text-zinc-500 text-xs font-medium">
-                    <i class="fas fa-lock text-rose-400"></i> Role Restricted
+                    <i class="fas fa-lock text-rose-400"></i> {% trans "Role Restricted" %}
                   </span>
                   {% endif %}
                 </td>
@@ -293,6 +293,28 @@
 {{block.super}}
 <script type="text/javascript">
   $(document).ready(function () {
+    const PLG_I18N = {
+      repoLabel: "{% trans 'Repo'|escapejs %}",
+      installedLabel: "{% trans 'Installed'|escapejs %}",
+      installedPrefix: "{% trans 'Installed:'|escapejs %}",
+      reinstallTitle: "{% trans 'Reinstall / Update plugin'|escapejs %}",
+      installLabel: "{% trans 'Install'|escapejs %}",
+      externalRepoOnly: "{% trans 'External Repo Only'|escapejs %}",
+      externalRepoTitle: "{% trans 'No pre-packaged .zip in orochi_plugins; download from upstream repo and upload as .zip above.'|escapejs %}",
+      searchPluginsPlaceholder: "{% trans 'Search community plugins...'|escapejs %}",
+      unexpectedInstallErr: "{% trans 'Unexpected error installing plugin.'|escapejs %}",
+      installing: "{% trans 'Installing...'|escapejs %}",
+      pluginInstalledTitle: "{% trans 'Plugin Installed'|escapejs %}",
+      pluginInstalledMsg: "{% trans 'Plugin installed successfully.'|escapejs %}",
+      pluginInstallFailed: "{% trans 'Plugin Installation Failed'|escapejs %}",
+      uploadErrTitle: "{% trans 'Upload Error'|escapejs %}",
+      selectZipMsg: "{% trans 'Please select a .zip plugin archive to upload.'|escapejs %}",
+      customInstalledTitle: "{% trans 'Custom Plugin Installed'|escapejs %}",
+      customInstalledMsg: "{% trans 'Plugin uploaded and installed.'|escapejs %}",
+      pluginUploadFailed: "{% trans 'Plugin Upload Failed'|escapejs %}",
+      searchPlaceholder: "{% trans 'Search...'|escapejs %}",
+      pluginStatusTitle: "{% trans 'Plugin status!'|escapejs %}"
+    };
 
     // Tab switching logic
     $('.tab-btn').on('click', function() {
@@ -347,7 +369,7 @@
           "targets": [3], // UPSTREAM REPO URL
           "render": function (data, type, row, meta) {
             if (data != null && String(data).trim() !== '') {
-              return `<a class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-lg transition-colors" href="${data}" target="_blank" rel="noopener"><i class="fa fa-external-link-alt text-[10px]"></i> Repo</a>`;
+              return `<a class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-lg transition-colors" href="${data}" target="_blank" rel="noopener"><i class="fa fa-external-link-alt text-[10px]"></i> ${escapeHtml(PLG_I18N.repoLabel)}</a>`;
             }
             return `<span class="text-zinc-400 dark:text-zinc-500 text-[11px] italic">N/A</span>`;
           }
@@ -361,16 +383,16 @@
               var fullUrl = "https://github.com/dadokkio/orochi_plugins/raw/main/" + String(data).replace(/^\/+/, '');
               if (isInstalled) {
                 return `<div class="inline-flex items-center gap-1.5">` +
-                  `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60" title="Installed: ${installedNames}"><i class="fas fa-circle-check"></i> Installed</span>` +
-                  `<button type="button" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/60 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg transition-colors run_plugin cursor-pointer" data-url="${fullUrl}" data-os="${row[5] || 'Other'}" data-sha256="${row[7] || ''}" title="Reinstall / Update plugin"><i class="fas fa-rotate"></i></button>` +
+                  `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60" title="${escapeHtml(PLG_I18N.installedPrefix)} ${escapeHtml(installedNames)}"><i class="fas fa-circle-check"></i> ${escapeHtml(PLG_I18N.installedLabel)}</span>` +
+                  `<button type="button" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/60 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg transition-colors run_plugin cursor-pointer" data-url="${fullUrl}" data-os="${row[5] || 'Other'}" data-sha256="${row[7] || ''}" title="${escapeHtml(PLG_I18N.reinstallTitle)}"><i class="fas fa-rotate"></i></button>` +
                   `</div>`;
               }
-              return `<button type="button" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors shadow-2xs run_plugin cursor-pointer" data-url="${fullUrl}" data-os="${row[5] || 'Other'}" data-sha256="${row[7] || ''}"><i class="fas fa-cloud-arrow-down"></i> Install</button>`;
+              return `<button type="button" class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors shadow-2xs run_plugin cursor-pointer" data-url="${fullUrl}" data-os="${row[5] || 'Other'}" data-sha256="${row[7] || ''}"><i class="fas fa-cloud-arrow-down"></i> ${escapeHtml(PLG_I18N.installLabel)}</button>`;
             } else {
               if (isInstalled) {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60" title="Installed: ${installedNames}"><i class="fas fa-circle-check"></i> Installed</span>`;
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60" title="${escapeHtml(PLG_I18N.installedPrefix)} ${escapeHtml(installedNames)}"><i class="fas fa-circle-check"></i> ${escapeHtml(PLG_I18N.installedLabel)}</span>`;
               }
-              return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-100 text-zinc-600 dark:bg-zinc-700/50 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700" title="No pre-packaged .zip in orochi_plugins; download from upstream repo and upload as .zip above."><i class="fas fa-box-open text-[10px]"></i> External Repo Only</span>`;
+              return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-100 text-zinc-600 dark:bg-zinc-700/50 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700" title="${escapeHtml(PLG_I18N.externalRepoTitle)}"><i class="fas fa-box-open text-[10px]"></i> ${escapeHtml(PLG_I18N.externalRepoOnly)}</span>`;
             }
           }
         },
@@ -405,7 +427,7 @@
       "dom": '<"flex flex-col md:flex-row justify-between items-center mb-4"lf>rt<"flex flex-col md:flex-row justify-between items-center mt-4"ip>',
       "language": {
         "search": "_INPUT_",
-        "searchPlaceholder": "Search community plugins..."
+        "searchPlaceholder": PLG_I18N.searchPluginsPlaceholder
       }
     });
 
@@ -422,7 +444,7 @@
           return typeof xhr.responseJSON.detail === 'string' ? xhr.responseJSON.detail : JSON.stringify(xhr.responseJSON.detail);
         }
       }
-      return (xhr && xhr.statusText) ? xhr.statusText : 'Unexpected error installing plugin.';
+      return (xhr && xhr.statusText) ? xhr.statusText : PLG_I18N.unexpectedInstallErr;
     }
 
     $(document).on("click", ".run_plugin", function () {
@@ -431,7 +453,7 @@
       const operating_system = $btn.data('os') || 'Other';
       const origHtml = $btn.html();
 
-      $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Installing...');
+      $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> ' + escapeHtml(PLG_I18N.installing));
 
       var obj = {
         'plugin_url': plugin_url,
@@ -450,8 +472,8 @@
         dataType: 'json',
         success: function (data) {
           toast({
-            title: 'Plugin Installed',
-            content: data.message || 'Plugin installed successfully.',
+            title: PLG_I18N.pluginInstalledTitle,
+            content: data.message || PLG_I18N.pluginInstalledMsg,
             type: 'success'
           });
           new_plugins_table.ajax.reload(null, false);
@@ -459,7 +481,7 @@
         error: function (xhr) {
           $btn.prop('disabled', false).html(origHtml);
           toast({
-            title: 'Plugin Installation Failed',
+            title: PLG_I18N.pluginInstallFailed,
             content: extractApiError(xhr),
             type: 'error'
           });
@@ -472,8 +494,8 @@
       var fileInput = document.getElementById("custom_plugin_file");
       if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
         toast({
-          title: 'Upload Error',
-          content: 'Please select a .zip plugin archive to upload.',
+          title: PLG_I18N.uploadErrTitle,
+          content: PLG_I18N.selectZipMsg,
           type: 'error'
         });
         return;
@@ -481,7 +503,7 @@
 
       var $btn = $("#btn-upload-custom-plugin");
       var origHtml = $btn.html();
-      $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i> Installing...');
+      $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i> ' + escapeHtml(PLG_I18N.installing));
 
       var formData = new FormData(this);
       formData.append("async_mode", "false");
@@ -497,8 +519,8 @@
           $btn.prop("disabled", false).html(origHtml);
           $("#custom-plugin-upload-form")[0].reset();
           toast({
-            title: 'Custom Plugin Installed',
-            content: data.message || 'Plugin uploaded and installed.',
+            title: PLG_I18N.customInstalledTitle,
+            content: data.message || PLG_I18N.customInstalledMsg,
             type: 'success'
           });
           new_plugins_table.ajax.reload(null, false);
@@ -506,7 +528,7 @@
         error: function (xhr) {
           $btn.prop("disabled", false).html(origHtml);
           toast({
-            title: 'Plugin Upload Failed',
+            title: PLG_I18N.pluginUploadFailed,
             content: extractApiError(xhr),
             type: 'error'
           });
@@ -530,7 +552,7 @@
       "dom": '<"flex flex-col md:flex-row justify-between items-center mb-4"lf>rt<"flex flex-col md:flex-row justify-between items-center mt-4"ip>',
       "language": {
         "search": "_INPUT_",
-        "searchPlaceholder": "Search..."
+        "searchPlaceholder": PLG_I18N.searchPlaceholder
       }
     });
 
@@ -571,14 +593,14 @@
         success: function (data) {
           $(plg).prop('checked', !plg.checked);
           toast({
-            title: 'Plugin status!',
+            title: PLG_I18N.pluginStatusTitle,
             content: data.message,
             type: 'success'
           });
         },
         error: function (data) {
           toast({
-            title: 'Plugin status!',
+            title: PLG_I18N.pluginStatusTitle,
             content: data.responseJSON.errors,
             type: 'error'
           });

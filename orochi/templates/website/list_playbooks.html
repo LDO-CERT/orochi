@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 
 {% block modal %}
 {% if not readonly %}
@@ -15,12 +15,12 @@
           </div>
           <div>
             <h3 class="text-base font-bold text-zinc-900 dark:text-white" id="modal-title">
-              Create New Custom Playbook
+              {% trans "Create New Custom Playbook" %}
             </h3>
-            <p class="text-xs text-zinc-500 dark:text-zinc-400">Configure multi-plugin incident response workflow</p>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">{% trans "Configure multi-plugin incident response workflow" %}</p>
           </div>
         </div>
-        <button type="button" class="text-zinc-400 hover:text-zinc-500 dark:hover:text-zinc-300 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer" data-modal-dismiss="modal-update" id="btn-modal-close" aria-label="Close modal">
+        <button type="button" class="text-zinc-400 hover:text-zinc-500 dark:hover:text-zinc-300 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer" data-modal-dismiss="modal-update" id="btn-modal-close" aria-label="{% trans 'Close modal' %}">
           <i class="fa-solid fa-xmark text-base"></i>
         </button>
       </div>
@@ -35,14 +35,14 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="sm:col-span-2">
             <label for="playbook-name-input" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-              Playbook Name <span class="text-rose-500">*</span>
+              {% trans "Playbook Name" %} <span class="text-rose-500">*</span>
             </label>
-            <input type="text" name="name" id="playbook-name-input" required placeholder="e.g. Memory Ransomware & File Triage"
+            <input type="text" name="name" id="playbook-name-input" required placeholder="{% trans 'e.g. Memory Ransomware & File Triage' %}"
                    class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
           </div>
           <div>
             <label for="playbook-os-select" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-              Target OS <span class="text-rose-500">*</span>
+              {% trans "Target OS" %} <span class="text-rose-500">*</span>
             </label>
             <select name="operating_system" id="playbook-os-select"
                     class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all cursor-pointer">
@@ -56,9 +56,9 @@
         <!-- Description -->
         <div>
           <label for="playbook-desc-input" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-            Description
+            {% trans "Description" %}
           </label>
-          <textarea name="description" id="playbook-desc-input" rows="2" placeholder="Briefly describe what this triage recipe hunts for..."
+          <textarea name="description" id="playbook-desc-input" rows="2" placeholder="{% trans 'Briefly describe what this triage recipe hunts for...' %}"
                     class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"></textarea>
         </div>
 
@@ -66,55 +66,55 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label for="playbook-icon-select" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-              Icon
+              {% trans "Icon" %}
             </label>
             <select name="icon" id="playbook-icon-select"
                     class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all cursor-pointer">
-              <option value="fa-bolt">⚡ Bolt (Quick Triage)</option>
-              <option value="fa-shield-halved">🛡️ Shield (Rootkit / Defense)</option>
-              <option value="fa-skull-crossbones">☠️ Skull (Ransomware)</option>
-              <option value="fa-mask">🎭 Mask (Stealth / Evasion)</option>
-              <option value="fa-network-wired">🌐 Network (C2 / Sockets)</option>
-              <option value="fa-bug">🐛 Bug (Exploit / Malware)</option>
-              <option value="fa-terminal">💻 Terminal (Command History)</option>
-              <option value="fa-microchip">🔬 Microchip (Kernel / Drivers)</option>
-              <option value="fa-magnifying-glass">🔍 Magnifying Glass (Deep Hunt)</option>
-              <option value="fa-fire">🔥 Fire (Urgent Incident)</option>
-              <option value="fa-apple-whole">🍎 Apple (macOS Specific)</option>
+              <option value="fa-bolt">⚡ {% trans "Bolt (Quick Triage)" %}</option>
+              <option value="fa-shield-halved">🛡️ {% trans "Shield (Rootkit / Defense)" %}</option>
+              <option value="fa-skull-crossbones">☠️ {% trans "Skull (Ransomware)" %}</option>
+              <option value="fa-mask">🎭 {% trans "Mask (Stealth / Evasion)" %}</option>
+              <option value="fa-network-wired">🌐 {% trans "Network (C2 / Sockets)" %}</option>
+              <option value="fa-bug">🐛 {% trans "Bug (Exploit / Malware)" %}</option>
+              <option value="fa-terminal">💻 {% trans "Terminal (Command History)" %}</option>
+              <option value="fa-microchip">🔬 {% trans "Microchip (Kernel / Drivers)" %}</option>
+              <option value="fa-magnifying-glass">🔍 {% trans "Magnifying Glass (Deep Hunt)" %}</option>
+              <option value="fa-fire">🔥 {% trans "Fire (Urgent Incident)" %}</option>
+              <option value="fa-apple-whole">🍎 {% trans "Apple (macOS Specific)" %}</option>
             </select>
           </div>
           <div>
             <label for="playbook-color-select" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-              Color Accent
+              {% trans "Color Accent" %}
             </label>
             <select name="color" id="playbook-color-select"
                     class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all cursor-pointer">
-              <option value="indigo">Indigo</option>
-              <option value="amber">Amber</option>
-              <option value="rose">Rose</option>
-              <option value="purple">Purple</option>
-              <option value="emerald">Emerald</option>
-              <option value="red">Red</option>
-              <option value="blue">Blue</option>
-              <option value="teal">Teal</option>
+              <option value="indigo">{% trans "Indigo" %}</option>
+              <option value="amber">{% trans "Amber" %}</option>
+              <option value="rose">{% trans "Rose" %}</option>
+              <option value="purple">{% trans "Purple" %}</option>
+              <option value="emerald">{% trans "Emerald" %}</option>
+              <option value="red">{% trans "Red" %}</option>
+              <option value="blue">{% trans "Blue" %}</option>
+              <option value="teal">{% trans "Teal" %}</option>
             </select>
           </div>
           <div>
             <label for="playbook-tags-input" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-              Tags (comma separated)
+              {% trans "Tags (comma separated)" %}
             </label>
-            <input type="text" name="tags" id="playbook-tags-input" placeholder="e.g. ransomware, files, triage"
+            <input type="text" name="tags" id="playbook-tags-input" placeholder="{% trans 'e.g. ransomware, files, triage' %}"
                    class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
           </div>
           <div>
             <label for="playbook-visibility-select" class="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-              Visibility
+              {% trans "Visibility" %}
             </label>
             <select name="visibility" id="playbook-visibility-select"
                     class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
-              <option value="private">Private: only me</option>
-              <option value="team">Team: every user can see, launch and copy it</option>
-              {% if request.user.is_superuser %}<option value="global">Global: platform library</option>{% endif %}
+              <option value="private">{% trans "Private: only me" %}</option>
+              <option value="team">{% trans "Team: every user can see, launch and copy it" %}</option>
+              {% if request.user.is_superuser %}<option value="global">{% trans "Global: platform library" %}</option>{% endif %}
             </select>
           </div>
         </div>
@@ -124,19 +124,19 @@
           <div class="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-700 flex-wrap gap-2">
             <div class="flex items-center gap-2">
               <label class="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                Chained Volatility Plugins <span class="text-rose-500">*</span>
+                {% trans "Chained Volatility Plugins" %} <span class="text-rose-500">*</span>
               </label>
               <span id="selected-plugins-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
-                <span id="selected-plugins-count">0</span> selected
+                <span id="selected-plugins-count">0</span> {% trans "selected" %}
               </span>
             </div>
             <div class="flex items-center gap-2">
               <button type="button" id="btn-select-all-plugins" class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer">
-                Select All
+                {% trans "Select All" %}
               </button>
               <span class="text-zinc-300 dark:text-zinc-600">•</span>
               <button type="button" id="btn-deselect-all-plugins" class="text-[11px] font-semibold text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 cursor-pointer">
-                Deselect All
+                {% trans "Deselect All" %}
               </button>
             </div>
           </div>
@@ -145,7 +145,7 @@
           <div class="my-2.5">
             <div class="relative">
               <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400"></i>
-              <input type="text" id="plugin-search-input" placeholder="Search available plugins for selected OS..."
+              <input type="text" id="plugin-search-input" placeholder="{% trans 'Search available plugins for selected OS...' %}"
                      class="w-full text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-700/60 text-zinc-900 dark:text-white pl-8 pr-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none">
             </div>
           </div>
@@ -154,17 +154,17 @@
           <div id="plugin-checklist-container" class="max-h-56 overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-700 p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-zinc-50/50 dark:bg-zinc-800/40">
             <!-- Dynamically populated via JS based on selected OS -->
           </div>
-          <p id="no-plugins-msg" class="hidden text-xs text-rose-500 text-center py-4 italic">No plugins available for the selected operating system.</p>
+          <p id="no-plugins-msg" class="hidden text-xs text-rose-500 text-center py-4 italic">{% trans "No plugins available for the selected operating system." %}</p>
         </div>
 
         <!-- Modal Footer Actions -->
         <div class="flex items-center justify-end gap-2.5 pt-4 border-t border-zinc-200 dark:border-zinc-700">
           <button type="button" class="px-4 py-2 text-xs font-semibold rounded-lg border border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-300 bg-white dark:bg-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-600 transition-colors cursor-pointer" data-modal-dismiss="modal-update">
-            Cancel
+            {% trans "Cancel" %}
           </button>
           <button type="submit" id="modal-submit-btn" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 active:scale-98 shadow-sm transition-all cursor-pointer">
             <i class="fa-solid fa-plus text-xs" id="modal-submit-icon"></i>
-            <span id="modal-submit-label">Create Playbook</span>
+            <span id="modal-submit-label">{% trans "Create Playbook" %}</span>
           </button>
         </div>
       </form>
@@ -189,14 +189,14 @@
         <div>
           <div class="flex items-center gap-2">
             <h2 class="text-xl font-bold text-zinc-900 dark:text-white">
-              Incident Response Playbooks
+              {% trans "Incident Response Playbooks" %}
             </h2>
             <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-              IR Automation
+              {% trans "IR Automation" %}
             </span>
           </div>
           <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Curated investigation recipes and custom plugin orchestrations for automated memory triage.
+            {% trans "Curated investigation recipes and custom plugin orchestrations for automated memory triage." %}
           </p>
         </div>
       </div>
@@ -206,25 +206,25 @@
         {% if not readonly %}
           <button type="button" id="btn-create-playbook"
                   class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 active:scale-98 shadow-sm transition-all cursor-pointer">
-            <i class="fa-solid fa-plus text-xs"></i> New Custom Playbook
+            <i class="fa-solid fa-plus text-xs"></i> {% trans "New Custom Playbook" %}
           </button>
           <a href="{% url 'website:workflow_editor_new' %}" id="btn-new-workflow"
              class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-all">
-            <i class="fa-solid fa-diagram-project text-xs"></i> New Workflow
+            <i class="fa-solid fa-diagram-project text-xs"></i> {% trans "New Workflow" %}
           </a>
-          <a href="{% url 'api:export_automation_pack' %}" id="btn-export-pack" title="Download your custom playbooks and watchlists{% if request.user.is_superuser %}, hunting rules and global suppressions{% endif %} as an automation pack"
+          <a href="{% url 'api:export_automation_pack' %}" id="btn-export-pack" title="{% if request.user.is_superuser %}{% trans 'Download your custom playbooks, watchlists, hunting rules and global suppressions as an automation pack' %}{% else %}{% trans 'Download your custom playbooks and watchlists as an automation pack' %}{% endif %}"
              class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all">
-            <i class="fa-solid fa-file-export text-xs"></i> Export pack
+            <i class="fa-solid fa-file-export text-xs"></i> {% trans "Export pack" %}
           </a>
-          <label for="pack-import-input" id="btn-import-pack" title="Import an orochi-automation-pack/v1 JSON file"
+          <label for="pack-import-input" id="btn-import-pack" title="{% trans 'Import an orochi-automation-pack/v1 JSON file' %}"
                  class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all cursor-pointer">
-            <i class="fa-solid fa-file-import text-xs"></i> Import pack
+            <i class="fa-solid fa-file-import text-xs"></i> {% trans "Import pack" %}
           </label>
           <input type="file" id="pack-import-input" accept="application/json,.json" class="hidden"
                  data-import-url="{% url 'api:import_automation_pack' %}" data-csrf="{{ csrf_token }}">
         {% else %}
           <button disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-400 cursor-not-allowed border border-zinc-200 dark:border-zinc-700">
-            <i class="fa-solid fa-lock text-xs"></i> Read-Only Mode
+            <i class="fa-solid fa-lock text-xs"></i> {% trans "Read-Only Mode" %}
           </button>
         {% endif %}
       </div>
@@ -234,7 +234,7 @@
     <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
       <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">Total Playbooks</span>
+          <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{% trans "Total Playbooks" %}</span>
           <i class="fa-solid fa-wand-magic-sparkles text-indigo-500 text-xs"></i>
         </div>
         <div class="mt-1 text-lg font-bold text-zinc-900 dark:text-white">
@@ -274,7 +274,7 @@
 
       <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 col-span-2 sm:col-span-1">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">Custom User</span>
+          <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{% trans "Custom User" %}</span>
           <i class="fa-solid fa-user-pen text-emerald-500 text-xs"></i>
         </div>
         <div class="mt-1 text-lg font-bold text-zinc-900 dark:text-white">
@@ -288,7 +288,7 @@
       <!-- Filter Pills -->
       <div class="flex items-center gap-1.5 flex-wrap w-full sm:w-auto" id="filter-pills">
         <button type="button" class="filter-btn active px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white shadow-2xs transition-all cursor-pointer" data-filter="all">
-          All ({{ stats.total }})
+          {% blocktrans with count=stats.total %}All ({{ count }}){% endblocktrans %}
         </button>
         <button type="button" class="filter-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all cursor-pointer" data-filter="windows">
           Windows ({{ stats.windows }})
@@ -300,17 +300,17 @@
           macOS ({{ stats.mac }})
         </button>
         <button type="button" class="filter-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all cursor-pointer" data-filter="custom">
-          Custom ({{ stats.custom }})
+          {% blocktrans with count=stats.custom %}Custom ({{ count }}){% endblocktrans %}
         </button>
         <button type="button" class="filter-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all cursor-pointer" data-filter="builtin">
-          Built-in
+          {% trans "Built-in" %}
         </button>
       </div>
 
       <!-- Real-time Search Input -->
       <div class="relative w-full sm:w-72">
         <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400"></i>
-        <input type="text" id="playbook-search" placeholder="Search playbooks, plugins, tags..."
+        <input type="text" id="playbook-search" placeholder="{% trans 'Search playbooks, plugins, tags...' %}"
                class="w-full text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700/50 text-zinc-900 dark:text-white pl-8 pr-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none transition-all">
       </div>
     </div>
@@ -338,22 +338,22 @@
             <div class="space-y-2 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
                 <h3 class="font-bold text-zinc-900 dark:text-white text-base">{{ pb.name }}</h3>
-                {% if pb.workflow %}<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300" title="Runs as a workflow of blocks"><i class="fa-solid fa-diagram-project"></i> Workflow</span>{% endif %}
+                {% if pb.workflow %}<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300" title="{% trans 'Runs as a workflow of blocks' %}"><i class="fa-solid fa-diagram-project"></i> {% trans "Workflow" %}</span>{% endif %}
                 <span class="px-2 py-0.5 rounded text-[10px] font-mono uppercase font-semibold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-300">
                   {{ pb.operating_system }}
                 </span>
                 {% if pb.is_custom %}
                   <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                    <i class="fa-solid fa-user-pen mr-0.5 text-[9px]"></i> Custom (@{{ pb.author }})
+                    <i class="fa-solid fa-user-pen mr-0.5 text-[9px]"></i> {% blocktrans with author=pb.author %}Custom (@{{ author }}){% endblocktrans %}
                   </span>
                   {% if pb.visibility == "team" or pb.visibility == "global" %}
                   <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800" data-visibility="{{ pb.visibility }}">
-                    <i class="fa-solid {% if pb.visibility == 'global' %}fa-globe{% else %}fa-users{% endif %} mr-0.5 text-[9px]"></i> {{ pb.visibility|capfirst }}
+                    <i class="fa-solid {% if pb.visibility == 'global' %}fa-globe{% else %}fa-users{% endif %} mr-0.5 text-[9px]"></i> {% if pb.visibility == 'global' %}{% trans "Global" %}{% elif pb.visibility == 'team' %}{% trans "Team" %}{% else %}{{ pb.visibility|capfirst }}{% endif %}
                   </span>
                   {% endif %}
                 {% else %}
                   <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
-                    Built-in
+                    {% trans "Built-in" %}
                   </span>
                 {% endif %}
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
@@ -372,13 +372,13 @@
               <!-- Chained Plugins -->
               <div class="pt-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mr-1">Chained Plugins ({{ pb.plugins|length }}):</span>
+                  <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mr-1">{% blocktrans with count=pb.plugins|length %}Chained Plugins ({{ count }}):{% endblocktrans %}</span>
                   {% for p in pb.plugins %}
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 text-[11px] font-mono shadow-2xs">
                       <i class="fa-solid fa-check text-[9px] text-emerald-500"></i> {{ p }}
                     </span>
                   {% empty %}
-                    <span class="text-[11px] text-rose-500 italic">No plugins configured</span>
+                    <span class="text-[11px] text-rose-500 italic">{% trans "No plugins configured" %}</span>
                   {% endfor %}
                 </div>
               </div>
@@ -395,17 +395,17 @@
                 <input type="hidden" name="playbook_id" value="{{ pb.id }}">
                 <input type="hidden" name="auto_run" value="{% if pb.auto_run_on_upload %}0{% else %}1{% endif %}">
                 <button type="submit"
-                        title="Automatically launch this playbook when you upload a matching {{ pb.operating_system }} dump"
+                        title="{% blocktrans with os=pb.operating_system %}Automatically launch this playbook when you upload a matching {{ os }} dump{% endblocktrans %}"
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer shadow-2xs {% if pb.auto_run_on_upload %}border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50{% else %}border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-700{% endif %}">
                   <i class="fa-solid {% if pb.auto_run_on_upload %}fa-toggle-on text-emerald-500{% else %}fa-toggle-off text-zinc-400{% endif %} text-sm"></i>
-                  <span>Auto-run: {% if pb.auto_run_on_upload %}ON{% else %}OFF{% endif %}</span>
+                  <span>{% trans "Auto-run:" %} {% if pb.auto_run_on_upload %}{% trans "ON" %}{% else %}{% trans "OFF" %}{% endif %}</span>
                 </button>
               </form>
             {% endif %}
             <a href="{% url 'website:workflow_editor' playbook_id=pb.id %}"
                class="btn-open-workflow inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-650 transition-colors shadow-2xs"
-               title="{% if pb.workflow %}Open the workflow{% else %}Open as a workflow{% endif %}">
-              <i class="fa-solid fa-diagram-project text-xs text-indigo-500"></i> {% if pb.workflow %}Workflow{% else %}Graph{% endif %}
+               title="{% if pb.workflow %}{% trans 'Open the workflow' %}{% else %}{% trans 'Open as a workflow' %}{% endif %}">
+              <i class="fa-solid fa-diagram-project text-xs text-indigo-500"></i> {% if pb.workflow %}{% trans "Workflow" %}{% else %}{% trans "Graph" %}{% endif %}
             </a>
             {% if pb.is_custom %}
               {% if pb.can_delete and not readonly %}
@@ -421,26 +421,26 @@
                         data-tags="{{ pb.tags|join:', ' }}"
                         data-visibility="{{ pb.visibility }}"
                         data-plugins="{{ pb.plugins|join:',' }}">
-                  <i class="fa-solid fa-pen-to-square text-xs text-indigo-500"></i> Edit
+                  <i class="fa-solid fa-pen-to-square text-xs text-indigo-500"></i> {% trans "Edit" %}
                 </button>
 
                 <!-- Delete Form -->
-                <form method="POST" action="{% url 'website:list_playbooks' %}" class="inline delete-playbook-form" data-confirm="Are you sure you want to delete playbook '{{ pb.name }}'? This cannot be undone.">
+                <form method="POST" action="{% url 'website:list_playbooks' %}" class="inline delete-playbook-form" data-confirm="{% blocktrans with name=pb.name %}Are you sure you want to delete playbook '{{ name }}'? This cannot be undone.{% endblocktrans %}">
                   {% csrf_token %}
                   <input type="hidden" name="action" value="delete">
                   <input type="hidden" name="playbook_id" value="{{ pb.id }}">
                   <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer shadow-2xs">
-                    <i class="fa-solid fa-trash text-xs"></i> Delete
+                    <i class="fa-solid fa-trash text-xs"></i> {% trans "Delete" %}
                   </button>
                 </form>
               {% else %}
                 <span class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-                  <i class="fa-solid fa-lock text-[10px]"></i> Managed by @{{ pb.author }}
+                  <i class="fa-solid fa-lock text-[10px]"></i> {% blocktrans with author=pb.author %}Managed by @{{ author }}{% endblocktrans %}
                 </span>
               {% endif %}
             {% else %}
               <span class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg border border-zinc-200 dark:border-zinc-700">
-                <i class="fa-solid fa-shield-halved text-[10px] text-zinc-400"></i> System Built-in
+                <i class="fa-solid fa-shield-halved text-[10px] text-zinc-400"></i> {% trans "System Built-in" %}
               </span>
             {% endif %}
           </div>
@@ -448,16 +448,16 @@
       {% empty %}
         <div class="p-12 text-center text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl">
           <i class="fa-solid fa-wand-magic-sparkles text-3xl text-zinc-400 mb-2"></i>
-          <p class="text-sm font-semibold">No playbooks found</p>
-          <p class="text-xs text-zinc-400 mt-1">Create your first custom incident response playbook above.</p>
+          <p class="text-sm font-semibold">{% trans "No playbooks found" %}</p>
+          <p class="text-xs text-zinc-400 mt-1">{% trans "Create your first custom incident response playbook above." %}</p>
         </div>
       {% endfor %}
 
       <!-- Empty Filter State -->
       <div id="no-filter-results" class="hidden p-12 text-center text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl">
         <i class="fa-solid fa-filter-circle-xmark text-3xl text-zinc-400 mb-2"></i>
-        <p class="text-sm font-semibold">No matching playbooks</p>
-        <p class="text-xs text-zinc-400 mt-1">Try adjusting your search terms or operating system filter.</p>
+        <p class="text-sm font-semibold">{% trans "No matching playbooks" %}</p>
+        <p class="text-xs text-zinc-400 mt-1">{% trans "Try adjusting your search terms or operating system filter." %}</p>
       </div>
     </div>
 

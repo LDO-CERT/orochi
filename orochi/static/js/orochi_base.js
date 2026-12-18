@@ -80,6 +80,35 @@ function toast(options) {
 
 
 $(document).ready(function () {
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+  var ngettext = typeof window.ngettext === "function" ? window.ngettext : function (s, p, n) { return n === 1 ? s : p; };
+  var interpolate =
+    typeof window.interpolate === "function"
+      ? window.interpolate
+      : function (fmt, obj, named) {
+          if (!named) return fmt;
+          return fmt.replace(/%\(([^)]+)\)s/g, function (_, k) {
+            return obj[k];
+          });
+        };
+
+  function translateTaskState(state) {
+    var s = String(state || "").trim().toLowerCase();
+    if (s === "queued" || s === "submitted") return gettext("Queued");
+    if (s === "running" || s === "processing") return gettext("Running");
+    if (s === "completed" || s === "finished" || s === "success") return gettext("Completed");
+    if (s === "failed" || s === "error") return gettext("Failed");
+    return state || "";
+  }
+
+  function translateFilterName(filter) {
+    var s = String(filter || "").trim().toLowerCase();
+    if (s === "all") return gettext("All");
+    if (s === "running") return gettext("Running");
+    if (s === "completed") return gettext("Completed");
+    if (s === "failed") return gettext("Failed");
+    return filter || "";
+  }
 
   // HTMX CSRF Configuration
   document.body.addEventListener('htmx:configRequest', (event) => {
@@ -156,21 +185,21 @@ $(document).ready(function () {
 
   function formatTaskName(name) {
     const map = {
-      "sync_volatility_plugins": "Volatility Plugins Sync",
-      "_sync_volatility_plugins": "Volatility Plugins Sync",
-      "sync_volatility_symbols": "Volatility Symbols Sync",
-      "_sync_volatility_symbols": "Volatility Symbols Sync",
-      "build_cache_in_background": "Volatility Cache Generation",
-      "_build_cache_in_background": "Volatility Cache Generation",
-      "sync_yara_rules": "YARA Rules Sync",
-      "_sync_yara_rules": "YARA Rules Sync",
+      "sync_volatility_plugins": gettext("Volatility Plugins Sync"),
+      "_sync_volatility_plugins": gettext("Volatility Plugins Sync"),
+      "sync_volatility_symbols": gettext("Volatility Symbols Sync"),
+      "_sync_volatility_symbols": gettext("Volatility Symbols Sync"),
+      "build_cache_in_background": gettext("Volatility Cache Generation"),
+      "_build_cache_in_background": gettext("Volatility Cache Generation"),
+      "sync_yara_rules": gettext("YARA Rules Sync"),
+      "_sync_yara_rules": gettext("YARA Rules Sync"),
       // Queued by run_plugin after a plugin saves its rows: builds the full-text vectors of the global search
-      "_index_result_values_impl": "Search Indexing (plugin results)",
-      "index_result_values": "Search Indexing (plugin results)",
-      "download_symbols_task": "Symbols Download & ISF Build",
-      "generate_dwarf_isf_task": "ISF Build (dwarf2json)",
-      "generate_btf_isf_task": "ISF Build (btf2json)",
-      "manage_upload_task": "Dump Processing",
+      "_index_result_values_impl": gettext("Search Indexing (plugin results)"),
+      "index_result_values": gettext("Search Indexing (plugin results)"),
+      "download_symbols_task": gettext("Symbols Download & ISF Build"),
+      "generate_dwarf_isf_task": gettext("ISF Build (dwarf2json)"),
+      "generate_btf_isf_task": gettext("ISF Build (btf2json)"),
+      "manage_upload_task": gettext("Dump Processing"),
     };
     return map[name] || name.replace(/^_+/, "").replace(/_/g, " ");
   }
@@ -218,7 +247,7 @@ $(document).ready(function () {
     }
 
     if (queuedCount > 0) {
-      $("#tasks_queued_badge").text("+" + queuedCount + " queued").removeClass("hidden");
+      $("#tasks_queued_badge").text(interpolate(gettext("+%(count)s queued"), { count: queuedCount }, true)).removeClass("hidden");
     } else {
       $("#tasks_queued_badge").addClass("hidden");
     }
@@ -228,7 +257,7 @@ $(document).ready(function () {
     $("#drawer_workers_count").text(data.workers_count || 0);
     $("#drawer_running_count").text(runningCount);
     $("#drawer_queued_count").text(queuedCount);
-    $("#live_tasks_count_badge").text(liveCount + " active");
+    $("#live_tasks_count_badge").text(interpolate(ngettext("%(count)s active", "%(count)s active", liveCount), { count: liveCount }, true));
 
     // 3. Update Active Live Tasks on Dask
     var liveTasksList = $("#drawer_live_tasks_list");
@@ -236,12 +265,13 @@ $(document).ready(function () {
       var lHtml = "";
       data.live_tasks.forEach(function (t) {
         var isQueued = String(t.state).toLowerCase() === "queued";
+        var stateLabel = escapeHtml(translateTaskState(t.state));
         var stateBadge = isQueued
-          ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-white"><i class="fas fa-clock mr-1"></i>' + escapeHtml(t.state) + '</span>'
-          : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>' + escapeHtml(t.state) + '</span>';
-        var dumpInfo = t.dump_name ? `<span title="Target Dump"><i class="fas fa-box-archive mr-1 text-zinc-400"></i>${escapeHtml(t.dump_name)}</span>` : '';
-        var workerInfo = t.worker ? `<span title="Worker node"><i class="fas fa-server mr-1 text-zinc-400"></i>${escapeHtml(t.worker.split('//').pop())}</span>` : '';
-        var durationInfo = `<span title="Runtime duration"><i class="fas fa-stopwatch mr-1 text-zinc-400"></i>${formatDuration(t.duration)}</span>`;
+          ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-white"><i class="fas fa-clock mr-1"></i>' + stateLabel + '</span>'
+          : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>' + stateLabel + '</span>';
+        var dumpInfo = t.dump_name ? `<span title="${escapeHtml(gettext("Target Dump"))}"><i class="fas fa-box-archive mr-1 text-zinc-400"></i>${escapeHtml(t.dump_name)}</span>` : '';
+        var workerInfo = t.worker ? `<span title="${escapeHtml(gettext("Worker node"))}"><i class="fas fa-server mr-1 text-zinc-400"></i>${escapeHtml(t.worker.split('//').pop())}</span>` : '';
+        var durationInfo = `<span title="${escapeHtml(gettext("Runtime duration"))}"><i class="fas fa-stopwatch mr-1 text-zinc-400"></i>${formatDuration(t.duration)}</span>`;
         var descInfo = t.description ? `<div class="text-[11px] text-zinc-600 dark:text-zinc-300 mt-1.5">${escapeHtml(t.description)}</div>` : '';
         var safeName = $('<div>').text(t.name).html();
 
@@ -261,15 +291,15 @@ $(document).ready(function () {
                 ${descInfo}
               </div>
               <div class="flex items-center space-x-1 flex-shrink-0">
-                <button type="button" data-action="showTaskInfo" data-task-id="${escapeHtml(t.task_id)}" class="p-1.5 text-xs text-zinc-500 hover:text-blue-600 dark:text-zinc-400 dark:hover:text-blue-400 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-lg transition-colors cursor-pointer" title="View details & stats">
+                <button type="button" data-action="showTaskInfo" data-task-id="${escapeHtml(t.task_id)}" class="p-1.5 text-xs text-zinc-500 hover:text-blue-600 dark:text-zinc-400 dark:hover:text-blue-400 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-lg transition-colors cursor-pointer" title="${escapeHtml(gettext("View details & stats"))}">
                   <i class="fas fa-circle-info"></i>
                 </button>
                 ${t.can_kill ? `
-                <button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(t.name)}" class="p-1.5 text-xs text-zinc-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer" title="Cancel/Kill task">
+                <button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(t.name)}" class="p-1.5 text-xs text-zinc-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer" title="${escapeHtml(gettext("Cancel/Kill task"))}">
                   <i class="fas fa-circle-stop"></i>
                 </button>` : ''}
                 ${t.can_prioritize ? `
-                <button type="button" data-action="prioritizeTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(t.name)}" class="p-1.5 text-xs text-zinc-500 hover:text-amber-600 dark:text-zinc-400 dark:hover:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/50 rounded-lg transition-colors cursor-pointer" title="Prioritize queued task">
+                <button type="button" data-action="prioritizeTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(t.name)}" class="p-1.5 text-xs text-zinc-500 hover:text-amber-600 dark:text-zinc-400 dark:hover:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/50 rounded-lg transition-colors cursor-pointer" title="${escapeHtml(gettext("Prioritize queued task"))}">
                   <i class="fas fa-arrow-up"></i>
                 </button>` : ''}
               </div>
@@ -279,7 +309,7 @@ $(document).ready(function () {
       });
       liveTasksList.html(lHtml);
     } else {
-      liveTasksList.html('<div class="text-xs text-zinc-500 italic p-3 text-center bg-zinc-50 dark:bg-zinc-700/30 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700">No active tasks currently executing on Dask.</div>');
+      liveTasksList.html(`<div class="text-xs text-zinc-500 italic p-3 text-center bg-zinc-50 dark:bg-zinc-700/30 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700">${escapeHtml(gettext("No active tasks currently executing on Dask."))}</div>`);
     }
 
     // 4. Update Connected Workers
@@ -289,7 +319,8 @@ $(document).ready(function () {
       data.workers.forEach(function (w) {
         var isBusy = w.executing > 0;
         var badgeColor = isBusy ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200";
-        var statusText = isBusy ? w.executing + " running" : "Idle";
+        var statusText = isBusy ? interpolate(gettext("%(count)s running"), { count: w.executing }, true) : gettext("Idle");
+        var workerMeta = interpolate(gettext("Threads: %(threads)s | Memory: %(memory)s"), { threads: escapeHtml(w.nthreads), memory: formatBytes(w.memory_limit) }, true);
         wHtml += `
           <div class="p-2.5 bg-zinc-50 dark:bg-zinc-700/40 rounded-lg border border-zinc-200 dark:border-zinc-600 flex items-center justify-between text-xs">
             <div>
@@ -298,18 +329,18 @@ $(document).ready(function () {
                 ${escapeHtml(w.name)}
               </div>
               <div class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Threads: ${escapeHtml(w.nthreads)} | Memory: ${formatBytes(w.memory_limit)}
+                ${workerMeta}
               </div>
             </div>
             <span class="px-2 py-0.5 font-medium text-[11px] rounded-full ${badgeColor}">
-              ${statusText}
+              ${escapeHtml(statusText)}
             </span>
           </div>
         `;
       });
       workersList.html(wHtml);
     } else {
-      workersList.html('<div class="text-xs text-amber-600 dark:text-amber-400 p-2 bg-amber-50 dark:bg-amber-900/20 rounded border border-amber-200 dark:border-amber-800"><i class="fas fa-exclamation-triangle mr-1"></i> No active Dask workers detected.</div>');
+      workersList.html(`<div class="text-xs text-amber-600 dark:text-amber-400 p-2 bg-amber-50 dark:bg-amber-900/20 rounded border border-amber-200 dark:border-amber-800"><i class="fas fa-exclamation-triangle mr-1"></i> ${escapeHtml(gettext("No active Dask workers detected."))}</div>`);
     }
 
     // 5. Update Recent Tasks Log
@@ -349,7 +380,7 @@ $(document).ready(function () {
       }
 
       if (filtered.length === 0) {
-        tasksList.html('<div class="text-xs text-zinc-500 italic p-3 text-center">No tasks match the filter "' + escapeHtml(window.currentTaskFilter) + '".</div>');
+        tasksList.html('<div class="text-xs text-zinc-500 italic p-3 text-center">' + interpolate(gettext('No tasks match the filter "%(filter)s".'), { filter: escapeHtml(translateFilterName(window.currentTaskFilter)) }, true) + "</div>");
         return;
       }
 
@@ -358,13 +389,13 @@ $(document).ready(function () {
         var statusBadge = "";
         var status = taskDisplayStatus(t.status);
         if (status === "Running") {
-          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>Running</span>';
+          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-500 text-white animate-pulse"><i class="fas fa-spinner fa-spin mr-1"></i>' + escapeHtml(gettext("Running")) + "</span>";
         } else if (status === "Submitted") {
-          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-500 text-white"><i class="fas fa-clock mr-1"></i>Queued</span>';
+          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-500 text-white"><i class="fas fa-clock mr-1"></i>' + escapeHtml(gettext("Queued")) + "</span>";
         } else if (status === "Completed") {
-          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-emerald-500 text-white"><i class="fas fa-check mr-1"></i>Completed</span>';
+          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-emerald-500 text-white"><i class="fas fa-check mr-1"></i>' + escapeHtml(gettext("Completed")) + "</span>";
         } else {
-          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white"><i class="fas fa-times mr-1"></i>Failed</span>';
+          statusBadge = '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white"><i class="fas fa-times mr-1"></i>' + escapeHtml(gettext("Failed")) + "</span>";
         }
 
         var extraInfo = "";
@@ -379,10 +410,10 @@ $(document).ready(function () {
         var killBtn = "";
         if (OROCHI_CONFIG.isSuperuser) {
           if (t.can_retry) {
-            rerunBtn = `<button type="button" data-action="rerunTask" data-task-id="${escapeHtml(t.task_id)}" class="text-[11px] text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="Re-run/Retry this task"><i class="fas fa-redo-alt mr-1"></i>Retry</button>`;
+            rerunBtn = `<button type="button" data-action="rerunTask" data-task-id="${escapeHtml(t.task_id)}" class="text-[11px] text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="${escapeHtml(gettext("Re-run/Retry this task"))}"><i class="fas fa-redo-alt mr-1"></i>${escapeHtml(gettext("Retry"))}</button>`;
           }
           if (t.status === "Running" || t.status === "Submitted") {
-            killBtn = `<button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(formatTaskName(t.name))}" class="text-[11px] text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="Kill this task"><i class="fas fa-stop-circle mr-1"></i>Kill</button>`;
+            killBtn = `<button type="button" data-action="killLiveTask" data-task-id="${escapeHtml(t.task_id)}" data-task-name="${escapeHtml(formatTaskName(t.name))}" class="text-[11px] text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline transition-colors flex items-center ml-2 cursor-pointer" title="${escapeHtml(gettext("Kill this task"))}"><i class="fas fa-stop-circle mr-1"></i>${escapeHtml(gettext("Kill"))}</button>`;
           }
         }
 
@@ -408,7 +439,7 @@ $(document).ready(function () {
       });
       tasksList.html(tHtml);
     } else {
-      tasksList.html('<div class="text-xs text-zinc-500 italic p-3 text-center">No tasks recorded yet.</div>');
+      tasksList.html(`<div class="text-xs text-zinc-500 italic p-3 text-center">${escapeHtml(gettext("No tasks recorded yet."))}</div>`);
     }
   }
 
@@ -440,7 +471,7 @@ $(document).ready(function () {
 
   window.showTaskInfo = function (taskId) {
     Swal.fire({
-      title: "Loading Task Info...",
+      title: gettext("Loading Task Info..."),
       allowOutsideClick: false,
       didOpen: () => {
         Swal.showLoading();
@@ -451,21 +482,21 @@ $(document).ready(function () {
       url: "/api/utils/tasks/info/" + taskId,
       type: "GET",
       success: function (data) {
-        var stateBadge = `<span class="px-2 py-0.5 text-xs font-bold rounded-full bg-blue-500 text-white">${escapeHtml(data.state)}</span>`;
-        var dumpRow = data.dump_name ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Dump:</span> <span class="text-zinc-800 dark:text-zinc-200 font-medium">${escapeHtml(data.dump_name)} (${escapeHtml(data.dump_os || '')})</span></div>` : '';
-        var indexRow = data.dump_index ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Index:</span> <span class="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">${escapeHtml(data.dump_index)}</span></div>` : '';
-        var workerRow = data.worker ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Worker Node:</span> <span class="font-mono text-zinc-800 dark:text-zinc-200">${escapeHtml(data.worker)}</span></div>` : '';
-        var pluginRow = data.plugin_name ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Plugin:</span> <span class="text-zinc-800 dark:text-zinc-200 font-mono">${escapeHtml(data.plugin_name)}</span></div>` : '';
-        var startRow = data.started_at ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Started:</span> <span class="text-zinc-800 dark:text-zinc-200">${escapeHtml(data.started_at)}</span></div>` : '';
-        var descRow = data.description ? `<div class="py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Description:</span> <p class="text-zinc-700 dark:text-zinc-300 mt-0.5">${escapeHtml(data.description)}</p></div>` : '';
-        var paramsRow = data.plugin_params ? `<div class="py-1"><span class="font-semibold text-zinc-500">Parameters:</span> <pre class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-900 rounded text-[11px] font-mono overflow-x-auto text-left">${escapeHtml(JSON.stringify(data.plugin_params, null, 2))}</pre></div>` : '';
-        var errorRow = data.error ? `<div class="py-1"><span class="font-semibold text-rose-500">Error:</span> <pre class="mt-1 p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 rounded text-[11px] font-mono overflow-x-auto text-left">${escapeHtml(data.error)}</pre></div>` : '';
-        var resultRow = data.result ? `<div class="py-1"><span class="font-semibold text-zinc-500">Result:</span> <pre class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-900 rounded text-[11px] font-mono overflow-x-auto text-left">${escapeHtml(data.result)}</pre></div>` : '';
+        var stateBadge = `<span class="px-2 py-0.5 text-xs font-bold rounded-full bg-blue-500 text-white">${escapeHtml(translateTaskState(data.state))}</span>`;
+        var dumpRow = data.dump_name ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Dump:"))}</span> <span class="text-zinc-800 dark:text-zinc-200 font-medium">${escapeHtml(data.dump_name)} (${escapeHtml(data.dump_os || '')})</span></div>` : '';
+        var indexRow = data.dump_index ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Index:"))}</span> <span class="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">${escapeHtml(data.dump_index)}</span></div>` : '';
+        var workerRow = data.worker ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Worker Node:"))}</span> <span class="font-mono text-zinc-800 dark:text-zinc-200">${escapeHtml(data.worker)}</span></div>` : '';
+        var pluginRow = data.plugin_name ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Plugin:"))}</span> <span class="text-zinc-800 dark:text-zinc-200 font-mono">${escapeHtml(data.plugin_name)}</span></div>` : '';
+        var startRow = data.started_at ? `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Started:"))}</span> <span class="text-zinc-800 dark:text-zinc-200">${escapeHtml(data.started_at)}</span></div>` : '';
+        var descRow = data.description ? `<div class="py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Description:"))}</span> <p class="text-zinc-700 dark:text-zinc-300 mt-0.5">${escapeHtml(data.description)}</p></div>` : '';
+        var paramsRow = data.plugin_params ? `<div class="py-1"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Parameters:"))}</span> <pre class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-900 rounded text-[11px] font-mono overflow-x-auto text-left">${escapeHtml(JSON.stringify(data.plugin_params, null, 2))}</pre></div>` : '';
+        var errorRow = data.error ? `<div class="py-1"><span class="font-semibold text-rose-500">${escapeHtml(gettext("Error:"))}</span> <pre class="mt-1 p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 rounded text-[11px] font-mono overflow-x-auto text-left">${escapeHtml(data.error)}</pre></div>` : '';
+        var resultRow = data.result ? `<div class="py-1"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Result:"))}</span> <pre class="mt-1 p-2 bg-zinc-100 dark:bg-zinc-900 rounded text-[11px] font-mono overflow-x-auto text-left">${escapeHtml(data.result)}</pre></div>` : '';
 
         var extraRows = "";
         if (data.extra) {
           if (data.extra.size) {
-            extraRows += `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Size:</span> <span class="text-zinc-800 dark:text-zinc-200">${formatBytes(data.extra.size)}</span></div>`;
+            extraRows += `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Size:"))}</span> <span class="text-zinc-800 dark:text-zinc-200">${formatBytes(data.extra.size)}</span></div>`;
           }
           if (data.extra.md5) {
             extraRows += `<div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">MD5:</span> <span class="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">${escapeHtml(data.extra.md5)}</span></div>`;
@@ -477,11 +508,11 @@ $(document).ready(function () {
 
         var rows = `
           <div class="text-left text-xs space-y-1.5 mt-2 p-3.5 bg-zinc-50 dark:bg-zinc-900/60 rounded-xl border border-zinc-200 dark:border-zinc-700">
-            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Task ID:</span> <span class="font-mono text-zinc-800 dark:text-zinc-200 text-[11px] break-all">${escapeHtml(data.task_id)}</span></div>
-            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Task Type:</span> <span class="text-zinc-800 dark:text-zinc-200 font-medium">${escapeHtml(data.task_type)}</span></div>
-            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Status:</span> <span>${stateBadge}</span></div>
+            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Task ID:"))}</span> <span class="font-mono text-zinc-800 dark:text-zinc-200 text-[11px] break-all">${escapeHtml(data.task_id)}</span></div>
+            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Task Type:"))}</span> <span class="text-zinc-800 dark:text-zinc-200 font-medium">${escapeHtml(data.task_type)}</span></div>
+            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Status:"))}</span> <span>${stateBadge}</span></div>
             ${workerRow}
-            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">Duration:</span> <span class="text-zinc-800 dark:text-zinc-200">${formatDuration(data.duration)}</span></div>
+            <div class="flex justify-between py-1 border-b border-zinc-200 dark:border-zinc-700"><span class="font-semibold text-zinc-500">${escapeHtml(gettext("Duration:"))}</span> <span class="text-zinc-800 dark:text-zinc-200">${formatDuration(data.duration)}</span></div>
             ${startRow}
             ${dumpRow}
             ${indexRow}
@@ -500,8 +531,8 @@ $(document).ready(function () {
           width: "600px",
           showCloseButton: true,
           showCancelButton: data.can_kill,
-          cancelButtonText: "Close",
-          confirmButtonText: data.can_kill ? "<i class='fas fa-stop-circle mr-1'></i> Kill Task" : "Close",
+          cancelButtonText: gettext("Close"),
+          confirmButtonText: data.can_kill ? `<i class='fas fa-stop-circle mr-1'></i> ${escapeHtml(gettext("Kill Task"))}` : gettext("Close"),
           confirmButtonColor: data.can_kill ? "#ef4444" : "#3b82f6",
         }).then((res) => {
           if (res.isConfirmed && data.can_kill) {
@@ -510,13 +541,13 @@ $(document).ready(function () {
         });
       },
       error: function (xhr) {
-        var err = "Failed to load task details";
+        var err = gettext("Failed to load task details");
         if (xhr.responseJSON && xhr.responseJSON.errors) {
           err = xhr.responseJSON.errors;
         }
         Swal.fire({
           icon: "error",
-          title: "Error",
+          title: gettext("Error"),
           text: err,
         });
       }
@@ -525,12 +556,12 @@ $(document).ready(function () {
 
   window.killLiveTask = function (taskId, taskName) {
     Swal.fire({
-      title: "Cancel / Kill Task?",
-      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300">Are you sure you want to stop/kill <strong>${escapeHtml(taskName)}</strong>?</p><p class="text-xs text-rose-500 mt-2">This will cancel background execution on Dask.</p>`,
+      title: gettext("Cancel / Kill Task?"),
+      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300">${interpolate(gettext("Are you sure you want to stop/kill <strong>%(name)s</strong>?"), { name: escapeHtml(taskName) }, true)}</p><p class="text-xs text-rose-500 mt-2">${escapeHtml(gettext("This will cancel background execution on Dask."))}</p>`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonText: "Yes, kill it",
-      cancelButtonText: "Cancel",
+      confirmButtonText: gettext("Yes, kill it"),
+      cancelButtonText: gettext("Cancel"),
       confirmButtonColor: "#ef4444",
     }).then((result) => {
       if (result.isConfirmed) {
@@ -540,20 +571,20 @@ $(document).ready(function () {
           headers: { "X-CSRFToken": OROCHI_CONFIG.csrfToken },
           success: function (res) {
             toast({
-              title: "Task cancelled",
-              content: res.message || "Task cancelled successfully",
+              title: gettext("Task cancelled"),
+              content: res.message || gettext("Task cancelled successfully"),
               type: "success"
             });
             refreshTasksDrawer(true);
           },
           error: function (xhr) {
-            var err = "Failed to cancel task";
+            var err = gettext("Failed to cancel task");
             if (xhr.responseJSON && xhr.responseJSON.errors) {
               err = xhr.responseJSON.errors;
             }
             Swal.fire({
               icon: "error",
-              title: "Error",
+              title: gettext("Error"),
               text: err,
             });
           }
@@ -564,12 +595,12 @@ $(document).ready(function () {
 
   window.rerunTask = function (taskId) {
     Swal.fire({
-      title: "Re-run task?",
-      text: "This will enqueue a new execution of this task on Dask workers.",
+      title: gettext("Re-run task?"),
+      text: gettext("This will enqueue a new execution of this task on Dask workers."),
       icon: "question",
       showCancelButton: true,
-      confirmButtonText: "Yes, run it",
-      cancelButtonText: "Cancel",
+      confirmButtonText: gettext("Yes, run it"),
+      cancelButtonText: gettext("Cancel"),
       confirmButtonColor: "#3b82f6"
     }).then((result) => {
       if (result.isConfirmed) {
@@ -579,21 +610,21 @@ $(document).ready(function () {
           headers: { "X-CSRFToken": OROCHI_CONFIG.csrfToken },
           success: function (res) {
             toast({
-              title: "Task enqueued!",
-              content: res.message || "Task enqueued on Dask workers",
+              title: gettext("Task enqueued!"),
+              content: res.message || gettext("Task enqueued on Dask workers"),
               type: "success"
             });
             refreshTasksDrawer(true);
           },
 
           error: function (xhr) {
-            var err = "Failed to re-run task";
+            var err = gettext("Failed to re-run task");
             if (xhr.responseJSON && xhr.responseJSON.errors) {
               err = xhr.responseJSON.errors;
             }
             Swal.fire({
               icon: "error",
-              title: "Error",
+              title: gettext("Error"),
               text: err
             });
           }
@@ -604,12 +635,12 @@ $(document).ready(function () {
 
   window.prioritizeTask = function (taskId, taskName) {
     Swal.fire({
-      title: "Prioritize queued task?",
-      text: `Move ${taskName} ahead in the Dask queue?`,
+      title: gettext("Prioritize queued task?"),
+      text: interpolate(gettext("Move %(name)s ahead in the Dask queue?"), { name: taskName }, true),
       icon: "question",
       showCancelButton: true,
-      confirmButtonText: "Prioritize",
-      cancelButtonText: "Cancel",
+      confirmButtonText: gettext("Prioritize"),
+      cancelButtonText: gettext("Cancel"),
       confirmButtonColor: "#d97706"
     }).then((result) => {
       if (result.isConfirmed) {
@@ -619,18 +650,18 @@ $(document).ready(function () {
           headers: { "X-CSRFToken": OROCHI_CONFIG.csrfToken },
           success: function (res) {
             toast({
-              title: "Task prioritized",
-              content: res.message || "Queued task moved ahead in the queue",
+              title: gettext("Task prioritized"),
+              content: res.message || gettext("Queued task moved ahead in the queue"),
               type: "success"
             });
             refreshTasksDrawer(true);
           },
           error: function (xhr) {
-            var err = "Failed to prioritize task";
+            var err = gettext("Failed to prioritize task");
             if (xhr.responseJSON && xhr.responseJSON.errors) {
               err = xhr.responseJSON.errors;
             }
-            Swal.fire({ icon: "error", title: "Error", text: err });
+            Swal.fire({ icon: "error", title: gettext("Error"), text: err });
           }
         });
       }
@@ -639,12 +670,12 @@ $(document).ready(function () {
 
   window.bulkKillTasks = function (options) {
     Swal.fire({
-      title: "Cancel All Tasks?",
-      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300">Are you sure you want to stop and cancel <strong>all active and queued tasks</strong>?</p><p class="text-xs text-rose-500 mt-2">This will cancel executions in Dask and mark database items as cancelled.</p>`,
+      title: gettext("Cancel All Tasks?"),
+      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300">${gettext("Are you sure you want to stop and cancel <strong>all active and queued tasks</strong>?")}</p><p class="text-xs text-rose-500 mt-2">${escapeHtml(gettext("This will cancel executions in Dask and mark database items as cancelled."))}</p>`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonText: "Yes, cancel all",
-      cancelButtonText: "Cancel",
+      confirmButtonText: gettext("Yes, cancel all"),
+      cancelButtonText: gettext("Cancel"),
       confirmButtonColor: "#ef4444",
     }).then((result) => {
       if (result.isConfirmed) {
@@ -656,18 +687,18 @@ $(document).ready(function () {
           data: JSON.stringify(options || { all_running: true, all_queued: true }),
           success: function (res) {
             toast({
-              title: "Tasks cancelled",
-              content: res.message || "All active tasks cancelled",
+              title: gettext("Tasks cancelled"),
+              content: res.message || gettext("All active tasks cancelled"),
               type: "success"
             });
             refreshTasksDrawer(true);
           },
           error: function (xhr) {
-            var err = "Failed to cancel tasks";
+            var err = gettext("Failed to cancel tasks");
             if (xhr.responseJSON && xhr.responseJSON.errors) {
               err = xhr.responseJSON.errors;
             }
-            Swal.fire({ icon: "error", title: "Error", text: err });
+            Swal.fire({ icon: "error", title: gettext("Error"), text: err });
           }
         });
       }
@@ -676,20 +707,20 @@ $(document).ready(function () {
 
   window.pruneTasks = function () {
     Swal.fire({
-      title: "Prune Historical Task Logs?",
-      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300 mb-2">Clean up finished (Completed & Failed) task log entries.</p>`,
+      title: gettext("Prune Historical Task Logs?"),
+      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300 mb-2">${escapeHtml(gettext("Clean up finished (Completed & Failed) task log entries."))}</p>`,
       icon: "question",
       input: "select",
       inputOptions: {
-        "7": "Older than 7 days",
-        "14": "Older than 14 days",
-        "30": "Older than 30 days",
-        "all": "All finished tasks (purge all)"
+        "7": gettext("Older than 7 days"),
+        "14": gettext("Older than 14 days"),
+        "30": gettext("Older than 30 days"),
+        "all": gettext("All finished tasks (purge all)")
       },
       inputValue: "7",
       showCancelButton: true,
-      confirmButtonText: "Prune Logs",
-      cancelButtonText: "Cancel",
+      confirmButtonText: gettext("Prune Logs"),
+      cancelButtonText: gettext("Cancel"),
       confirmButtonColor: "#ef4444",
     }).then((result) => {
       if (result.isConfirmed) {
@@ -701,18 +732,18 @@ $(document).ready(function () {
           headers: { "X-CSRFToken": OROCHI_CONFIG.csrfToken },
           success: function (res) {
             toast({
-              title: "Logs pruned",
-              content: res.message || "Task logs pruned successfully",
+              title: gettext("Logs pruned"),
+              content: res.message || gettext("Task logs pruned successfully"),
               type: "success"
             });
             refreshTasksDrawer(true);
           },
           error: function (xhr) {
-            var err = "Failed to prune logs";
+            var err = gettext("Failed to prune logs");
             if (xhr.responseJSON && xhr.responseJSON.errors) {
               err = xhr.responseJSON.errors;
             }
-            Swal.fire({ icon: "error", title: "Error", text: err });
+            Swal.fire({ icon: "error", title: gettext("Error"), text: err });
           }
         });
       }
@@ -721,12 +752,12 @@ $(document).ready(function () {
 
   window.restartWorkers = function () {
     Swal.fire({
-      title: "Restart Dask Workers?",
-      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300">Restarting worker processes recycles worker memory and terminates any hung tasks.</p>`,
+      title: gettext("Restart Dask Workers?"),
+      html: `<p class="text-sm text-zinc-600 dark:text-zinc-300">${escapeHtml(gettext("Restarting worker processes recycles worker memory and terminates any hung tasks."))}</p>`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonText: "Yes, restart workers",
-      cancelButtonText: "Cancel",
+      confirmButtonText: gettext("Yes, restart workers"),
+      cancelButtonText: gettext("Cancel"),
       confirmButtonColor: "#f59e0b",
     }).then((result) => {
       if (result.isConfirmed) {
@@ -736,18 +767,18 @@ $(document).ready(function () {
           headers: { "X-CSRFToken": OROCHI_CONFIG.csrfToken },
           success: function (res) {
             toast({
-              title: "Workers restarted",
-              content: res.message || "Dask workers restarted successfully",
+              title: gettext("Workers restarted"),
+              content: res.message || gettext("Dask workers restarted successfully"),
               type: "success"
             });
             refreshTasksDrawer(true);
           },
           error: function (xhr) {
-            var err = "Failed to restart workers";
+            var err = gettext("Failed to restart workers");
             if (xhr.responseJSON && xhr.responseJSON.errors) {
               err = xhr.responseJSON.errors;
             }
-            Swal.fire({ icon: "error", title: "Error", text: err });
+            Swal.fire({ icon: "error", title: gettext("Error"), text: err });
           }
         });
       }
@@ -758,13 +789,13 @@ $(document).ready(function () {
   // NOTIFICATIONS WEBSOCKET (every page)
   // Notification kinds sent by orochi.website.notifier: icon, colour and title of toasts and History Log entries
   const NOTIFY_KINDS = {
-    dump: { icon: "fa-database", color: "text-blue-500", title: "Dump" },
-    plugin: { icon: "fa-puzzle-piece", color: "text-emerald-500", title: "Plugin" },
-    task: { icon: "fa-gears", color: "text-indigo-500", title: "Task" },
-    symbols: { icon: "fa-shapes", color: "text-amber-500", title: "Symbols" },
-    playbook: { icon: "fa-wand-magic-sparkles", color: "text-purple-500", title: "Playbook" },
-    finding: { icon: "fa-triangle-exclamation", color: "text-rose-500", title: "Finding" },
-    info: { icon: "fa-circle-info", color: "text-zinc-400", title: "Notification" },
+    dump: { icon: "fa-database", color: "text-blue-500", title: gettext("Dump") },
+    plugin: { icon: "fa-puzzle-piece", color: "text-emerald-500", title: gettext("Plugin") },
+    task: { icon: "fa-gears", color: "text-indigo-500", title: gettext("Task") },
+    symbols: { icon: "fa-shapes", color: "text-amber-500", title: gettext("Symbols") },
+    playbook: { icon: "fa-wand-magic-sparkles", color: "text-purple-500", title: gettext("Playbook") },
+    finding: { icon: "fa-triangle-exclamation", color: "text-rose-500", title: gettext("Finding") },
+    info: { icon: "fa-circle-info", color: "text-zinc-400", title: gettext("Notification") },
   };
   window.NOTIFY_KINDS = NOTIFY_KINDS;
   // Kinds whose toasts mean a dump, plugin or task changed state: the task drawer is refreshed on them
@@ -874,7 +905,7 @@ $(document).ready(function () {
       html: `
         <img src="${escapeHtml(OROCHI_CONFIG.logoUrl)}" width="100%" class="rounded mx-auto block mb-4" />
         <p class="text-center text-zinc-800 dark:text-zinc-200">
-        More info: <a href="https://github.com/LDO-CERT/orochi" target="_blank" class="text-zinc-600 dark:text-zinc-300 hover:underline">Orochi</a>
+        ${escapeHtml(gettext("More info:"))} <a href="https://github.com/LDO-CERT/orochi" target="_blank" class="text-zinc-600 dark:text-zinc-300 hover:underline">Orochi</a>
         <br>
         <a href="https://github.com/garanews" target="_blank" class="text-zinc-600 dark:text-zinc-300 hover:underline">@garanews</a> - <a href="https://github.com/dadokkio" target="_blank" class="text-zinc-600 dark:text-zinc-300 hover:underline">@dadokkio</a>
         </p>`,

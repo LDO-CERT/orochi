@@ -1,12 +1,14 @@
-{% load static %}
+{% load static i18n %}
+{% get_current_language as LANGUAGE_CODE %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Plugin Delta: {{ plugin|default:"Results" }} - Orochi</title>
+    {% trans "Results" as results_label %}
+    <title>{% blocktrans with target=plugin|default:results_label %}Plugin Delta: {{ target }} - Orochi{% endblocktrans %}</title>
     <link rel="stylesheet" type="text/css" href="{% static 'css/diff_view/diff_style.css' %}" />
     <link rel="stylesheet" type="text/css" href="{% static 'css/diff_view/html.css' %}" />
     <link rel="stylesheet" href="{% static 'css/diff_view/codemirror.min.css' %}" type="text/css" media="screen" />
@@ -20,28 +22,25 @@
     <div id="results">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid #e5e7eb;">
             <div>
-                <h2 style="margin: 0; font-size: 1.25rem;">Plugin Delta: {{ plugin|default:"Results" }}</h2>
+                <h2 style="margin: 0; font-size: 1.25rem;">{% blocktrans with target=plugin|default:results_label %}Plugin Delta: {{ target }}{% endblocktrans %}</h2>
                 {% if dump_a and dump_b %}
-                <span style="font-size: 12px; color: #6b7280;">Comparing <strong>{{ dump_a.name }}</strong> (T1) vs <strong>{{ dump_b.name }}</strong> (T2)</span>
+                <span style="font-size: 12px; color: #6b7280;">{% blocktrans with name_a=dump_a.name name_b=dump_b.name %}Comparing <strong>{{ name_a }}</strong> (T1) vs <strong>{{ name_b }}</strong> (T2){% endblocktrans %}</span>
                 {% endif %}
             </div>
             {% if index_a and index_b %}
             <a href="{% url 'website:temporal_diff' index_a=index_a index_b=index_b %}" style="display: inline-flex; align-items: center; gap: 6px; background-color: #4f46e5; color: white; padding: 7px 14px; border-radius: 8px; text-decoration: none; font-size: 12px; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
-                Full Temporal Diff (Host T1 vs T2) &rarr;
+                {% trans "Full Temporal Diff (Host T1 vs T2)" %} &rarr;
             </a>
             {% endif %}
         </div>
         {% if diff_page.capped %}
         <div id="diff-cap-notice" role="status" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 8px 12px; border: 1px solid #fcd34d; background-color: #fffbeb; color: #92400e; border-radius: 8px; font-size: 12px;">
             <span>
-                Showing rows {{ diff_page.first_row }}&ndash;{{ diff_page.last_row }}:
-                {{ diff_page.shown_a }} of {{ diff_page.total_a }} rows for <strong>{{ dump_a.name }}</strong>,
-                {{ diff_page.shown_b }} of {{ diff_page.total_b }} rows for <strong>{{ dump_b.name }}</strong>
-                (page {{ diff_page.page }} of {{ diff_page.last_page }}, {{ diff_page.page_size }} rows per page).
+                {% blocktrans with first=diff_page.first_row last=diff_page.last_row shown_a=diff_page.shown_a total_a=diff_page.total_a name_a=dump_a.name shown_b=diff_page.shown_b total_b=diff_page.total_b name_b=dump_b.name page=diff_page.page last_page=diff_page.last_page page_size=diff_page.page_size %}Showing rows {{ first }}&ndash;{{ last }}: {{ shown_a }} of {{ total_a }} rows for <strong>{{ name_a }}</strong>, {{ shown_b }} of {{ total_b }} rows for <strong>{{ name_b }}</strong> (page {{ page }} of {{ last_page }}, {{ page_size }} rows per page).{% endblocktrans %}
             </span>
             <span style="display: inline-flex; gap: 8px; white-space: nowrap;">
-                {% if diff_page.prev_page %}<a href="?page={{ diff_page.prev_page }}" style="color: #4f46e5; font-weight: 600;">&larr; Previous</a>{% endif %}
-                {% if diff_page.next_page %}<a href="?page={{ diff_page.next_page }}" style="color: #4f46e5; font-weight: 600;">Next &rarr;</a>{% endif %}
+                {% if diff_page.prev_page %}<a href="?page={{ diff_page.prev_page }}" style="color: #4f46e5; font-weight: 600;">&larr; {% trans "Previous" %}</a>{% endif %}
+                {% if diff_page.next_page %}<a href="?page={{ diff_page.next_page }}" style="color: #4f46e5; font-weight: 600;">{% trans "Next" %} &rarr;</a>{% endif %}
             </span>
         </div>
         {% endif %}
@@ -49,7 +48,7 @@
             <div class="header-options">
                 <input id="showunchanged" type="checkbox" checked>
                 <label for="showunchanged">
-                    Show unchanged values
+                    {% trans "Show unchanged values" %}
                 </label>
             </div>
             <p id="visualdiff">

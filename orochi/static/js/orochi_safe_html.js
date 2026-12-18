@@ -7,6 +7,8 @@
 (function (root) {
   "use strict";
 
+  var gettext = typeof root.gettext === "function" ? root.gettext : function (s) { return s; };
+
   function escapeHtml(value) {
     return String(value == null ? "" : value)
       .replace(/&/g, "&amp;")
@@ -36,7 +38,9 @@
     }
     return (
       cell +
-      ' <a class="text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 focus:ring-2 focus:outline-none focus:ring-blue-500/30 font-medium rounded-lg text-xs px-2 py-1 text-center transition-colors border border-blue-200 dark:border-blue-800/60 inline-flex items-center maxmind-info ml-1" title="GeoIP / MaxMind lookup" data-ip="' +
+      ' <a class="text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 focus:ring-2 focus:outline-none focus:ring-blue-500/30 font-medium rounded-lg text-xs px-2 py-1 text-center transition-colors border border-blue-200 dark:border-blue-800/60 inline-flex items-center maxmind-info ml-1" title="' +
+      escapeHtml(gettext("GeoIP / MaxMind lookup")) +
+      '" data-ip="' +
       escapeHtml(ip) +
       '" href="#"><i class="fa-solid fa-map-location"></i></a>'
     );

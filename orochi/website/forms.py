@@ -52,6 +52,7 @@ class FolderForm(forms.ModelForm):
     class Meta:
         model = Folder
         fields = ("name",)
+        labels = {"name": _("Name")}
 
 
 ######################################
@@ -88,11 +89,17 @@ class CaseForm(MarkingFieldsMixin, forms.ModelForm):
     """Create or edit a case; the folder is typed by name and created for the user when new."""
 
     status = forms.ChoiceField(
-        choices=Case.STATUS_CHOICES,
+        label=_("Status"),
+        choices=[
+            (Case.STATUS_OPEN, _("Open")),
+            (Case.STATUS_IN_PROGRESS, _("In Progress")),
+            (Case.STATUS_CLOSED, _("Closed")),
+        ],
         required=False,
         initial=Case.STATUS_OPEN,
     )
     collaborators = forms.ModelMultipleChoiceField(
+        label=_("Collaborators"),
         queryset=get_user_model().objects.none(),
         widget=forms.CheckboxSelectMultiple,
         required=False,
@@ -110,6 +117,13 @@ class CaseForm(MarkingFieldsMixin, forms.ModelForm):
     class Meta:
         model = Case
         fields = ("name", "description", "status", "tlp", "pap", "collaborators", "folder", "is_ctf")
+        labels = {
+            "name": _("Name"),
+            "description": _("Description"),
+            "tlp": _("TLP"),
+            "pap": _("PAP"),
+            "is_ctf": _("CTF Mode"),
+        }
 
     def __init__(self, current_user, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -126,6 +140,7 @@ class CaseForm(MarkingFieldsMixin, forms.ModelForm):
             .order_by("username")
         )
         self.fields["folder"] = forms.CharField(
+            label=_("Folder"),
             required=False,
             widget=forms.TextInput(attrs={"list": "folders_list", "autocomplete": "off"}),
         )
@@ -202,17 +217,22 @@ class EvidenceForm(forms.ModelForm):
             "result_row": forms.HiddenInput(),
             "extracted_file": forms.HiddenInput(),
         }
+        labels = {
+            "name": _("Name"),
+            "description": _("Description"),
+        }
 
     def __init__(self, current_user, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.current_user = current_user
         self.fields["case"] = forms.CharField(
+            label=_("Case"),
             required=True,
             widget=forms.TextInput(
                 attrs={
                     "list": "cases_datalist",
                     "autocomplete": "off",
-                    "placeholder": "Pick existing case or enter new case name",
+                    "placeholder": _("Pick existing case or enter new case name"),
                 }
             ),
         )
@@ -237,12 +257,12 @@ class EvidenceForm(forms.ModelForm):
         """Resolve the case by primary key or name among the user's cases; an unknown name creates a new case."""
         case_val = self.cleaned_data.get("case")
         if not case_val:
-            raise forms.ValidationError("Case is required.")
+            raise forms.ValidationError(_("Case is required."))
         if isinstance(case_val, Case):
             return case_val
         val_str = str(case_val).strip()
         if not val_str:
-            raise forms.ValidationError("Case is required.")
+            raise forms.ValidationError(_("Case is required."))
 
         # 1. Try finding case by pk if numeric
         if val_str.isdigit():
@@ -256,7 +276,7 @@ class EvidenceForm(forms.ModelForm):
             return case_obj
 
         # 3. If not found, create new case for current_user
-        case_obj, _ = Case.objects.get_or_create(name=val_str, user=self.current_user)
+        case_obj, _created = Case.objects.get_or_create(name=val_str, user=self.current_user)
         return case_obj
 
     def get_cases(self):
@@ -314,18 +334,29 @@ class FindingForm(forms.ModelForm):
             "evidence": forms.HiddenInput(),
             "case": forms.HiddenInput(),
         }
+        labels = {
+            "severity": _("Severity"),
+            "tags": _("Tags"),
+            "note": _("Note"),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["tags"].widget = forms.TextInput(attrs={"placeholder": "Comma-separated tags"})
+        self.fields["severity"].choices = [
+            ("Low", _("Low")),
+            ("Medium", _("Medium")),
+            ("High", _("High")),
+            ("Critical", _("Critical")),
+        ]
+        self.fields["tags"].widget = forms.TextInput(attrs={"placeholder": _("Comma-separated tags")})
         self.fields["mitre_attack_technique"].widget = forms.TextInput(
             attrs={
-                "placeholder": "e.g. T1055, T1059.001",
+                "placeholder": _("e.g. T1055, T1059.001"),
                 "list": "mitre-techniques-list",
             }
         )
-        self.fields["mitre_attack_technique"].label = "MITRE ATT&CK Technique(s)"
-        self.fields["mitre_attack_technique"].help_text = "Select or enter technique IDs (e.g. T1055, T1059.001)"
+        self.fields["mitre_attack_technique"].label = _("MITRE ATT&CK Technique(s)")
+        self.fields["mitre_attack_technique"].help_text = _("Select or enter technique IDs (e.g. T1055, T1059.001)")
 
 
 ######################################
@@ -337,7 +368,11 @@ class BookmarkForm(FileFormMixin, forms.ModelForm):
     selected_indexes = forms.CharField(widget=forms.HiddenInput(), required=False)
     selected_plugin = forms.CharField(widget=forms.HiddenInput(), required=False)
     query = forms.CharField(widget=forms.HiddenInput(), required=False)
-    star = forms.BooleanField(widget=CheckboxInput(attrs={"class": "form-check-input"}), required=False)
+    star = forms.BooleanField(
+        widget=CheckboxInput(attrs={"class": "form-check-input"}),
+        required=False,
+        label=_("Star"),
+    )
 
     class Meta:
         model = Bookmark
@@ -349,6 +384,10 @@ class BookmarkForm(FileFormMixin, forms.ModelForm):
             "selected_plugin",
             "query",
         )
+        labels = {
+            "icon": _("Icon"),
+            "name": _("Name"),
+        }
 
 
 class EditBookmarkForm(forms.ModelForm):
@@ -357,6 +396,11 @@ class EditBookmarkForm(forms.ModelForm):
     class Meta:
         model = Bookmark
         fields = ("icon", "name", "query")
+        labels = {
+            "icon": _("Icon"),
+            "name": _("Name"),
+            "query": _("Query"),
+        }
 
 
 ######################################
@@ -365,10 +409,10 @@ class EditBookmarkForm(forms.ModelForm):
 class DumpForm(FileFormMixin, forms.ModelForm):
     """Upload a memory dump (file, archive with password, or file from the local upload folder)."""
 
-    upload = UploadedFileField(required=False)
-    password = forms.CharField(required=False)
+    upload = UploadedFileField(required=False, label=_("Upload"))
+    password = forms.CharField(required=False, label=_("Password"))
     local_folder = forms.FilePathField(
-        path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True, label="Server file"
+        path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True, label=_("Server file")
     )
 
     class Meta:
@@ -384,6 +428,14 @@ class DumpForm(FileFormMixin, forms.ModelForm):
             "password",
             "color",
         )
+        labels = {
+            "name": _("Name"),
+            "folder": _("Folder"),
+            "host": _("Host"),
+            "operating_system": _("Operating System"),
+            "comment": _("Comment"),
+            "color": _("Color"),
+        }
         widgets = {"comment": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, current_user, *args, **kwargs):
@@ -391,14 +443,16 @@ class DumpForm(FileFormMixin, forms.ModelForm):
         self.current_user = current_user
         self.fields["folder"] = forms.CharField(
             required=False,
+            label=_("Folder"),
             widget=forms.TextInput(attrs={"list": "folders_list", "autocomplete": "off"}),
         )
         self.fields["host"] = forms.CharField(
             required=False,
+            label=_("Host"),
             widget=forms.TextInput(attrs={"list": "hosts_list", "autocomplete": "off"}),
         )
         self.fields["local_folder"] = forms.FilePathField(
-            path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True, label="Server file"
+            path=settings.LOCAL_UPLOAD_PATH, required=False, recursive=True, label=_("Server file")
         )
 
         if self.instance and self.instance.pk:
@@ -435,6 +489,7 @@ class EditDumpForm(MarkingFieldsMixin, forms.ModelForm):
 
     authorized_users = forms.TypedMultipleChoiceField(
         required=False,
+        label=_("Authorized users"),
     )
 
     def __init__(self, *args, **kwargs):
@@ -447,10 +502,12 @@ class EditDumpForm(MarkingFieldsMixin, forms.ModelForm):
         ]
         self.fields["folder"] = forms.CharField(
             required=False,
+            label=_("Folder"),
             widget=forms.TextInput(attrs={"list": "folders_list", "autocomplete": "off"}),
         )
         self.fields["host"] = forms.CharField(
             required=False,
+            label=_("Host"),
             widget=forms.TextInput(attrs={"list": "hosts_list", "autocomplete": "off"}),
         )
 
@@ -496,6 +553,16 @@ class EditDumpForm(MarkingFieldsMixin, forms.ModelForm):
             "index",
             "authorized_users",
         )
+        labels = {
+            "name": _("Name"),
+            "folder": _("Folder"),
+            "host": _("Host"),
+            "color": _("Color"),
+            "status": _("Status"),
+            "tlp": _("TLP"),
+            "pap": _("PAP"),
+            "comment": _("Comment"),
+        }
         widgets = {
             "index": forms.HiddenInput(),
             "comment": forms.Textarea(attrs={"rows": 3}),
@@ -537,7 +604,9 @@ class ParametersForm(forms.Form):
                     self.fields[field["name"]] = forms.CharField(
                         required=not field["optional"],
                     )
-                    self.fields[field["name"]].help_text = f"""List of '{field["type"]}' comma separated"""
+                    self.fields[field["name"]].help_text = _("List of '%(type)s' comma separated") % {
+                        "type": field["type"]
+                    }
 
 
 ######################################
@@ -738,9 +807,17 @@ class SandboxSubmitForm(forms.Form):
     index = forms.CharField(widget=forms.HiddenInput())
     path = forms.CharField(widget=forms.HiddenInput())
     machine = forms.CharField(
-        required=False, max_length=100, help_text="Analysis VM name. Empty: let the sandbox choose."
+        required=False,
+        max_length=100,
+        label=_("Machine"),
+        help_text=_("Analysis VM name. Empty: let the sandbox choose."),
     )
-    tags = forms.CharField(required=False, max_length=200, help_text="Comma separated, e.g. win10,x64.")
+    tags = forms.CharField(
+        required=False,
+        max_length=200,
+        label=_("Tags"),
+        help_text=_("Comma separated, e.g. win10,x64."),
+    )
 
 
 class WatchlistForm(forms.ModelForm):

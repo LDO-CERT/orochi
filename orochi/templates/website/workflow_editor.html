@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static i18n %}
 
-{% block title %}{% if playbook %}{{ playbook.name }}{% else %}New workflow{% endif %} — Workflow editor — Orochi{% endblock title %}
+{% block title %}{% trans "New workflow" as new_wf_label %}{% blocktrans with name=playbook.name|default:new_wf_label %}{{ name }} — Workflow editor — Orochi{% endblocktrans %}{% endblock title %}
 
 {% block css %}
 {{ block.super }}
@@ -41,46 +41,46 @@
 <div id="workflow-editor" class="space-y-4" data-editor-url="{% url 'website:workflow_editor' playbook_id='__ID__' %}">
   <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-700">
     <div class="flex items-center gap-3">
-      <a href="{% url 'website:list_playbooks' %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="Back to playbooks"><i class="fa-solid fa-arrow-left"></i></a>
+      <a href="{% url 'website:list_playbooks' %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="{% trans 'Back to playbooks' %}"><i class="fa-solid fa-arrow-left"></i></a>
       <div>
-        <h1 class="text-lg font-bold text-zinc-900 dark:text-white">Workflow editor</h1>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">Blocks run on the dump as its plugins finish. Drag blocks from the left, connect outputs to inputs.</p>
+        <h1 class="text-lg font-bold text-zinc-900 dark:text-white">{% trans "Workflow editor" %}</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">{% trans "Blocks run on the dump as its plugins finish. Drag blocks from the left, connect outputs to inputs." %}</p>
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <button type="button" id="wf-validate" class="px-3 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700"><i class="fa-solid fa-check-double"></i> Validate</button>
+      <button type="button" id="wf-validate" class="px-3 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700"><i class="fa-solid fa-check-double"></i> {% trans "Validate" %}</button>
       {% if can_duplicate %}
-      <button type="button" id="wf-duplicate" data-view-only class="px-3 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700"><i class="fa-solid fa-copy"></i> Duplicate to edit</button>
+      <button type="button" id="wf-duplicate" data-view-only class="px-3 py-2 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700"><i class="fa-solid fa-copy"></i> {% trans "Duplicate to edit" %}</button>
       {% endif %}
-      <button type="button" id="wf-save" data-edit-only class="px-3 py-2 text-xs font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+      <button type="button" id="wf-save" data-edit-only class="px-3 py-2 text-xs font-bold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700"><i class="fa-solid fa-floppy-disk"></i> {% trans "Save" %}</button>
     </div>
   </div>
 
   <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-    <input id="wf-name" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100" placeholder="Playbook name" value="{{ editor_data.name }}">
+    <input id="wf-name" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100" placeholder="{% trans 'Playbook name' %}" value="{{ editor_data.name }}">
     <select id="wf-os" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100">
       <option value="Windows" {% if editor_data.operating_system == "Windows" %}selected{% endif %}>Windows</option>
       <option value="Linux" {% if editor_data.operating_system == "Linux" %}selected{% endif %}>Linux</option>
       <option value="Mac" {% if editor_data.operating_system == "Mac" %}selected{% endif %}>Mac</option>
     </select>
-    <input id="wf-description" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100" placeholder="Description" value="{{ editor_data.description }}">
-    <input id="wf-tags" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100" placeholder="tags, comma separated" value="{{ editor_data.tags|join:', ' }}">
+    <input id="wf-description" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100" placeholder="{% trans 'Description' %}" value="{{ editor_data.description }}">
+    <input id="wf-tags" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100" placeholder="{% trans 'tags, comma separated' %}" value="{{ editor_data.tags|join:', ' }}">
   </div>
 
   <div id="wf-errors" class="hidden"></div>
 
   <div class="grid grid-cols-1 lg:grid-cols-[180px_1fr_280px] wf-layout gap-3">
     <div class="space-y-1.5" id="wf-palette">
-      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Blocks</p>
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">{% trans "Blocks" %}</p>
       {% for type, label, icon in palette %}
       <button type="button" draggable="true" data-block="{{ type }}" class="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:border-indigo-400 text-left">
         <i class="fa-solid {{ icon }} w-4 text-indigo-500"></i> {{ label }}
       </button>
       {% endfor %}
       <div class="flex gap-1 pt-2">
-        <button type="button" id="wf-zoom-out" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
-        <button type="button" id="wf-zoom-reset" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Fit to screen" aria-label="Fit to screen"><i class="fa-solid fa-expand"></i></button>
-        <button type="button" id="wf-zoom-in" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="Zoom in"><i class="fa-solid fa-plus"></i></button>
+        <button type="button" id="wf-zoom-out" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="{% trans 'Zoom out' %}"><i class="fa-solid fa-minus"></i></button>
+        <button type="button" id="wf-zoom-reset" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="{% trans 'Fit to screen' %}" aria-label="{% trans 'Fit to screen' %}"><i class="fa-solid fa-expand"></i></button>
+        <button type="button" id="wf-zoom-in" class="flex-1 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs" title="{% trans 'Zoom in' %}"><i class="fa-solid fa-plus"></i></button>
       </div>
     </div>
     <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60">

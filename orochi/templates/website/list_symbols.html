@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 
 {% block modal %}
 <div id="modal-update" tabindex="-1" aria-hidden="true" class="hidden overflow-y-auto overflow-x-hidden fixed top-0 right-0 left-0 z-50 justify-center items-center w-full md:inset-0 h-[calc(100%-1rem)] max-h-full bg-zinc-900/60 backdrop-blur-sm">
@@ -31,27 +31,27 @@
               <i class="fas fa-shapes"></i>
             </div>
             <h2 class="text-xl font-bold text-zinc-900 dark:text-white">
-              Manage Symbols
+              {% trans "Manage Symbols" %}
             </h2>
           </div>
           <div class="flex items-center flex-wrap gap-2">
             <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-all cursor-pointer" id="upload-symbols">
-              <i class="fa fa-upload"></i> Upload Symbols
+              <i class="fa fa-upload"></i> {% trans "Upload Symbols" %}
             </button>
             <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 shadow-sm transition-all cursor-pointer" id="upload-packages">
-              <i class="fa fa-box-archive text-amber-500"></i> Packages (.deb/.rpm/.exe)
+              <i class="fa fa-box-archive text-amber-500"></i> {% trans "Packages (.deb/.rpm/.exe)" %}
             </button>
             <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 shadow-sm transition-all cursor-pointer" id="build-dwarf-isf">
-              <i class="fa fa-microchip text-purple-500"></i> Build DWARF ISF (vmlinux)
+              <i class="fa fa-microchip text-purple-500"></i> {% trans "Build DWARF ISF (vmlinux)" %}
             </button>
             <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 shadow-sm transition-all cursor-pointer" id="build-btf-isf">
-              <i class="fa fa-bolt text-teal-500"></i> Build BTF ISF (btf2json)
+              <i class="fa fa-bolt text-teal-500"></i> {% trans "Build BTF ISF (btf2json)" %}
             </button>
             <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 shadow-sm transition-all cursor-pointer" id="download-isf">
-              <i class="fa fa-cloud-arrow-down text-blue-500"></i> ISF Server
+              <i class="fa fa-cloud-arrow-down text-blue-500"></i> {% trans "ISF Server" %}
             </button>
             <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 shadow-sm transition-all cursor-pointer" id="btn-sync-workers">
-              <i class="fa fa-arrows-rotate text-emerald-500"></i> Verify & Sync Workers
+              <i class="fa fa-arrows-rotate text-emerald-500"></i> {% trans "Verify & Sync Workers" %}
             </button>
           </div>
         </div>
@@ -60,26 +60,26 @@
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
           <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">PE Lookup Engine</span>
+              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{% trans "PE Lookup Engine" %}</span>
               {% if health.pe_lookup_operational %}
               <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                <i class="fa fa-circle-check"></i> Operational
+                <i class="fa fa-circle-check"></i> {% trans "Operational" %}
               </span>
               {% else %}
               <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                <i class="fa fa-circle-xmark"></i> Issue #1310
+                <i class="fa fa-circle-xmark"></i> {% trans "Issue #1310" %}
               </span>
               {% endif %}
             </div>
             <div class="mt-1 text-sm font-bold text-zinc-900 dark:text-white">
-              {% if health.pe_lookup_operational %}Ready{% else %}Repair Required{% endif %}
+              {% if health.pe_lookup_operational %}{% trans "Ready" %}{% else %}{% trans "Repair Required" %}{% endif %}
             </div>
           </div>
 
           <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">Active Banners</span>
-              <span class="text-[10px] text-zinc-400 font-mono">Linux/Mac</span>
+              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{% trans "Active Banners" %}</span>
+              <span class="text-[10px] text-zinc-400 font-mono">{% trans "Linux/Mac" %}</span>
             </div>
             <div class="mt-1 text-sm font-bold text-zinc-900 dark:text-white">
               {{ health.linux_banners_count|default:0 }} <span class="text-xs font-normal text-zinc-500">/ {{ health.mac_banners_count|default:0 }}</span>
@@ -88,8 +88,8 @@
 
           <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">Windows Profiles</span>
-              <span class="text-[10px] text-zinc-400 font-mono">PDB / Custom</span>
+              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{% trans "Windows Profiles" %}</span>
+              <span class="text-[10px] text-zinc-400 font-mono">{% trans "PDB / Custom" %}</span>
             </div>
             <div class="mt-1 text-sm font-bold text-zinc-900 dark:text-white">
               {{ health.windows_pdb_profiles_count|default:0 }} <span class="text-xs font-normal text-zinc-500">+ {{ health.custom_added_isf_count|default:0 }} ISF</span>
@@ -98,12 +98,12 @@
 
           <div class="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">Dask Workers</span>
-              <span class="text-[10px] text-zinc-400 font-mono">Distributed</span>
+              <span class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{% trans "Dask Workers" %}</span>
+              <span class="text-[10px] text-zinc-400 font-mono">{% trans "Distributed" %}</span>
             </div>
             <div class="mt-1 text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              {{ health.dask_workers_count|default:0 }} connected
+              {% blocktrans with count=health.dask_workers_count|default:0 %}{{ count }} connected{% endblocktrans %}
             </div>
           </div>
         </div>
@@ -112,10 +112,10 @@
           <table class="w-full text-xs text-left text-zinc-600 dark:text-zinc-300" id="symbols_list" style="width:100%">
             <thead class="text-[11px] font-bold text-zinc-700 uppercase tracking-wider bg-zinc-50 dark:bg-zinc-700/60 dark:text-zinc-200 border-b border-zinc-200 dark:border-zinc-700">
               <tr>
-                <th class="px-4 py-3">Key</th>
-                <th class="px-4 py-3">Path</th>
+                <th class="px-4 py-3">{% trans "Key" %}</th>
+                <th class="px-4 py-3">{% trans "Path" %}</th>
                 <th class="px-4 py-3 text-right">
-                  Actions
+                  {% trans "Actions" %}
                   {% csrf_token %}
                 </th>
               </tr>

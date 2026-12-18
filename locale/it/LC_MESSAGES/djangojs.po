@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Orochi\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 08:56+0000\n"
-"PO-Revision-Date: 2026-12-18 09:00+0000\n"
+"POT-Creation-Date: 2026-12-18 14:06+0000\n"
+"PO-Revision-Date: 2026-12-18 09:45+0000\n"
 "Last-Translator: Orochi Maintainers\n"
 "Language-Team: Italian <it@li.org>\n"
 "Language: it\n"
@@ -16,18 +16,1677 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: orochi/static/js/components.js:45
+msgid "Execution restricted: requires %(role)s role"
+msgstr "Esecuzione limitata: richiede il ruolo %(role)s"
+
+#: orochi/static/js/components.js:45
+msgid "higher"
+msgstr "superiore"
+
+#: orochi/static/js/components.js:96
+msgid "Hex View"
+msgstr "Vista Hex"
+
+#: orochi/static/js/components.js:101
+msgid "Info"
+msgstr "Info"
+
+#: orochi/static/js/components.js:106 orochi/static/js/orochi_workbench.js:285
+msgid "Operation successful!"
+msgstr "Operazione completata!"
+
+#: orochi/static/js/components.js:107 orochi/static/js/orochi_workbench.js:289
+#: orochi/static/js/orochi_workbench.js:295
+msgid "Operation error!"
+msgstr "Errore nell'operazione!"
+
+#: orochi/static/js/components.js:108 orochi/static/js/orochi_workbench.js:289
+msgid "Error reloading symbols."
+msgstr "Errore durante il ricaricamento dei simboli."
+
+#: orochi/static/js/components.js:112 orochi/static/js/orochi_rules.js:88
+msgid "Edit"
+msgstr "Modifica"
+
+#: orochi/static/js/components.js:117
+msgid "Delete"
+msgstr "Elimina"
+
+#: orochi/static/js/components.js:125
+msgid "Download Symbols"
+msgstr "Scarica Simboli"
+
+#: orochi/static/js/components.js:131
+msgid "Are you sure you want to reload symbols?"
+msgstr "Sei sicuro di voler ricaricare i simboli?"
+
+#: orochi/static/js/components.js:141
+msgid "Reload Symbols"
+msgstr "Ricarica Simboli"
+
+#: orochi/static/js/components.js:148
+msgid "Unzipping..."
+msgstr "Decompressione..."
+
+#: orochi/static/js/components.js:155
+msgid "View Error"
+msgstr "Vedi Errore"
+
+#: orochi/static/js/components.js:166
+msgid "Restart Auto Plugin"
+msgstr "Riavvia Plugin Automatici"
+
+#: orochi/static/js/components.js:177
+msgid "Download Dump"
+msgstr "Scarica Dump"
+
+#: orochi/static/js/components.js:196
+msgid "Actions"
+msgstr "Azioni"
+
+#: orochi/static/js/components.js:238
+msgid "JSON Report"
+msgstr "Report JSON"
+
+#: orochi/static/js/components.js:254 orochi/static/js/components.js:264
+#: orochi/static/js/orochi_base.js:534 orochi/static/js/orochi_base.js:535
+#: orochi/static/js/orochi_symbols.js:323
+#: orochi/static/js/orochi_symbols.js:396 orochi/static/js/orochi_ui.js:215
+#: orochi/static/js/orochi_workbench.js:316
+msgid "Close"
+msgstr "Chiudi"
+
+#: orochi/static/js/components.js:461
+msgid "%(count)s available"
+msgid_plural "%(count)s available"
+msgstr[0] "%(count)s disponibile"
+msgstr[1] "%(count)s disponibili"
+
+#: orochi/static/js/components.js:466 orochi/static/js/components.js:717
+msgid "Select"
+msgstr "Seleziona"
+
+#: orochi/static/js/components.js:611
+msgid "Pick Existing Folder"
+msgstr "Seleziona Cartella Esistente"
+
+#: orochi/static/js/components.js:612
+msgid "New Folder"
+msgstr "Nuova Cartella"
+
+#: orochi/static/js/components.js:613
+msgid "Create folder \"%(name)s\""
+msgstr "Crea cartella \"%(name)s\""
+
+#: orochi/static/js/components.js:614
+msgid "Creating folder \"%(name)s\"..."
+msgstr "Creazione cartella \"%(name)s\"..."
+
+#: orochi/static/js/components.js:615
+msgid "Folder \"%(name)s\" created"
+msgstr "Cartella \"%(name)s\" creata"
+
+#: orochi/static/js/components.js:616
+msgid "New folder \"%(name)s\" will be created"
+msgstr "Verrà creata la nuova cartella \"%(name)s\""
+
+#: orochi/static/js/components.js:636
+msgid "Pick Existing Host"
+msgstr "Seleziona Host Esistente"
+
+#: orochi/static/js/components.js:637
+msgid "New Host"
+msgstr "Nuovo Host"
+
+#: orochi/static/js/components.js:638
+msgid "Create host \"%(name)s\""
+msgstr "Crea host \"%(name)s\""
+
+#: orochi/static/js/components.js:639
+msgid "Creating host \"%(name)s\"..."
+msgstr "Creazione host \"%(name)s\"..."
+
+#: orochi/static/js/components.js:640
+msgid "Host \"%(name)s\" created"
+msgstr "Host \"%(name)s\" creato"
+
+#: orochi/static/js/components.js:641
+msgid "New host \"%(name)s\" will be created"
+msgstr "Verrà creato il nuovo host \"%(name)s\""
+
+#: orochi/static/js/components.js:661
+msgid "Pick Existing Case"
+msgstr "Seleziona Caso Esistente"
+
+#: orochi/static/js/components.js:662
+msgid "New Case"
+msgstr "Nuovo Caso"
+
+#: orochi/static/js/components.js:663
+msgid "Create case \"%(name)s\""
+msgstr "Crea caso \"%(name)s\""
+
+#: orochi/static/js/components.js:664
+msgid "Creating case \"%(name)s\"..."
+msgstr "Creazione caso \"%(name)s\"..."
+
+#: orochi/static/js/components.js:665
+msgid "Case \"%(name)s\" created"
+msgstr "Caso \"%(name)s\" creato"
+
+#: orochi/static/js/components.js:666
+msgid "New case \"%(name)s\" will be created"
+msgstr "Verrà creato il nuovo caso \"%(name)s\""
+
+#: orochi/static/js/orochi_base.js:97 orochi/static/js/orochi_base.js:394
+msgid "Queued"
+msgstr "In coda"
+
+#: orochi/static/js/orochi_base.js:98 orochi/static/js/orochi_base.js:107
+#: orochi/static/js/orochi_base.js:392
+msgid "Running"
+msgstr "In esecuzione"
+
+#: orochi/static/js/orochi_base.js:99 orochi/static/js/orochi_base.js:108
+#: orochi/static/js/orochi_base.js:396
+msgid "Completed"
+msgstr "Completato"
+
+#: orochi/static/js/orochi_base.js:100 orochi/static/js/orochi_base.js:109
+#: orochi/static/js/orochi_base.js:398
+msgid "Failed"
+msgstr "Fallito"
+
+#: orochi/static/js/orochi_base.js:106
+msgid "All"
+msgstr "Tutti"
+
+#: orochi/static/js/orochi_base.js:188 orochi/static/js/orochi_base.js:189
+msgid "Volatility Plugins Sync"
+msgstr "Sincronizzazione Plugin Volatility"
+
+#: orochi/static/js/orochi_base.js:190 orochi/static/js/orochi_base.js:191
+msgid "Volatility Symbols Sync"
+msgstr "Sincronizzazione Simboli Volatility"
+
+#: orochi/static/js/orochi_base.js:192 orochi/static/js/orochi_base.js:193
+msgid "Volatility Cache Generation"
+msgstr "Generazione Cache Volatility"
+
+#: orochi/static/js/orochi_base.js:194 orochi/static/js/orochi_base.js:195
+msgid "YARA Rules Sync"
+msgstr "Sincronizzazione Regole YARA"
+
+#: orochi/static/js/orochi_base.js:197 orochi/static/js/orochi_base.js:198
+msgid "Search Indexing (plugin results)"
+msgstr "Indicizzazione Ricerca (risultati plugin)"
+
+#: orochi/static/js/orochi_base.js:199
+msgid "Symbols Download & ISF Build"
+msgstr "Download Simboli e Build ISF"
+
+#: orochi/static/js/orochi_base.js:200
+msgid "ISF Build (dwarf2json)"
+msgstr "Build ISF (dwarf2json)"
+
+#: orochi/static/js/orochi_base.js:201
+msgid "ISF Build (btf2json)"
+msgstr "Build ISF (btf2json)"
+
+#: orochi/static/js/orochi_base.js:202
+msgid "Dump Processing"
+msgstr "Elaborazione Dump"
+
+#: orochi/static/js/orochi_base.js:250
+msgid "+%(count)s queued"
+msgstr "+%(count)s in coda"
+
+#: orochi/static/js/orochi_base.js:260
+msgid "%(count)s active"
+msgid_plural "%(count)s active"
+msgstr[0] "%(count)s attivo"
+msgstr[1] "%(count)s attivi"
+
+#: orochi/static/js/orochi_base.js:272
+msgid "Target Dump"
+msgstr "Dump di destinazione"
+
+#: orochi/static/js/orochi_base.js:273
+msgid "Worker node"
+msgstr "Nodo worker"
+
+#: orochi/static/js/orochi_base.js:274
+msgid "Runtime duration"
+msgstr "Durata esecuzione"
+
+#: orochi/static/js/orochi_base.js:294
+msgid "View details & stats"
+msgstr "Vedi dettagli e statistiche"
+
+#: orochi/static/js/orochi_base.js:298
+msgid "Cancel/Kill task"
+msgstr "Annulla/Termina task"
+
+#: orochi/static/js/orochi_base.js:302
+msgid "Prioritize queued task"
+msgstr "Dai priorità al task in coda"
+
+#: orochi/static/js/orochi_base.js:312
+msgid "No active tasks currently executing on Dask."
+msgstr "Nessun task attivo attualmente in esecuzione su Dask."
+
+#: orochi/static/js/orochi_base.js:322
+msgid "%(count)s running"
+msgstr "%(count)s in esecuzione"
+
+#: orochi/static/js/orochi_base.js:322
+msgid "Idle"
+msgstr "Inattivo"
+
+#: orochi/static/js/orochi_base.js:323
+msgid "Threads: %(threads)s | Memory: %(memory)s"
+msgstr "Thread: %(threads)s | Memoria: %(memory)s"
+
+#: orochi/static/js/orochi_base.js:343
+msgid "No active Dask workers detected."
+msgstr "Nessun worker Dask attivo rilevato."
+
+#: orochi/static/js/orochi_base.js:383
+msgid "No tasks match the filter \"%(filter)s\"."
+msgstr "Nessun task corrisponde al filtro \"%(filter)s\"."
+
+#: orochi/static/js/orochi_base.js:413
+msgid "Re-run/Retry this task"
+msgstr "Riesegui/Riprova questo task"
+
+#: orochi/static/js/orochi_base.js:413 orochi/static/js/orochi_workbench.js:293
+msgid "Retry"
+msgstr "Riprova"
+
+#: orochi/static/js/orochi_base.js:416
+msgid "Kill this task"
+msgstr "Termina questo task"
+
+#: orochi/static/js/orochi_base.js:416
+msgid "Kill"
+msgstr "Termina"
+
+#: orochi/static/js/orochi_base.js:442
+msgid "No tasks recorded yet."
+msgstr "Nessun task registrato finora."
+
+#: orochi/static/js/orochi_base.js:474
+msgid "Loading Task Info..."
+msgstr "Caricamento info task..."
+
+#: orochi/static/js/orochi_base.js:486
+msgid "Dump:"
+msgstr "Dump:"
+
+#: orochi/static/js/orochi_base.js:487
+msgid "Index:"
+msgstr "Indice:"
+
+#: orochi/static/js/orochi_base.js:488
+msgid "Worker Node:"
+msgstr "Nodo Worker:"
+
+#: orochi/static/js/orochi_base.js:489
+msgid "Plugin:"
+msgstr "Plugin:"
+
+#: orochi/static/js/orochi_base.js:490
+msgid "Started:"
+msgstr "Avviato:"
+
+#: orochi/static/js/orochi_base.js:491
+msgid "Description:"
+msgstr "Descrizione:"
+
+#: orochi/static/js/orochi_base.js:492
+msgid "Parameters:"
+msgstr "Parametri:"
+
+#: orochi/static/js/orochi_base.js:493
+msgid "Error:"
+msgstr "Errore:"
+
+#: orochi/static/js/orochi_base.js:494
+msgid "Result:"
+msgstr "Risultato:"
+
+#: orochi/static/js/orochi_base.js:499
+msgid "Size:"
+msgstr "Dimensione:"
+
+#: orochi/static/js/orochi_base.js:511
+msgid "Task ID:"
+msgstr "ID Task:"
+
+#: orochi/static/js/orochi_base.js:512
+msgid "Task Type:"
+msgstr "Tipo Task:"
+
+#: orochi/static/js/orochi_base.js:513
+msgid "Status:"
+msgstr "Stato:"
+
+#: orochi/static/js/orochi_base.js:515
+msgid "Duration:"
+msgstr "Durata:"
+
+#: orochi/static/js/orochi_base.js:535
+msgid "Kill Task"
+msgstr "Termina Task"
+
+#: orochi/static/js/orochi_base.js:544
+msgid "Failed to load task details"
+msgstr "Impossibile caricare i dettagli del task"
+
+#: orochi/static/js/orochi_base.js:550 orochi/static/js/orochi_base.js:587
+#: orochi/static/js/orochi_base.js:627 orochi/static/js/orochi_base.js:664
+#: orochi/static/js/orochi_base.js:701 orochi/static/js/orochi_base.js:746
+#: orochi/static/js/orochi_base.js:781
+msgid "Error"
+msgstr "Errore"
+
+#: orochi/static/js/orochi_base.js:559
+msgid "Cancel / Kill Task?"
+msgstr "Annullare / Terminare il Task?"
+
+#: orochi/static/js/orochi_base.js:560
+msgid "Are you sure you want to stop/kill <strong>%(name)s</strong>?"
+msgstr "Sei sicuro di voler fermare/terminare <strong>%(name)s</strong>?"
+
+#: orochi/static/js/orochi_base.js:560
+msgid "This will cancel background execution on Dask."
+msgstr "Questo annullerà l'esecuzione in background su Dask."
+
+#: orochi/static/js/orochi_base.js:563
+msgid "Yes, kill it"
+msgstr "Sì, termina"
+
+#: orochi/static/js/orochi_base.js:564 orochi/static/js/orochi_base.js:603
+#: orochi/static/js/orochi_base.js:643 orochi/static/js/orochi_base.js:678
+#: orochi/static/js/orochi_base.js:723 orochi/static/js/orochi_base.js:760
+#: orochi/static/js/orochi_symbols.js:345
+#: orochi/static/js/orochi_symbols.js:422 orochi/static/js/orochi_ui.js:188
+#: orochi/static/js/orochi_workbench.js:1165
+#: orochi/static/js/orochi_workbench.js:1219
+msgid "Cancel"
+msgstr "Annulla"
+
+#: orochi/static/js/orochi_base.js:574
+msgid "Task cancelled"
+msgstr "Task annullato"
+
+#: orochi/static/js/orochi_base.js:575
+msgid "Task cancelled successfully"
+msgstr "Task annullato con successo"
+
+#: orochi/static/js/orochi_base.js:581
+msgid "Failed to cancel task"
+msgstr "Impossibile annullare il task"
+
+#: orochi/static/js/orochi_base.js:598
+msgid "Re-run task?"
+msgstr "Rieseguire il task?"
+
+#: orochi/static/js/orochi_base.js:599
+msgid "This will enqueue a new execution of this task on Dask workers."
+msgstr "Verrà accodata una nuova esecuzione di questo task sui worker Dask."
+
+#: orochi/static/js/orochi_base.js:602
+msgid "Yes, run it"
+msgstr "Sì, esegui"
+
+#: orochi/static/js/orochi_base.js:613
+msgid "Task enqueued!"
+msgstr "Task accodato!"
+
+#: orochi/static/js/orochi_base.js:614
+msgid "Task enqueued on Dask workers"
+msgstr "Task accodato sui worker Dask"
+
+#: orochi/static/js/orochi_base.js:621
+msgid "Failed to re-run task"
+msgstr "Impossibile rieseguire il task"
+
+#: orochi/static/js/orochi_base.js:638
+msgid "Prioritize queued task?"
+msgstr "Dare priorità al task in coda?"
+
+#: orochi/static/js/orochi_base.js:639
+msgid "Move %(name)s ahead in the Dask queue?"
+msgstr "Spostare %(name)s in testa alla coda Dask?"
+
+#: orochi/static/js/orochi_base.js:642
+msgid "Prioritize"
+msgstr "Dai priorità"
+
+#: orochi/static/js/orochi_base.js:653
+msgid "Task prioritized"
+msgstr "Priorità task aumentata"
+
+#: orochi/static/js/orochi_base.js:654
+msgid "Queued task moved ahead in the queue"
+msgstr "Task in coda spostato in avanti"
+
+#: orochi/static/js/orochi_base.js:660
+msgid "Failed to prioritize task"
+msgstr "Impossibile dare priorità al task"
+
+#: orochi/static/js/orochi_base.js:673
+msgid "Cancel All Tasks?"
+msgstr "Annullare Tutti i Task?"
+
+#: orochi/static/js/orochi_base.js:674
+msgid ""
+"Are you sure you want to stop and cancel <strong>all active and queued "
+"tasks</strong>?"
+msgstr ""
+"Sei sicuro di voler fermare e annullare <strong>tutti i task attivi e in "
+"coda</strong>?"
+
+#: orochi/static/js/orochi_base.js:674
+msgid ""
+"This will cancel executions in Dask and mark database items as cancelled."
+msgstr ""
+"Questo annullerà le esecuzioni su Dask e contrassegnerà gli elementi nel "
+"database come annullati."
+
+#: orochi/static/js/orochi_base.js:677
+msgid "Yes, cancel all"
+msgstr "Sì, annulla tutti"
+
+#: orochi/static/js/orochi_base.js:690
+msgid "Tasks cancelled"
+msgstr "Task annullati"
+
+#: orochi/static/js/orochi_base.js:691
+msgid "All active tasks cancelled"
+msgstr "Tutti i task attivi annullati"
+
+#: orochi/static/js/orochi_base.js:697
+msgid "Failed to cancel tasks"
+msgstr "Impossibile annullare i task"
+
+#: orochi/static/js/orochi_base.js:710
+msgid "Prune Historical Task Logs?"
+msgstr "Pulire i Log Storici dei Task?"
+
+#: orochi/static/js/orochi_base.js:711
+msgid "Clean up finished (Completed & Failed) task log entries."
+msgstr "Elimina le voci di log dei task terminati (Completati e Falliti)."
+
+#: orochi/static/js/orochi_base.js:715
+msgid "Older than 7 days"
+msgstr "Più vecchi di 7 giorni"
+
+#: orochi/static/js/orochi_base.js:716
+msgid "Older than 14 days"
+msgstr "Più vecchi di 14 giorni"
+
+#: orochi/static/js/orochi_base.js:717
+msgid "Older than 30 days"
+msgstr "Più vecchi di 30 giorni"
+
+#: orochi/static/js/orochi_base.js:718
+msgid "All finished tasks (purge all)"
+msgstr "Tutti i task terminati (svuota tutto)"
+
+#: orochi/static/js/orochi_base.js:722
+msgid "Prune Logs"
+msgstr "Pulisci Log"
+
+#: orochi/static/js/orochi_base.js:735
+msgid "Logs pruned"
+msgstr "Log puliti"
+
+#: orochi/static/js/orochi_base.js:736
+msgid "Task logs pruned successfully"
+msgstr "Log dei task puliti con successo"
+
+#: orochi/static/js/orochi_base.js:742
+msgid "Failed to prune logs"
+msgstr "Impossibile pulire i log"
+
+#: orochi/static/js/orochi_base.js:755
+msgid "Restart Dask Workers?"
+msgstr "Riavviare i Worker Dask?"
+
+#: orochi/static/js/orochi_base.js:756
+msgid ""
+"Restarting worker processes recycles worker memory and terminates any hung "
+"tasks."
+msgstr ""
+"Il riavvio dei processi worker libera la memoria e termina eventuali task "
+"bloccati."
+
+#: orochi/static/js/orochi_base.js:759
+msgid "Yes, restart workers"
+msgstr "Sì, riavvia worker"
+
+#: orochi/static/js/orochi_base.js:770
+msgid "Workers restarted"
+msgstr "Worker riavviati"
+
+#: orochi/static/js/orochi_base.js:771
+msgid "Dask workers restarted successfully"
+msgstr "Worker Dask riavviati con successo"
+
+#: orochi/static/js/orochi_base.js:777
+msgid "Failed to restart workers"
+msgstr "Impossibile riavviare i worker"
+
+#: orochi/static/js/orochi_base.js:792
+msgid "Dump"
+msgstr "Dump"
+
+#: orochi/static/js/orochi_base.js:793
+#: orochi/static/js/orochi_workflow_editor.js:269
+msgid "Plugin"
+msgstr "Plugin"
+
+#: orochi/static/js/orochi_base.js:794
+msgid "Task"
+msgstr "Task"
+
+#: orochi/static/js/orochi_base.js:795
+msgid "Symbols"
+msgstr "Simboli"
+
+#: orochi/static/js/orochi_base.js:796
+msgid "Playbook"
+msgstr "Playbook"
+
+#: orochi/static/js/orochi_base.js:797
+msgid "Finding"
+msgstr "Finding"
+
+#: orochi/static/js/orochi_base.js:798
+msgid "Notification"
+msgstr "Notifica"
+
+#: orochi/static/js/orochi_base.js:908
+msgid "More info:"
+msgstr "Maggiori informazioni:"
+
+#: orochi/static/js/orochi_datatables_init.js:14
+#: orochi/static/js/orochi_workbench.js:661
+msgid "Search records..."
+msgstr "Cerca record..."
+
+#: orochi/static/js/orochi_datatables_init.js:15
+#: orochi/static/js/orochi_workbench.js:662
+msgid "Show _MENU_ entries"
+msgstr "Mostra _MENU_ voci"
+
+#: orochi/static/js/orochi_datatables_init.js:16
+#: orochi/static/js/orochi_workbench.js:663
+msgid "Showing _START_ to _END_ of _TOTAL_ entries"
+msgstr "Visualizzazione da _START_ a _END_ di _TOTAL_ voci"
+
+#: orochi/static/js/orochi_datatables_init.js:17
+#: orochi/static/js/orochi_workbench.js:664
+msgid "Showing 0 to 0 of 0 entries"
+msgstr "Visualizzazione da 0 a 0 di 0 voci"
+
+#: orochi/static/js/orochi_datatables_init.js:18
+#: orochi/static/js/orochi_workbench.js:665
+msgid "(filtered from _MAX_ total entries)"
+msgstr "(filtrati da _MAX_ voci totali)"
+
 #: orochi/static/js/orochi_host_detail.js:24
 msgid "Risk"
 msgstr "Rischio"
 
 #: orochi/static/js/orochi_host_detail.js:29
+#: orochi/static/js/orochi_workflow_editor.js:36
 msgid "Risk score"
 msgstr "Punteggio di rischio"
 
-#: orochi/static/js/orochi_ui.js:36
+#: orochi/static/js/orochi_playbooks.js:139
+msgid "Create New Custom Playbook"
+msgstr "Crea nuovo playbook personalizzato"
+
+#: orochi/static/js/orochi_playbooks.js:140
+msgid "Create Playbook"
+msgstr "Crea playbook"
+
+#: orochi/static/js/orochi_playbooks.js:171
+msgid "Edit Custom Playbook"
+msgstr "Modifica playbook personalizzato"
+
+#: orochi/static/js/orochi_playbooks.js:172
+msgid "Save Changes"
+msgstr "Salva modifiche"
+
+#: orochi/static/js/orochi_playbooks.js:294
+msgid "Plugins required"
+msgstr "Plugin richiesti"
+
+#: orochi/static/js/orochi_playbooks.js:295
+msgid "Please select at least one Volatility plugin for this playbook."
+msgstr "Seleziona almeno un plugin Volatility per questo playbook."
+
+#: orochi/static/js/orochi_playbooks.js:313
+msgid "%(count)s playbook(s)"
+msgstr "%(count)s playbook"
+
+#: orochi/static/js/orochi_playbooks.js:314
+msgid "%(count)s watchlist(s)"
+msgstr "%(count)s watchlist"
+
+#: orochi/static/js/orochi_playbooks.js:318
+msgid "%(count)s hunting rule(s)"
+msgstr "%(count)s regola/e di hunting"
+
+#: orochi/static/js/orochi_playbooks.js:319
+msgid "%(count)s suppression(s)"
+msgstr "%(count)s soppressione/i"
+
+#: orochi/static/js/orochi_playbooks.js:323
+msgid "Skipped: %(items)s"
+msgstr "Saltati: %(items)s"
+
+#: orochi/static/js/orochi_playbooks.js:324
+msgid "Rejected: %(items)s"
+msgstr "Rifiutati: %(items)s"
+
+#: orochi/static/js/orochi_playbooks.js:356
+msgid ""
+"Nothing to import from %(name)s.\n"
+"\n"
+"%(summary)s"
+msgstr ""
+"Nulla da importare da %(name)s.\n"
+"\n"
+"%(summary)s"
+
+#: orochi/static/js/orochi_playbooks.js:359
+msgid ""
+"Import %(name)s?\n"
+"\n"
+"Will create: %(summary)s"
+msgstr ""
+"Importare %(name)s?\n"
+"\n"
+"Verranno creati: %(summary)s"
+
+#: orochi/static/js/orochi_playbooks.js:361
+msgid "Imported: %(summary)s"
+msgstr "Importati: %(summary)s"
+
+#: orochi/static/js/orochi_playbooks.js:364
+msgid "Automation pack not imported: %(error)s"
+msgstr "Pacchetto di automazione non importato: %(error)s"
+
+#: orochi/static/js/orochi_rules.js:17
+msgid "Publish"
+msgstr "Pubblica"
+
+#: orochi/static/js/orochi_rules.js:17
+msgid "Unpublish"
+msgstr "Rendi privato"
+
+#: orochi/static/js/orochi_rules.js:84 orochi/static/js/orochi_rules.js:129
+msgid "Download"
+msgstr "Scarica"
+
+#: orochi/static/js/orochi_rules.js:113
+msgid "Default Rule"
+msgstr "Regola predefinita"
+
+#: orochi/static/js/orochi_rules.js:118
+msgid "Set Default"
+msgstr "Imposta predefinita"
+
+#: orochi/static/js/orochi_rules.js:143
+msgid "Delete selected rules in your ruleset?"
+msgstr "Eliminare le regole selezionate nel tuo ruleset?"
+
+#: orochi/static/js/orochi_rules.js:146 orochi/static/js/orochi_rules.js:340
+#: orochi/static/js/orochi_rules.js:374 orochi/static/js/orochi_rules.js:405
+msgid "Yes"
+msgstr "Sì"
+
+#: orochi/static/js/orochi_rules.js:160
+msgid "Rules Deleted!"
+msgstr "Regole eliminate!"
+
+#: orochi/static/js/orochi_rules.js:163
+msgid "Delete Rules error!"
+msgstr "Errore eliminazione regole!"
+
+#: orochi/static/js/orochi_rules.js:175
+msgid "No rules selected"
+msgstr "Nessuna regola selezionata"
+
+#: orochi/static/js/orochi_rules.js:175
+msgid "Select at least one rule to build."
+msgstr "Seleziona almeno una regola da compilare."
+
+#: orochi/static/js/orochi_rules.js:179
+msgid "Select name for compiled custom rule:"
+msgstr "Seleziona il nome per la regola personalizzata compilata:"
+
+#: orochi/static/js/orochi_rules.js:182
+msgid "Build"
+msgstr "Compila"
+
+#: orochi/static/js/orochi_rules.js:185
+msgid "Please enter a name for the compiled rule."
+msgstr "Inserisci un nome per la regola compilata."
+
+#: orochi/static/js/orochi_rules.js:203
+msgid "Please wait..."
+msgstr "Attendere..."
+
+#: orochi/static/js/orochi_rules.js:204
+msgid "Building rule."
+msgstr "Compilazione della regola."
+
+#: orochi/static/js/orochi_rules.js:214
+msgid "Build Rule status!"
+msgstr "Stato compilazione regola!"
+
+#: orochi/static/js/orochi_rules.js:218
+msgid "Failed to build custom rule."
+msgstr "Impossibile compilare la regola personalizzata."
+
+#: orochi/static/js/orochi_rules.js:219
+msgid "Build Rule Error!"
+msgstr "Errore compilazione regola!"
+
+#: orochi/static/js/orochi_rules.js:255
+msgid "No file selected"
+msgstr "Nessun file selezionato"
+
+#: orochi/static/js/orochi_rules.js:255
+msgid "Choose at least one YARA rule file (or a zip of rules) to upload."
+msgstr "Scegli almeno un file di regole YARA (o uno zip di regole) da caricare."
+
+#: orochi/static/js/orochi_rules.js:272
+msgid "Rules added!"
+msgstr "Regole aggiunte!"
+
+#: orochi/static/js/orochi_rules.js:272
+msgid "%(count)s rule(s) added!"
+msgstr "%(count)s regola/e aggiunta/e!"
+
+#: orochi/static/js/orochi_rules.js:275
+msgid "Failed to upload rules."
+msgstr "Impossibile caricare le regole."
+
+#: orochi/static/js/orochi_rules.js:277 orochi/static/js/orochi_rules.js:305
+#: orochi/static/js/orochi_rules.js:327 orochi/static/js/orochi_symbols.js:222
+#: orochi/static/js/orochi_symbols.js:253
+#: orochi/static/js/orochi_symbols.js:307
+#: orochi/static/js/orochi_symbols.js:383
+#: orochi/static/js/orochi_symbols.js:460
+#: orochi/static/js/orochi_symbols.js:478
+msgid "Error!"
+msgstr "Errore!"
+
+#: orochi/static/js/orochi_rules.js:302
+msgid "Rules updated!"
+msgstr "Regole aggiornate!"
+
+#: orochi/static/js/orochi_rules.js:327
+msgid "Error during rule loading."
+msgstr "Errore durante il caricamento della regola."
+
+#: orochi/static/js/orochi_rules.js:337
+msgid "Delete selected custom rules?"
+msgstr "Eliminare le regole personalizzate selezionate?"
+
+#: orochi/static/js/orochi_rules.js:354
+msgid "Custom Rules Deleted!"
+msgstr "Regole personalizzate eliminate!"
+
+#: orochi/static/js/orochi_rules.js:357
+msgid "Delete Custom Rules error!"
+msgstr "Errore eliminazione regole personalizzate!"
+
+#: orochi/static/js/orochi_rules.js:371
+msgid "%(action)s selected custom rules?"
+msgstr "%(action)s le regole personalizzate selezionate?"
+
+#: orochi/static/js/orochi_rules.js:390 orochi/static/js/orochi_rules.js:417
+msgid "Error performing action!"
+msgstr "Errore durante l'esecuzione dell'azione!"
+
+#: orochi/static/js/orochi_rules.js:402
+msgid "Make selected rule as default?"
+msgstr "Impostare la regola selezionata come predefinita?"
+
+#: orochi/static/js/orochi_rules.js:477
+msgid ""
+"Ready — configure a YARA-X rule and click <strong>Run YARA Hunt</strong>."
+msgstr "Pronto — configura una regola YARA-X e fai clic su <strong>Esegui YARA Hunt</strong>."
+
+#: orochi/static/js/orochi_rules.js:503
+msgid "No YARA matches found."
+msgstr "Nessuna corrispondenza YARA trovata."
+
+#: orochi/static/js/orochi_rules.js:506
+msgid "%(count)s Rule(s) Matched"
+msgstr "%(count)s regola/e corrispondente/i"
+
+#: orochi/static/js/orochi_rules.js:516
+msgid "%(count)s string hit(s)"
+msgstr "%(count)s corrispondenza/e di stringhe"
+
+#: orochi/static/js/orochi_rules.js:528
+msgid ""
+"Scanned %(files)s extracted file(s) across %(dumps)s dump(s) — %(hits)s "
+"matched."
+msgstr "Scansionati %(files)s file estratti su %(dumps)s dump — %(hits)s corrispondenze."
+
+#: orochi/static/js/orochi_rules.js:529
+msgid ""
+"Scanned %(rows)s indexed artifact row(s) across %(dumps)s dump(s) — %(hits)s "
+"matched."
+msgstr "Scansionate %(rows)s righe di artefatti indicizzate su %(dumps)s dump — %(hits)s corrispondenze."
+
+#: orochi/static/js/orochi_rules.js:555
+msgid "Hunting..."
+msgstr "Ricerca in corso..."
+
+#: orochi/static/js/orochi_rules.js:561
+msgid "YARA Scan"
+msgstr "Scansione YARA"
+
+#: orochi/static/js/orochi_rules.js:561
+msgid "Please select a sample file first."
+msgstr "Seleziona prima un file di esempio."
+
+#: orochi/static/js/orochi_rules.js:582
+msgid "YARA scan failed."
+msgstr "Scansione YARA non riuscita."
+
+#: orochi/static/js/orochi_rules.js:608
+msgid "YARA hunt failed."
+msgstr "YARA hunt non riuscita."
+
+#: orochi/static/js/orochi_safe_html.js:42
+msgid "GeoIP / MaxMind lookup"
+msgstr "Ricerca GeoIP / MaxMind"
+
+#: orochi/static/js/orochi_search_palette.js:193
+msgid "Go to Workbench"
+msgstr "Vai al Workbench"
+
+#: orochi/static/js/orochi_search_palette.js:198
+msgid "Go to Cases"
+msgstr "Vai ai Casi"
+
+#: orochi/static/js/orochi_search_palette.js:205
+msgid "Go to Playbooks"
+msgstr "Vai ai Playbook"
+
+#: orochi/static/js/orochi_search_palette.js:212
+msgid "Go to Hosts"
+msgstr "Vai agli Host"
+
+#: orochi/static/js/orochi_search_palette.js:219
+msgid "Go to Retro-Hunt"
+msgstr "Vai a Retro-Hunt"
+
+#: orochi/static/js/orochi_search_palette.js:226
+msgid "Go to Bookmarks"
+msgstr "Vai ai Segnalibri"
+
+#: orochi/static/js/orochi_search_palette.js:233
+msgid "Manage API Tokens"
+msgstr "Gestisci Token API"
+
+#: orochi/static/js/orochi_search_palette.js:240
+msgid "Go to CTF Challenges"
+msgstr "Vai alle Sfide CTF"
+
+#: orochi/static/js/orochi_search_palette.js:247
+msgid "Go to Operations Dashboard"
+msgstr "Vai alla Dashboard Operazioni"
+
+#: orochi/static/js/orochi_search_palette.js:254
+msgid "Go to Audit Trail Explorer"
+msgstr "Vai al Registro Audit"
+
+#: orochi/static/js/orochi_search_palette.js:260
+msgid "Toggle Dark Mode"
+msgstr "Attiva/disattiva modalità scura"
+
+#: orochi/static/js/orochi_search_palette.js:269
+msgid "Toggle Sidebar"
+msgstr "Mostra/nascondi barra laterale"
+
+#: orochi/static/js/orochi_search_palette.js:296
+msgid ""
+"Type to search across cases, dumps, and Volatility plugin results, or type "
+"%(cmd)s for quick commands"
+msgstr ""
+"Digita per cercare tra casi, dump e risultati dei plugin Volatility, oppure "
+"digita %(cmd)s per i comandi rapidi"
+
+#: orochi/static/js/orochi_search_palette.js:317
+msgid "No matching commands."
+msgstr "Nessun comando corrispondente."
+
+#: orochi/static/js/orochi_search_palette.js:359
+msgid "An error occurred while searching."
+msgstr "Si è verificato un errore durante la ricerca."
+
+#: orochi/static/js/orochi_search_palette.js:372
+msgid "No matches found for \"%(query)s\""
+msgstr "Nessun risultato trovato per \"%(query)s\""
+
+#: orochi/static/js/orochi_search_palette.js:385
+msgid "Cases"
+msgstr "Casi"
+
+#: orochi/static/js/orochi_search_palette.js:405
+msgid "Dumps"
+msgstr "Dump"
+
+#: orochi/static/js/orochi_search_palette.js:428
+msgid "Plugin Results"
+msgstr "Risultati Plugin"
+
+#: orochi/static/js/orochi_search_palette.js:448
+msgid "Open"
+msgstr "Apri"
+
+#: orochi/static/js/orochi_symbols.js:47
+msgid "Symbols load issue"
+msgstr "Problema di caricamento simboli"
+
+#: orochi/static/js/orochi_symbols.js:50
+msgid "Backend is temporarily reloading. Please retry in a few seconds."
+msgstr "Il backend si sta ricaricando temporaneamente. Riprova tra qualche secondo."
+
+#: orochi/static/js/orochi_symbols.js:51
+msgid "Error communicating with symbols API."
+msgstr "Errore di comunicazione con l'API dei simboli."
+
+#: orochi/static/js/orochi_symbols.js:215
+#: orochi/static/js/orochi_symbols.js:302
+msgid "Symbols added!"
+msgstr "Simboli aggiunti!"
+
+#: orochi/static/js/orochi_symbols.js:216
+msgid "Symbols added."
+msgstr "Simboli aggiunti."
+
+#: orochi/static/js/orochi_symbols.js:221
+msgid "Error during symbols upload."
+msgstr "Errore durante il caricamento dei simboli."
+
+#: orochi/static/js/orochi_symbols.js:232
+msgid "Downloading..."
+msgstr "Download in corso..."
+
+#: orochi/static/js/orochi_symbols.js:245
+msgid "Symbols downloaded!"
+msgstr "Simboli scaricati!"
+
+#: orochi/static/js/orochi_symbols.js:246
+msgid "Symbols downloaded successfully."
+msgstr "Simboli scaricati con successo."
+
+#: orochi/static/js/orochi_symbols.js:252
+msgid "Failed to download from ISF server."
+msgstr "Impossibile scaricare dal server ISF."
+
+#: orochi/static/js/orochi_symbols.js:308
+msgid "Error uploading packages."
+msgstr "Errore durante il caricamento dei pacchetti."
+
+#: orochi/static/js/orochi_symbols.js:321
+msgid "Build Linux/ARM ISF via dwarf2json"
+msgstr "Compila ISF Linux/ARM tramite dwarf2json"
+
+#: orochi/static/js/orochi_symbols.js:329
+msgid ""
+"Compile a Volatility 3 <code class=\"font-mono\">.json.xz</code> ISF symbol "
+"table directly from an unstripped Linux or ARM64 kernel <code class=\"font-"
+"mono\">vmlinux</code> ELF binary and optional <code class=\"font-"
+"mono\">System.map</code> on Dask workers."
+msgstr "Compila una tabella simboli ISF Volatility 3 <code class=\"font-mono\">.json.xz</code> direttamente da un binario ELF kernel Linux o ARM64 non stripped <code class=\"font-mono\">vmlinux</code> e un <code class=\"font-mono\">System.map</code> facoltativo sui worker Dask."
+
+#: orochi/static/js/orochi_symbols.js:332
+msgid "Kernel ELF Binary (vmlinux) *"
+msgstr "Binario ELF Kernel (vmlinux) *"
+
+#: orochi/static/js/orochi_symbols.js:336
+msgid "System.map (Optional)"
+msgstr "System.map (Facoltativo)"
+
+#: orochi/static/js/orochi_symbols.js:340
+#: orochi/static/js/orochi_symbols.js:417
+msgid "Output ISF Filename (Optional)"
+msgstr "Nome file ISF di output (Facoltativo)"
+
+#: orochi/static/js/orochi_symbols.js:347
+msgid "Generate ISF"
+msgstr "Genera ISF"
+
+#: orochi/static/js/orochi_symbols.js:362
+msgid "Queueing dwarf2json..."
+msgstr "Accodamento dwarf2json..."
+
+#: orochi/static/js/orochi_symbols.js:375
+msgid "DWARF ISF Generation Queued"
+msgstr "Generazione ISF DWARF accodata"
+
+#: orochi/static/js/orochi_symbols.js:376
+msgid "dwarf2json task queued on Dask worker."
+msgstr "Task dwarf2json accodato su worker Dask."
+
+#: orochi/static/js/orochi_symbols.js:382
+msgid "Failed to queue dwarf2json task."
+msgstr "Impossibile accodare il task dwarf2json."
+
+#: orochi/static/js/orochi_symbols.js:394
+msgid "Build Linux ISF via btf2json"
+msgstr "Compila ISF Linux tramite btf2json"
+
+#: orochi/static/js/orochi_symbols.js:402
+msgid ""
+"Generate a Volatility 3 <code class=\"font-mono\">.json.xz</code> ISF symbol "
+"table using <code class=\"font-mono\">btf2json</code> from a BTF file (<code "
+"class=\"font-mono\">/sys/kernel/btf/vmlinux</code>) or a stripped Linux "
+"<code class=\"font-mono\">vmlinux</code> image with <code class=\"font-"
+"mono\">CONFIG_DEBUG_INFO_BTF=y</code>."
+msgstr "Genera una tabella simboli ISF Volatility 3 <code class=\"font-mono\">.json.xz</code> usando <code class=\"font-mono\">btf2json</code> da un file BTF (<code class=\"font-mono\">/sys/kernel/btf/vmlinux</code>) o da un'immagine Linux <code class=\"font-mono\">vmlinux</code> stripped con <code class=\"font-mono\">CONFIG_DEBUG_INFO_BTF=y</code>."
+
+#: orochi/static/js/orochi_symbols.js:405
+msgid "BTF File or Stripped vmlinux *"
+msgstr "File BTF o vmlinux stripped *"
+
+#: orochi/static/js/orochi_symbols.js:409
+msgid "System.map (Recommended)"
+msgstr "System.map (Consigliato)"
+
+#: orochi/static/js/orochi_symbols.js:413
+msgid "Linux Kernel Banner (Required for raw BTF)"
+msgstr "Banner kernel Linux (Obbligatorio per BTF grezzo)"
+
+#: orochi/static/js/orochi_symbols.js:424
+msgid "Generate BTF ISF"
+msgstr "Genera ISF BTF"
+
+#: orochi/static/js/orochi_symbols.js:439
+msgid "Queueing btf2json..."
+msgstr "Accodamento btf2json..."
+
+#: orochi/static/js/orochi_symbols.js:452
+msgid "BTF ISF Generation Queued"
+msgstr "Generazione ISF BTF accodata"
+
+#: orochi/static/js/orochi_symbols.js:453
+msgid "btf2json task queued on Dask worker."
+msgstr "Task btf2json accodato su worker Dask."
+
+#: orochi/static/js/orochi_symbols.js:459
+msgid "Failed to queue btf2json task."
+msgstr "Impossibile accodare il task btf2json."
+
+#: orochi/static/js/orochi_symbols.js:475
+msgid "Symbols deleted!"
+msgstr "Simboli eliminati!"
+
+#: orochi/static/js/orochi_symbols.js:487
+msgid "Syncing Workers..."
+msgstr "Sincronizzazione worker..."
+
+#: orochi/static/js/orochi_symbols.js:494
+msgid "Workers Synchronized!"
+msgstr "Worker sincronizzati!"
+
+#: orochi/static/js/orochi_symbols.js:499
+msgid "Failed to sync workers"
+msgstr "Impossibile sincronizzare i worker"
+
+#: orochi/static/js/orochi_symbols.js:500
+msgid "Sync Error!"
+msgstr "Errore di sincronizzazione!"
+
+#: orochi/static/js/orochi_ui.js:45
 msgid "Light Mode"
 msgstr "Modalità chiara"
 
-#: orochi/static/js/orochi_ui.js:36
+#: orochi/static/js/orochi_ui.js:45
 msgid "Dark Mode"
 msgstr "Modalità scura"
+
+#: orochi/static/js/orochi_ui.js:129
+msgid "Hide password"
+msgstr "Nascondi password"
+
+#: orochi/static/js/orochi_ui.js:129
+msgid "Show password"
+msgstr "Mostra password"
+
+#: orochi/static/js/orochi_ui.js:171 orochi/static/js/orochi_workbench.js:1089
+msgid "Loading..."
+msgstr "Caricamento..."
+
+#: orochi/static/js/orochi_ui.js:183 orochi/static/js/orochi_workbench.js:1215
+msgid "Are you sure?"
+msgstr "Sei sicuro?"
+
+#: orochi/static/js/orochi_ui.js:183
+msgid "Please confirm"
+msgstr "Conferma operazione"
+
+#: orochi/static/js/orochi_ui.js:187
+msgid "Yes, continue"
+msgstr "Sì, continua"
+
+#: orochi/static/js/orochi_ui.js:187
+msgid "Confirm"
+msgstr "Conferma"
+
+#: orochi/static/js/orochi_ui.js:227
+msgid "You do not have permission to perform this action."
+msgstr "Non disponi dei permessi necessari per eseguire questa azione."
+
+#: orochi/static/js/orochi_ui.js:229
+msgid "The requested resource was not found."
+msgstr "La risorsa richiesta non è stata trovata."
+
+#: orochi/static/js/orochi_ui.js:230
+msgid "Request failed (HTTP %(status)s). Please try again."
+msgstr "Richiesta non riuscita (HTTP %(status)s). Riprova."
+
+#: orochi/static/js/orochi_ui.js:230 orochi/static/js/orochi_workflow_run.js:15
+#: orochi/static/js/orochi_workflow_run.js:18
+msgid "error"
+msgstr "errore"
+
+#: orochi/static/js/orochi_ui.js:231
+msgid "Unable to load content"
+msgstr "Impossibile caricare il contenuto"
+
+#: orochi/static/js/orochi_ui.js:238
+msgid "Network error"
+msgstr "Errore di rete"
+
+#: orochi/static/js/orochi_ui.js:238
+msgid "Could not reach the server. Check your connection and try again."
+msgstr "Impossibile raggiungere il server. Controlla la connessione e riprova."
+
+#: orochi/static/js/orochi_workbench.js:153
+msgid "Done"
+msgstr "Fatto"
+
+#: orochi/static/js/orochi_workbench.js:168
+msgid ""
+"<strong>2 Dumps Selected (Host: %(host)s):</strong> Inspect chronological "
+"changes (processes, injected code, network) with <strong>Temporal Diff</"
+"strong>."
+msgstr ""
+"<strong>2 Dump Selezionati (Host: %(host)s):</strong> Esamina le modifiche "
+"cronologiche (processi, codice iniettato, rete) con <strong>Diff Temporale</"
+"strong>."
+
+#: orochi/static/js/orochi_workbench.js:171
+msgid "Open Temporal Diff"
+msgstr "Apri Diff Temporale"
+
+#: orochi/static/js/orochi_workbench.js:279
+msgid "Integrity check"
+msgstr "Verifica integrità"
+
+#: orochi/static/js/orochi_workbench.js:280
+msgid "Integrity check finished."
+msgstr "Verifica integrità completata."
+
+#: orochi/static/js/orochi_workbench.js:280
+msgid "Integrity check failed."
+msgstr "Verifica integrità non riuscita."
+
+#: orochi/static/js/orochi_workbench.js:285
+msgid "Symbols reloaded."
+msgstr "Simboli ricaricati."
+
+#: orochi/static/js/orochi_workbench.js:293
+msgid "Dump processing restarted."
+msgstr "Elaborazione del dump riavviata."
+
+#: orochi/static/js/orochi_workbench.js:295
+msgid "Retry failed."
+msgstr "Nuovo tentativo non riuscito."
+
+#: orochi/static/js/orochi_workbench.js:312
+msgid "Processing Dump..."
+msgstr "Elaborazione Dump in corso..."
+
+#: orochi/static/js/orochi_workbench.js:313
+msgid ""
+"The dump information is currently being processed. Please wait a moment and "
+"try again."
+msgstr ""
+"Le informazioni del dump sono attualmente in fase di elaborazione. Attendi "
+"un momento e riprova."
+
+#: orochi/static/js/orochi_workbench.js:422
+#: orochi/static/js/orochi_workbench.js:427
+msgid "VirusTotal Report"
+msgstr "Report VirusTotal"
+
+#: orochi/static/js/orochi_workbench.js:447
+#: orochi/static/js/orochi_workbench.js:452
+msgid "MaxMind Report"
+msgstr "Report MaxMind"
+
+#: orochi/static/js/orochi_workbench.js:502
+msgid "Plugin results!"
+msgstr "Risultati plugin!"
+
+#: orochi/static/js/orochi_workbench.js:503
+msgid "Error showing plugin results."
+msgstr "Errore nella visualizzazione dei risultati del plugin."
+
+#: orochi/static/js/orochi_workbench.js:567
+msgid "Open Process 360° Dossier (PID %(pid)s)"
+msgstr "Apri Dossier 360° Processo (PID %(pid)s)"
+
+#: orochi/static/js/orochi_workbench.js:623
+msgid "Export all rows to CSV"
+msgstr "Esporta tutte le righe in CSV"
+
+#: orochi/static/js/orochi_workbench.js:629
+msgid "Export all rows to Excel (XLSX)"
+msgstr "Esporta tutte le righe in Excel (XLSX)"
+
+#: orochi/static/js/orochi_workbench.js:635
+msgid "Export all rows to JSON"
+msgstr "Esporta tutte le righe in JSON"
+
+#: orochi/static/js/orochi_workbench.js:641
+msgid "Export all rows to XML"
+msgstr "Esporta tutte le righe in XML"
+
+#: orochi/static/js/orochi_workbench.js:645
+msgid "History"
+msgstr "Cronologia"
+
+#: orochi/static/js/orochi_workbench.js:647
+msgid "Previous runs of this plugin: who, when, versions, archived rows"
+msgstr ""
+"Esecuzioni precedenti di questo plugin: autore, data/ora, versioni, righe "
+"archiviate"
+
+#: orochi/static/js/orochi_workbench.js:666
+msgid "No data available in table"
+msgstr "Nessun dato disponibile nella tabella"
+
+#: orochi/static/js/orochi_workbench.js:666
+msgid "Run a plugin or adjust your filters to view results."
+msgstr "Esegui un plugin o modifica i filtri per visualizzare i risultati."
+
+#: orochi/static/js/orochi_workbench.js:667
+msgid "No matching records found"
+msgstr "Nessun record corrispondente trovato"
+
+#: orochi/static/js/orochi_workbench.js:667
+msgid "Try refining your search query."
+msgstr "Prova a perfezionare i criteri di ricerca."
+
+#: orochi/static/js/orochi_workbench.js:690
+msgid "Filter %(column)s..."
+msgstr "Filtra %(column)s..."
+
+#: orochi/static/js/orochi_workbench.js:762
+msgid "Unlinked Only"
+msgstr "Solo Scollegati"
+
+#: orochi/static/js/orochi_workbench.js:793
+msgid "No dumps!"
+msgstr "Nessun dump!"
+
+#: orochi/static/js/orochi_workbench.js:882
+msgid "Temporal diff for host \"%(host)s\" (T1 vs T2)"
+msgstr "Diff temporale per host \"%(host)s\" (T1 vs T2)"
+
+#: orochi/static/js/orochi_workbench.js:886
+msgid "Temporal diff disabled: dumps have no host assigned"
+msgstr "Diff temporale disabilitato: i dump non hanno alcun host assegnato"
+
+#: orochi/static/js/orochi_workbench.js:888
+msgid ""
+"Temporal diff disabled: dumps are not from the same host (one dump has no "
+"host)"
+msgstr ""
+"Diff temporale disabilitato: i dump non appartengono allo stesso host (un "
+"dump non ha host)"
+
+#: orochi/static/js/orochi_workbench.js:890
+msgid ""
+"Temporal diff disabled: dumps are from different hosts (\"%(host1)s\" vs "
+"\"%(host2)s\")"
+msgstr ""
+"Diff temporale disabilitato: i dump appartengono a host diversi "
+"(\"%(host1)s\" vs \"%(host2)s\")"
+
+#: orochi/static/js/orochi_workbench.js:896
+msgid "Temporal diff requires exactly 2 dumps from the same host"
+msgstr "Il diff temporale richiede esattamente 2 dump dello stesso host"
+
+#: orochi/static/js/orochi_workbench.js:950
+#: orochi/static/js/orochi_workbench.js:954
+msgid "Plugin resubmit!"
+msgstr "Riesecuzione plugin!"
+
+#: orochi/static/js/orochi_workbench.js:954
+#: orochi/static/js/orochi_workbench.js:1058
+msgid "Error during submission."
+msgstr "Errore durante l'invio."
+
+#: orochi/static/js/orochi_workbench.js:1058
+msgid "Index creation error!"
+msgstr "Errore creazione dump!"
+
+#: orochi/static/js/orochi_workbench.js:1096
+#: orochi/static/js/orochi_workbench.js:1101
+msgid "Symbol download"
+msgstr "Download simboli"
+
+#: orochi/static/js/orochi_workbench.js:1100
+msgid "Symbol download failed."
+msgstr "Download dei simboli non riuscito."
+
+#: orochi/static/js/orochi_workbench.js:1147
+msgid "Index updated!"
+msgstr "Dump aggiornato!"
+
+#: orochi/static/js/orochi_workbench.js:1147
+msgid "Index updated successfully!"
+msgstr "Dump aggiornato con successo!"
+
+#: orochi/static/js/orochi_workbench.js:1151
+msgid "Index update!"
+msgstr "Aggiornamento dump!"
+
+#: orochi/static/js/orochi_workbench.js:1151
+msgid "Error in index update!"
+msgstr "Errore durante l'aggiornamento del dump!"
+
+#: orochi/static/js/orochi_workbench.js:1160
+msgid "Delete this dump?"
+msgstr "Eliminare questo dump?"
+
+#: orochi/static/js/orochi_workbench.js:1161
+msgid ""
+"It is moved to the recycle bin with its files and results, and can be "
+"restored until it is purged."
+msgstr ""
+"Verrà spostato nel cestino con i suoi file e risultati e potrà essere "
+"ripristinato fino all'eliminazione definitiva."
+
+#: orochi/static/js/orochi_workbench.js:1164
+msgid "Move to recycle bin"
+msgstr "Sposta nel cestino"
+
+#: orochi/static/js/orochi_workbench.js:1177
+#: orochi/static/js/orochi_workbench.js:1181
+msgid "Index delete!"
+msgstr "Eliminazione dump!"
+
+#: orochi/static/js/orochi_workbench.js:1180
+msgid "Failed to delete index."
+msgstr "Impossibile eliminare il dump."
+
+#: orochi/static/js/orochi_workbench.js:1218
+msgid "Yes, export it!"
+msgstr "Sì, esporta!"
+
+#: orochi/static/js/orochi_workbench.js:1232
+#: orochi/static/js/orochi_workbench.js:1236
+msgid "MISP Export!"
+msgstr "Esportazione MISP!"
+
+#: orochi/static/js/orochi_workbench.js:1232
+msgid "Export completed successfully."
+msgstr "Esportazione completata con successo."
+
+#: orochi/static/js/orochi_workbench.js:1235
+msgid "MISP export failed."
+msgstr "Esportazione MISP non riuscita."
+
+#: orochi/static/js/orochi_workflow_editor.js:31
+msgid "equals"
+msgstr "è uguale a"
+
+#: orochi/static/js/orochi_workflow_editor.js:31
+msgid "does not equal"
+msgstr "è diverso da"
+
+#: orochi/static/js/orochi_workflow_editor.js:31
+msgid "contains"
+msgstr "contiene"
+
+#: orochi/static/js/orochi_workflow_editor.js:31
+msgid "matches regex"
+msgstr "corrisponde alla regex"
+
+#: orochi/static/js/orochi_workflow_editor.js:32
+msgid "greater than"
+msgstr "maggiore di"
+
+#: orochi/static/js/orochi_workflow_editor.js:32
+msgid "less than"
+msgstr "minore di"
+
+#: orochi/static/js/orochi_workflow_editor.js:36
+msgid "High/Critical triage findings"
+msgstr "Finding di triage Alti/Critici"
+
+#: orochi/static/js/orochi_workflow_editor.js:37
+msgid "Malicious IOCs"
+msgstr "IOC malevoli"
+
+#: orochi/static/js/orochi_workflow_editor.js:37
+msgid "Operating system"
+msgstr "Sistema operativo"
+
+#: orochi/static/js/orochi_workflow_editor.js:113
+msgid "When the playbook is launched"
+msgstr "Quando il playbook viene avviato"
+
+#: orochi/static/js/orochi_workflow_editor.js:115
+msgid "choose plugins"
+msgstr "scegli plugin"
+
+#: orochi/static/js/orochi_workflow_editor.js:116
+msgid "(%(param)s ← filtered values)"
+msgstr "(%(param)s ← valori filtrati)"
+
+#: orochi/static/js/orochi_workflow_editor.js:117
+msgid "%(plugin)s has ≥ %(rows)s row(s)"
+msgstr "%(plugin)s ha ≥ %(rows)s riga/e"
+
+#: orochi/static/js/orochi_workflow_editor.js:117
+#: orochi/static/js/orochi_workflow_editor.js:118
+msgid "plugin?"
+msgstr "plugin?"
+
+#: orochi/static/js/orochi_workflow_editor.js:118
+msgid "column?"
+msgstr "colonna?"
+
+#: orochi/static/js/orochi_workflow_editor.js:119
+msgid "metric?"
+msgstr "metrica?"
+
+#: orochi/static/js/orochi_workflow_editor.js:120
+msgid "Re-evaluate triage and risk score"
+msgstr "Rivaluta triage e punteggio di rischio"
+
+#: orochi/static/js/orochi_workflow_editor.js:121
+msgid "Enrich the dump's indicators"
+msgstr "Arricchisci gli indicatori del dump"
+
+#: orochi/static/js/orochi_workflow_editor.js:122
+msgid "Notify me"
+msgstr "Avvisami"
+
+#: orochi/static/js/orochi_workflow_editor.js:163
+msgid "Workflow step reached"
+msgstr "Passaggio del workflow raggiunto"
+
+#: orochi/static/js/orochi_workflow_editor.js:232
+msgid ""
+"Select a block to configure it. Connect the output of a block to the input "
+"of the next one; conditions have a <b>yes</b> and a <b>no</b> output."
+msgstr "Seleziona un blocco per configurarlo. Collega l'uscita di un blocco all'ingresso del successivo; le condizioni hanno un'uscita <b>sì</b> e una <b>no</b>."
+
+#: orochi/static/js/orochi_workflow_editor.js:263
+msgid "Plugins"
+msgstr "Plugin"
+
+#: orochi/static/js/orochi_workflow_editor.js:264
+msgid ""
+"Ctrl/Cmd-click to pick several. The next block runs when all of them have "
+"finished."
+msgstr "Ctrl/Cmd-clic per selezionarne più di uno. Il blocco successivo viene eseguito al termine di tutti."
+
+#: orochi/static/js/orochi_workflow_editor.js:265
+msgid "Parameter from filtered values"
+msgstr "Parametro dai valori filtrati"
+
+#: orochi/static/js/orochi_workflow_editor.js:265
+msgid "e.g. pid"
+msgstr "es. pid"
+
+#: orochi/static/js/orochi_workflow_editor.js:266
+msgid ""
+"Passes the values kept by an earlier Filter block as this plugin parameter "
+"(re-runs the plugins)."
+msgstr "Passa i valori mantenuti da un blocco Filtro precedente come parametro di questo plugin (riesegue i plugin)."
+
+#: orochi/static/js/orochi_workflow_editor.js:267
+msgid "Re-run completed plugins"
+msgstr "Riesegui plugin completati"
+
+#: orochi/static/js/orochi_workflow_editor.js:270
+msgid "If the plugin is still running, the block waits for it."
+msgstr "Se il plugin è ancora in esecuzione, il blocco attende il completamento."
+
+#: orochi/static/js/orochi_workflow_editor.js:272
+msgid "Minimum rows"
+msgstr "Righe minime"
+
+#: orochi/static/js/orochi_workflow_editor.js:274
+msgid "Column"
+msgstr "Colonna"
+
+#: orochi/static/js/orochi_workflow_editor.js:274
+msgid "e.g. PID, Process"
+msgstr "es. PID, Process"
+
+#: orochi/static/js/orochi_workflow_editor.js:275
+#: orochi/static/js/orochi_workflow_editor.js:281
+msgid "Operator"
+msgstr "Operatore"
+
+#: orochi/static/js/orochi_workflow_editor.js:276
+#: orochi/static/js/orochi_workflow_editor.js:282
+msgid "Value"
+msgstr "Valore"
+
+#: orochi/static/js/orochi_workflow_editor.js:277
+msgid ""
+"Yes when at least one row matches; its distinct column values (max 20) go to "
+"the next blocks."
+msgstr "Sì quando almeno una riga corrisponde; i valori distinti della colonna (max 20) vengono passati ai blocchi successivi."
+
+#: orochi/static/js/orochi_workflow_editor.js:280
+msgid "Compare"
+msgstr "Confronta"
+
+#: orochi/static/js/orochi_workflow_editor.js:284
+msgid "Message"
+msgstr "Messaggio"
+
+#: orochi/static/js/orochi_workflow_editor.js:285
+msgid "Sent to whoever launched the playbook, with the filtered values if any."
+msgstr "Inviato a chi ha avviato il playbook, con gli eventuali valori filtrati."
+
+#: orochi/static/js/orochi_workflow_editor.js:287
+msgid "No settings."
+msgstr "Nessuna impostazione."
+
+#: orochi/static/js/orochi_workflow_editor.js:291
+msgid "Remove block"
+msgstr "Rimuovi blocco"
+
+#: orochi/static/js/orochi_workflow_editor.js:365
+msgid "Workflow"
+msgstr "Workflow"
+
+#: orochi/static/js/orochi_workflow_editor.js:365
+msgid "(copy)"
+msgstr "(copia)"
+
+#: orochi/static/js/orochi_workflow_editor.js:417
+msgid "The workflow is valid."
+msgstr "Il workflow è valido."
+
+#: orochi/static/js/orochi_workflow_editor.js:449
+msgid "Validation failed."
+msgstr "Convalida non riuscita."
+
+#: orochi/static/js/orochi_workflow_editor.js:452
+msgid "Validation request failed."
+msgstr "Richiesta di convalida non riuscita."
+
+#: orochi/static/js/orochi_workflow_editor.js:461
+msgid "Give the playbook a name."
+msgstr "Assegna un nome al playbook."
+
+#: orochi/static/js/orochi_workflow_editor.js:474
+msgid "Save failed."
+msgstr "Salvataggio non riuscito."
+
+#: orochi/static/js/orochi_workflow_editor.js:475
+msgid "Saved."
+msgstr "Salvato."
+
+#: orochi/static/js/orochi_workflow_editor.js:484
+msgid "Save request failed."
+msgstr "Richiesta di salvataggio non riuscita."
+
+#: orochi/static/js/orochi_workflow_run.js:15
+msgid "not reached"
+msgstr "non raggiunto"
+
+#: orochi/static/js/orochi_workflow_run.js:15
+msgid "waiting"
+msgstr "in attesa"
+
+#: orochi/static/js/orochi_workflow_run.js:15
+#: orochi/static/js/orochi_workflow_run.js:18
+msgid "done"
+msgstr "completato"
+
+#: orochi/static/js/orochi_workflow_run.js:15
+msgid "yes"
+msgstr "sì"
+
+#: orochi/static/js/orochi_workflow_run.js:15
+msgid "no"
+msgstr "no"
+
+#: orochi/static/js/orochi_workflow_run.js:15
+#: orochi/static/js/orochi_workflow_run.js:18
+msgid "aborted"
+msgstr "interrotto"
+
+#: orochi/static/js/orochi_workflow_run.js:18
+msgid "running"
+msgstr "in esecuzione"

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load static custom_tags %}
+{% load static custom_tags i18n %}
 
-{% block title %}Interactive Process Tree - {{ dump.name }} - Orochi{% endblock title %}
+{% block title %}{% trans "Interactive Process Tree" %} - {{ dump.name }} - Orochi{% endblock title %}
 
 {% block content %}
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24">
@@ -24,7 +24,7 @@
                 <li aria-current="page">
                     <div class="flex items-center gap-1.5">
                         <i class="fa-solid fa-chevron-right text-[10px] text-zinc-400"></i>
-                        <span class="font-bold text-emerald-600 dark:text-emerald-400">Process Tree</span>
+                        <span class="font-bold text-emerald-600 dark:text-emerald-400">{% trans "Process Tree" %}</span>
                     </div>
                 </li>
             </ol>
@@ -33,27 +33,27 @@
         <div class="flex items-center gap-2">
             <a href="{% url 'website:dump_network' dump.index %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs">
                 <i class="fa-solid fa-network-wired text-cyan-500"></i>
-                <span>Network Graph</span>
+                <span>{% trans "Network Graph" %}</span>
             </a>
             <a href="{% url 'website:dump_iocs' dump.index %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs">
                 <i class="fa-solid fa-crosshairs text-rose-500"></i>
-                <span>IOC Hub</span>
+                <span>{% trans "IOC Hub" %}</span>
             </a>
             <a href="{% url 'website:dump_triage' dump.index %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs">
                 <i class="fa-solid fa-shield-virus text-rose-500"></i>
-                <span>Triage & Risk</span>
+                <span>{% trans "Triage & Risk" %}</span>
             </a>
             <a href="{% url 'website:dump_secrets' dump.index %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs">
                 <i class="fa-solid fa-key text-amber-500"></i>
-                <span>Secrets Hub</span>
+                <span>{% trans "Secrets Hub" %}</span>
             </a>
             <a href="{% url 'website:dump_narrative' dump.index %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs">
                 <i class="fa-solid fa-wand-magic-sparkles text-purple-500"></i>
-                <span>AI Narrative</span>
+                <span>{% trans "AI Narrative" %}</span>
             </a>
             <a href="{% url 'website:index' %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs">
                 <i class="fa-solid fa-arrow-left"></i>
-                <span>Back to Workbench</span>
+                <span>{% trans "Back to Workbench" %}</span>
             </a>
         </div>
     </div>

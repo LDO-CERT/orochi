@@ -1,4 +1,4 @@
-{% load custom_tags %}
+{% load custom_tags i18n %}
 <div class="p-6 sm:p-7 {% if not is_standalone %}max-h-[88vh]{% endif %} flex flex-col font-sans">
     <!-- Header -->
     <div class="flex items-center justify-between pb-4 border-b border-zinc-200 dark:border-zinc-700/80 mb-4 shrink-0">
@@ -8,13 +8,13 @@
             </div>
             <div>
                 <div class="flex items-center gap-2">
-                    <h3 class="text-base font-bold text-zinc-900 dark:text-white tracking-tight">AI Forensic Triage Narrative</h3>
+                    <h3 class="text-base font-bold text-zinc-900 dark:text-white tracking-tight">{% trans "AI Forensic Triage Narrative" %}</h3>
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                         Ollama
                     </span>
                 </div>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Memory Dump: <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ dump.name }}</span> ({{ dump.operating_system }}) &bull; First-pass structured summary with forensic row citations
+                    {% blocktrans with dump_name=dump.name dump_os=dump.operating_system %}Memory Dump: <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ dump_name }}</span> ({{ dump_os }}) &bull; First-pass structured summary with forensic row citations{% endblocktrans %}
                 </p>
             </div>
         </div>
@@ -22,7 +22,7 @@
         <div class="flex items-center gap-2">
             {% if is_standalone %}
             <a href="{% url 'website:index' %}"
-               title="Back to Workbench"
+               title="{% trans 'Back to Workbench' %}"
                class="h-9 w-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
                 <i class="fa-solid fa-arrow-left text-base"></i>
             </a>
@@ -41,7 +41,7 @@
     <div class="p-3.5 mb-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2.5">
         <i class="fa-solid fa-circle-exclamation text-rose-500 mt-0.5 shrink-0"></i>
         <div>
-            <div class="font-bold">Error communicating with local Ollama:</div>
+            <div class="font-bold">{% trans "Error communicating with local Ollama:" %}</div>
             <div class="mt-0.5 font-mono text-[11px]">{{ error }}</div>
         </div>
     </div>
@@ -52,18 +52,18 @@
         <div class="flex items-center gap-4 flex-wrap">
             <div class="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
                 <i class="fa-solid fa-server text-blue-500"></i>
-                <span class="text-zinc-500 dark:text-zinc-400">Engine:</span>
+                <span class="text-zinc-500 dark:text-zinc-400">{% trans "Engine:" %}</span>
                 <span class="font-semibold">{{ current_model }}</span>
             </div>
             {% if narrative %}
-            <div class="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300" title="Full SHA-256: {{ narrative.evidence_hash }}">
+            <div class="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300" title="{% blocktrans with hash=narrative.evidence_hash %}Full SHA-256: {{ hash }}{% endblocktrans %}">
                 <i class="fa-solid fa-fingerprint text-purple-500"></i>
-                <span class="text-zinc-500 dark:text-zinc-400">Evidence SHA-256:</span>
+                <span class="text-zinc-500 dark:text-zinc-400">{% trans "Evidence SHA-256:" %}</span>
                 <code class="font-mono text-[11px] text-zinc-800 dark:text-zinc-200 bg-zinc-200/60 dark:bg-zinc-700/60 px-1 py-0.5 rounded">{{ narrative.evidence_hash|truncatechars:18 }}</code>
             </div>
             <div class="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
                 <i class="fa-solid fa-clock text-amber-500"></i>
-                <span class="text-zinc-500 dark:text-zinc-400">Generated:</span>
+                <span class="text-zinc-500 dark:text-zinc-400">{% trans "Generated:" %}</span>
                 <span>{{ narrative.created_at|date:"Y-m-d H:i:s" }} UTC</span>
             </div>
             {% endif %}
@@ -71,7 +71,7 @@
 
         <div class="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium text-[11px]">
             <i class="fa-solid fa-shield-halved"></i>
-            <span title="Ollama endpoint configured in Admin › Services">Ollama: {{ ollama_host }}</span>
+            <span title="{% trans 'Ollama endpoint configured in Admin › Services' %}">Ollama: {{ ollama_host }}</span>
         </div>
     </div>
 
@@ -84,20 +84,20 @@
         <div class="p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300 text-xs flex items-center justify-between gap-3">
             <div class="flex items-center gap-2">
                 <i class="fa-solid fa-circle-check text-emerald-600 dark:text-emerald-400 text-sm shrink-0"></i>
-                <span><strong>Automatic check passed:</strong> every PID, memory offset, IP address and hash quoted in the narrative is present in the source evidence, and offsets are quoted next to the PID they belong to. Other claims and conclusions are not checked.</span>
+                <span>{% blocktrans %}<strong>Automatic check passed:</strong> every PID, memory offset, IP address and hash quoted in the narrative is present in the source evidence, and offsets are quoted next to the PID they belong to. Other claims and conclusions are not checked.{% endblocktrans %}</span>
             </div>
             <span class="px-2 py-0.5 rounded-md font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-200 text-[11px]">
-                {{ narrative.citations|length }} Cited Artifacts
+                {% blocktrans count counter=narrative.citations|length %}{{ counter }} Cited Artifact{% plural %}{{ counter }} Cited Artifacts{% endblocktrans %}
             </span>
         </div>
         {% else %}
         <div class="p-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-xs flex items-center justify-between gap-3">
             <div class="flex items-center gap-2">
                 <i class="fa-solid fa-triangle-exclamation text-amber-600 dark:text-amber-400 text-sm shrink-0"></i>
-                <span><strong>Forensic Warning:</strong> the narrative quotes values that are not in the source evidence (highlighted with warning badges){% if narrative.hallucination_check.misattributed_offsets %} or attributes offsets to the wrong process: {{ narrative.hallucination_check.misattributed_offsets|join:", " }}{% endif %}. Verify claims before investigative action.</span>
+                <span>{% blocktrans %}<strong>Forensic Warning:</strong> the narrative quotes values that are not in the source evidence (highlighted with warning badges){% endblocktrans %}{% if narrative.hallucination_check.misattributed_offsets %} {% blocktrans with misattributed=narrative.hallucination_check.misattributed_offsets|join:", " %}or attributes offsets to the wrong process: {{ misattributed }}{% endblocktrans %}{% endif %}. {% trans "Verify claims before investigative action." %}</span>
             </div>
             <span class="px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/80 dark:text-amber-200 text-[11px]">
-                {% with hc=narrative.hallucination_check %}{{ hc.unverified_pids|length }} PIDs · {{ hc.unverified_offsets|length }} offsets · {{ hc.unverified_ips|length }} IPs · {{ hc.unverified_hashes|length }} hashes unverified{% endwith %}
+                {% with hc=narrative.hallucination_check %}{% blocktrans with pids=hc.unverified_pids|length offsets=hc.unverified_offsets|length ips=hc.unverified_ips|length hashes=hc.unverified_hashes|length %}{{ pids }} PIDs · {{ offsets }} offsets · {{ ips }} IPs · {{ hashes }} hashes unverified{% endblocktrans %}{% endwith %}
             </span>
         </div>
         {% endif %}
@@ -118,7 +118,7 @@
                     <div class="flex items-center justify-between pb-2 mb-3 border-b border-zinc-200 dark:border-zinc-700/60">
                         <div class="flex items-center gap-2">
                             <i class="fa-solid fa-bookmark text-blue-500 text-xs"></i>
-                            <h4 class="text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider">Cited Evidence Rows</h4>
+                            <h4 class="text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider">{% trans "Cited Evidence Rows" %}</h4>
                         </div>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
                             {{ narrative.citations|length }}
@@ -143,20 +143,20 @@
 
                             {% if cite.process %}
                             <div class="text-zinc-500 dark:text-zinc-400">
-                                Process: <code class="text-zinc-800 dark:text-zinc-200 font-mono">{{ cite.process }}</code>
+                                {% trans "Process:" %} <code class="text-zinc-800 dark:text-zinc-200 font-mono">{{ cite.process }}</code>
                                 {% if cite.pid %}(PID: {{ cite.pid }}){% endif %}
                             </div>
                             {% endif %}
 
                             {% if cite.offset and cite.offset != 'N/A' %}
                             <div class="text-zinc-500 dark:text-zinc-400">
-                                Offset: <code class="text-zinc-800 dark:text-zinc-200 font-mono">{{ cite.offset }}</code>
+                                {% trans "Offset:" %} <code class="text-zinc-800 dark:text-zinc-200 font-mono">{{ cite.offset }}</code>
                             </div>
                             {% endif %}
 
                             {% if cite.masked_data %}
                             <div class="text-zinc-500 dark:text-zinc-400 truncate">
-                                Value: <code class="text-amber-700 dark:text-amber-300 font-mono text-[10px]">{{ cite.masked_data }}</code>
+                                {% trans "Value:" %} <code class="text-amber-700 dark:text-amber-300 font-mono text-[10px]">{{ cite.masked_data }}</code>
                             </div>
                             {% endif %}
 
@@ -171,18 +171,18 @@
                                 <a href="{% url 'website:dump_triage' dump.index %}"
                                    {% if not is_standalone %}hx-get="{% url 'website:dump_triage' dump.index %}" hx-target="#orochi-modal-content" hx-swap="innerHTML"{% endif %}
                                    class="inline-flex items-center gap-1 font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
-                                    <i class="fa-solid fa-shield-halved text-[9px]"></i> View in Triage
+                                    <i class="fa-solid fa-shield-halved text-[9px]"></i> {% trans "View in Triage" %}
                                 </a>
-                                <a href="{% url 'website:dump_triage' dump.index %}" target="_blank" title="Open in new tab" class="text-zinc-400 hover:text-rose-500 text-[10px] ml-0.5">
+                                <a href="{% url 'website:dump_triage' dump.index %}" target="_blank" title="{% trans 'Open in new tab' %}" class="text-zinc-400 hover:text-rose-500 text-[10px] ml-0.5">
                                     <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
                                 </a>
                                 {% elif cite.type == 'secret' %}
                                 <a href="{% url 'website:dump_secrets' dump.index %}"
                                    {% if not is_standalone %}hx-get="{% url 'website:dump_secrets' dump.index %}" hx-target="#orochi-modal-content" hx-swap="innerHTML"{% endif %}
                                    class="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer">
-                                    <i class="fa-solid fa-key text-[9px]"></i> View in Secrets
+                                    <i class="fa-solid fa-key text-[9px]"></i> {% trans "View in Secrets" %}
                                 </a>
-                                <a href="{% url 'website:dump_secrets' dump.index %}" target="_blank" title="Open in new tab" class="text-zinc-400 hover:text-amber-500 text-[10px] ml-0.5">
+                                <a href="{% url 'website:dump_secrets' dump.index %}" target="_blank" title="{% trans 'Open in new tab' %}" class="text-zinc-400 hover:text-amber-500 text-[10px] ml-0.5">
                                     <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
                                 </a>
                                 {% elif cite.type == 'value' and cite.plugin %}
@@ -195,7 +195,7 @@
                         {% endfor %}
                     </div>
                     {% else %}
-                    <p class="text-zinc-500 dark:text-zinc-400 text-xs italic">No specific row citations generated.</p>
+                    <p class="text-zinc-500 dark:text-zinc-400 text-xs italic">{% trans "No specific row citations generated." %}</p>
                     {% endif %}
                 </div>
             </div>
@@ -210,19 +210,19 @@
                 <i class="fa-solid fa-brain"></i>
             </div>
             <div>
-                <h4 class="text-sm font-bold text-zinc-900 dark:text-white">Generate First-Pass Forensic Triage Narrative</h4>
+                <h4 class="text-sm font-bold text-zinc-900 dark:text-white">{% trans "Generate First-Pass Forensic Triage Narrative" %}</h4>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-md mx-auto">
-                    Orochi will extract high-signal structured artifacts across processes, network sockets, injected memory regions, YARA secrets, and behavioral triage detections. The configured Ollama service will synthesize an executive triage report with forensic row citations.
+                    {% trans "Orochi will extract high-signal structured artifacts across processes, network sockets, injected memory regions, YARA secrets, and behavioral triage detections. The configured Ollama service will synthesize an executive triage report with forensic row citations." %}
                 </p>
             </div>
 
             <div class="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 text-left text-xs space-y-1.5 text-zinc-600 dark:text-zinc-300">
                 <div class="font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                    <i class="fa-solid fa-shield-check text-emerald-500"></i> Forensic Guardrails Guaranteed:
+                    <i class="fa-solid fa-shield-check text-emerald-500"></i> {% trans "Forensic Guardrails Guaranteed:" %}
                 </div>
-                <div>&bull; <strong>Your Ollama service</strong>: inference runs on the endpoint configured in Admin › Services (the bundled container by default).</div>
-                <div>&bull; <strong>Anti-Hallucination Layer</strong>: Algorithmic checks against genuine PIDs & offsets.</div>
-                <div>&bull; <strong>Row Citations</strong>: Every observation references the underlying Volatility result.</div>
+                <div>&bull; {% blocktrans %}<strong>Your Ollama service</strong>: inference runs on the endpoint configured in Admin › Services (the bundled container by default).{% endblocktrans %}</div>
+                <div>&bull; {% blocktrans %}<strong>Anti-Hallucination Layer</strong>: Algorithmic checks against genuine PIDs & offsets.{% endblocktrans %}</div>
+                <div>&bull; {% blocktrans %}<strong>Row Citations</strong>: Every observation references the underlying Volatility result.{% endblocktrans %}</div>
             </div>
         </div>
 
@@ -238,7 +238,7 @@
             {% csrf_token %}
 
             <div class="flex items-center gap-2">
-                <label for="model_select" class="text-xs font-semibold text-zinc-600 dark:text-zinc-400">Ollama Model:</label>
+                <label for="model_select" class="text-xs font-semibold text-zinc-600 dark:text-zinc-400">{% trans "Ollama Model:" %}</label>
                 <select name="model_name" id="model_select" class="text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 px-2.5 py-1.5 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 outline-none">
                     {% for m in available_models %}
                     <option value="{{ m }}" {% if m == current_model %}selected{% endif %}>{{ m }}</option>
@@ -250,18 +250,18 @@
             <button type="submit"
                     class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 active:bg-purple-800 transition-colors shadow-xs cursor-pointer">
                 <i class="fa-solid fa-wand-magic-sparkles"></i>
-                <span>{% if narrative %}Re-Generate Narrative{% else %}Generate Triage Narrative{% endif %}</span>
+                <span>{% if narrative %}{% trans "Re-Generate Narrative" %}{% else %}{% trans "Generate Triage Narrative" %}{% endif %}</span>
             </button>
             {% else %}
             <button type="button" disabled class="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 bg-zinc-200 dark:bg-zinc-700 opacity-60 cursor-not-allowed">
-                Read-Only Access
+                {% trans "Read-Only Access" %}
             </button>
             {% endif %}
 
             <!-- Loading Spinner Indicator -->
             <div id="ai-narrative-spinner" class="htmx-indicator flex items-center gap-2 text-xs text-purple-600 dark:text-purple-400 font-semibold">
                 <i class="fa-solid fa-spinner fa-spin"></i>
-                <span>Running local Ollama inference & forensic verification...</span>
+                <span>{% trans "Running local Ollama inference & forensic verification..." %}</span>
             </div>
         </form>
 
@@ -271,14 +271,14 @@
                download
                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-600 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 transition-colors cursor-pointer shadow-2xs">
                 <i class="fa-solid fa-file-arrow-down"></i>
-                <span>Export Markdown</span>
+                <span>{% trans "Export Markdown" %}</span>
             </a>
             {% endif %}
 
             <button type="button"
                     onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')"
                     class="px-3 py-2 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
-                Close
+                {% trans "Close" %}
             </button>
         </div>
     </div>

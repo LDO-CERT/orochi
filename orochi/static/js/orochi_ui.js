@@ -4,6 +4,15 @@
 
   var lastModalInvoker = null;
   var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+  var interpolate =
+    typeof window.interpolate === "function"
+      ? window.interpolate
+      : function (fmt, obj, named) {
+          if (!named) return fmt;
+          return fmt.replace(/%\(([^)]+)\)s/g, function (_, k) {
+            return obj[k];
+          });
+        };
 
   function applyStoredThemeFromStorage() {
     var stored = null;
@@ -117,7 +126,7 @@
       var show = input.type === "password";
       input.type = show ? "text" : "password";
       btn.setAttribute("aria-pressed", show ? "true" : "false");
-      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.setAttribute("aria-label", show ? gettext("Hide password") : gettext("Show password"));
       var icon = btn.querySelector("i, svg");
       if (icon) {
         icon.classList.toggle("fa-eye", !show);
@@ -159,7 +168,7 @@
           if (evt.detail.elt && evt.detail.target.contains(evt.detail.elt)) return;
           evt.detail.target.innerHTML =
             '<div class="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400">' +
-            '<i class="fas fa-spinner fa-spin mr-2"></i>Loading...</div>';
+            '<i class="fas fa-spinner fa-spin mr-2"></i>' + gettext("Loading...") + "</div>";
           window.openOrochiModal("max-w-2xl");
         }
       });
@@ -169,14 +178,14 @@
         var question = evt.detail && evt.detail.question;
         if (!question || typeof window.Swal === "undefined") return;
         evt.preventDefault();
-        var destructive = /delete|remove|purge|discard|reset|cancel all|revoke/i.test(question);
+        var destructive = /delete|remove|purge|discard|reset|cancel all|revoke|elimin|rimuov|svuot|scart|ripristin|annulla tutt|revoc|cancell/i.test(question);
         window.Swal.fire({
-          title: destructive ? "Are you sure?" : "Please confirm",
+          title: destructive ? gettext("Are you sure?") : gettext("Please confirm"),
           text: question,
           icon: destructive ? "warning" : "question",
           showCancelButton: true,
-          confirmButtonText: destructive ? "Yes, continue" : "Confirm",
-          cancelButtonText: "Cancel",
+          confirmButtonText: destructive ? gettext("Yes, continue") : gettext("Confirm"),
+          cancelButtonText: gettext("Cancel"),
           confirmButtonColor: destructive ? "#e11d48" : "#3b82f6",
           focusCancel: destructive
         }).then(function (result) {
@@ -203,7 +212,7 @@
           "</div>" +
           '<div class="px-6 py-4 border-t border-zinc-200 dark:border-zinc-700 flex justify-end">' +
           '<button type="button" data-modal-hide="modal-update" ' +
-          'class="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors">Close</button>' +
+          'class="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors">' + gettext("Close") + "</button>" +
           "</div>";
       }
 
@@ -215,18 +224,18 @@
         var reqPath = detail.requestConfig && detail.requestConfig.path ? detail.requestConfig.path : "";
         if (status === 404 && reqPath.indexOf("/info") !== -1) return;
         var msg = status === 403
-          ? "You do not have permission to perform this action."
+          ? gettext("You do not have permission to perform this action.")
           : status === 404
-            ? "The requested resource was not found."
-            : "Request failed (HTTP " + (status || "error") + "). Please try again.";
-        renderModalLoadError(target, "Unable to load content", msg);
+            ? gettext("The requested resource was not found.")
+            : interpolate(gettext("Request failed (HTTP %(status)s). Please try again."), { status: status || gettext("error") }, true);
+        renderModalLoadError(target, gettext("Unable to load content"), msg);
       });
 
       document.body.addEventListener("htmx:sendError", function (evt) {
         var detail = evt.detail || {};
         var target = detail.target;
         if (!target || target.id !== "orochi-modal-content") return;
-        renderModalLoadError(target, "Network error", "Could not reach the server. Check your connection and try again.");
+        renderModalLoadError(target, gettext("Network error"), gettext("Could not reach the server. Check your connection and try again."));
       });
     }
 

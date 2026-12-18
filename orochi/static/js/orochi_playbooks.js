@@ -1,6 +1,15 @@
 // Playbooks page: create/edit modal, plugin checklist and card filters.
 // Plugin names/comments come from the DB (json_script) and are only ever set as text or attributes.
 (function () {
+const gettext = typeof window.gettext === 'function' ? window.gettext : function (s) { return s; };
+const interpolate = typeof window.interpolate === 'function'
+  ? window.interpolate
+  : function (fmt, obj, named) {
+      if (named) return fmt.replace(/%\(\w+\)s/g, function (m) { return String(obj[m.slice(2, -2)]); });
+      let i = 0;
+      return fmt.replace(/%s/g, function () { return String(obj[i++]); });
+    };
+
 const PLUGINS_BY_OS = (function () {
   const el = document.getElementById('playbook-plugins-by-os');
   try { return el ? JSON.parse(el.textContent) : {}; } catch (e) { return {}; }
@@ -127,8 +136,8 @@ document.addEventListener('DOMContentLoaded', function() {
     btnCreate.addEventListener('click', function() {
       document.getElementById('form-action').value = 'create';
       document.getElementById('form-playbook-id').value = '';
-      document.getElementById('modal-title').textContent = 'Create New Custom Playbook';
-      document.getElementById('modal-submit-label').textContent = 'Create Playbook';
+      document.getElementById('modal-title').textContent = gettext('Create New Custom Playbook');
+      document.getElementById('modal-submit-label').textContent = gettext('Create Playbook');
       document.getElementById('modal-submit-icon').className = 'fa-solid fa-plus text-xs';
 
       document.getElementById('playbook-name-input').value = '';
@@ -159,8 +168,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
       document.getElementById('form-action').value = 'edit';
       document.getElementById('form-playbook-id').value = id;
-      document.getElementById('modal-title').textContent = 'Edit Custom Playbook';
-      document.getElementById('modal-submit-label').textContent = 'Save Changes';
+      document.getElementById('modal-title').textContent = gettext('Edit Custom Playbook');
+      document.getElementById('modal-submit-label').textContent = gettext('Save Changes');
       document.getElementById('modal-submit-icon').className = 'fa-solid fa-floppy-disk text-xs';
 
       document.getElementById('playbook-name-input').value = name;
@@ -282,8 +291,8 @@ document.addEventListener('DOMContentLoaded', function() {
         e.preventDefault();
         if (typeof toast === 'function') {
           toast({
-            title: 'Plugins required',
-            content: 'Please select at least one Volatility plugin for this playbook.',
+            title: gettext('Plugins required'),
+            content: gettext('Please select at least one Volatility plugin for this playbook.'),
             type: 'warning'
           });
         }
@@ -300,11 +309,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function summary(report) {
     const c = report.created;
-    const parts = [`${c.playbooks} playbook(s)`, `${c.watchlists} watchlist(s)`];
-    if (c.hunting_rules || c.suppressions) parts.push(`${c.hunting_rules} hunting rule(s)`, `${c.suppressions} suppression(s)`);
+    const parts = [
+      interpolate(gettext('%(count)s playbook(s)'), { count: c.playbooks }, true),
+      interpolate(gettext('%(count)s watchlist(s)'), { count: c.watchlists }, true),
+    ];
+    if (c.hunting_rules || c.suppressions) {
+      parts.push(
+        interpolate(gettext('%(count)s hunting rule(s)'), { count: c.hunting_rules }, true),
+        interpolate(gettext('%(count)s suppression(s)'), { count: c.suppressions }, true)
+      );
+    }
     let text = parts.join(', ');
-    if (report.skipped.length) text += `\nSkipped: ${report.skipped.join('; ')}`;
-    if (report.errors.length) text += `\nRejected: ${report.errors.join('; ')}`;
+    if (report.skipped.length) text += '\n' + interpolate(gettext('Skipped: %(items)s'), { items: report.skipped.join('; ') }, true);
+    if (report.errors.length) text += '\n' + interpolate(gettext('Rejected: %(items)s'), { items: report.errors.join('; ') }, true);
     return text;
   }
 
@@ -320,6 +337,14 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   input.addEventListener('change', async function () {
+    const gettext = typeof window.gettext === 'function' ? window.gettext : function (s) { return s; };
+    const interpolate = typeof window.interpolate === 'function'
+      ? window.interpolate
+      : function (fmt, obj, named) {
+          if (named) return fmt.replace(/%\(\w+\)s/g, function (m) { return String(obj[m.slice(2, -2)]); });
+          let i = 0;
+          return fmt.replace(/%s/g, function () { return String(obj[i++]); });
+        };
     const file = input.files && input.files[0];
     input.value = '';
     if (!file) return;
@@ -328,15 +353,15 @@ document.addEventListener('DOMContentLoaded', function() {
       const preview = await send(pack, true);
       const c = preview.created;
       if (!(c.playbooks || c.watchlists || c.hunting_rules || c.suppressions)) {
-        window.alert(`Nothing to import from ${file.name}.\n\n${summary(preview)}`);
+        window.alert(interpolate(gettext('Nothing to import from %(name)s.\n\n%(summary)s'), { name: file.name, summary: summary(preview) }, true));
         return;
       }
-      if (!window.confirm(`Import ${file.name}?\n\nWill create: ${summary(preview)}`)) return;
+      if (!window.confirm(interpolate(gettext('Import %(name)s?\n\nWill create: %(summary)s'), { name: file.name, summary: summary(preview) }, true))) return;
       const report = await send(pack, false);
-      window.alert(`Imported: ${summary(report)}`);
+      window.alert(interpolate(gettext('Imported: %(summary)s'), { summary: summary(report) }, true));
       window.location.reload();
     } catch (err) {
-      window.alert(`Automation pack not imported: ${err.message}`);
+      window.alert(interpolate(gettext('Automation pack not imported: %(error)s'), { error: err.message }, true));
     }
   });
 })();
