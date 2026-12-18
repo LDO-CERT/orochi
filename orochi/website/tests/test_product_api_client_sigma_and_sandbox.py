@@ -157,6 +157,19 @@ def test_python_client_paths_resolve_to_real_api_routes(tmp_path):
     c.export_dump_misp(idx, export_all_iocs=True)
     c.export_case_thehive(1)
     c.forward_case_siem(1)
+    # 0.4.0 plugin rows and CTF
+    c.get_plugin_rows(idx, "windows.pslist.PsList")
+    c.list_ctf_objectives(1)
+    c.create_ctf_objective(1, "Find C2", {"ImageFileName": "beacon.exe"})
+    c.set_ctf_objective_category(1, 2, 3)
+    c.delete_ctf_objective(1, 2)
+    c.list_ctf_categories(1)
+    c.create_ctf_category(1, "Network")
+    c.rename_ctf_category(1, 3, "C2")
+    c.delete_ctf_category(1, 3)
+    c.export_ctf_scenario(1)
+    c.import_ctf_scenario(1, "mode: training\n")
+    c.get_ctf_leaderboard(1)
     for method, path in seen:
         try:
             resolve(path.split("?")[0])

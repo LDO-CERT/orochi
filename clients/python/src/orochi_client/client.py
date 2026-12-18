@@ -167,6 +167,21 @@ class OrochiClient:
         """Poll the execution state and row count of one plugin on a dump."""
         return self._request("GET", f"/api/dumps/{dump_index}/plugin/{plugin_name}").json()
 
+    def get_plugin_rows(
+        self,
+        dump_index: str,
+        plugin_name: str,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        """Paginated stored rows of a plugin result on a dump (optionally filtered by ``search``)."""
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if search:
+            params["search"] = search
+        return self._request("GET", f"/api/dumps/{dump_index}/plugin/{plugin_name}/rows", params=params).json()
+
     def wait_for_plugin(
         self,
         dump_index: str,
@@ -833,3 +848,78 @@ class OrochiClient:
         """Forward case findings, timeline summary and IOCs to the configured SIEM."""
         params = {"provider": provider} if provider else None
         return self._request("POST", f"/api/cases/{case_id}/siem/forward", params=params).json()
+
+    # ------------------------------------------------------------------ ctf
+
+    def list_ctf_objectives(self, case_id: int) -> list[dict[str, Any]]:
+        """Discovery objectives of a CTF case (criteria hidden from non-managers)."""
+        return self._request("GET", f"/api/cases/{case_id}/ctf/objectives").json()
+
+    def create_ctf_objective(
+        self,
+        case_id: int,
+        title: str,
+        criteria: dict[str, Any],
+        *,
+        entity_type: str = "generic",
+        points: int = 100,
+        description: str = "",
+        required_mitre: str = "",
+        mitre_bonus: int = 25,
+        order: int = 1,
+        hints: list[dict[str, Any]] | None = None,
+        category_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Create a ground-truth discovery objective on a CTF case."""
+        body = {
+            "title": title,
+            "description": description,
+            "entity_type": entity_type,
+            "criteria": criteria,
+            "points": points,
+            "required_mitre": required_mitre,
+            "mitre_bonus": mitre_bonus,
+            "order": order,
+            "hints": hints or [],
+            "category_id": category_id,
+        }
+        return self._request("POST", f"/api/cases/{case_id}/ctf/objectives", json=body).json()
+
+    def set_ctf_objective_category(self, case_id: int, objective_id: int, category_id: int | None) -> dict[str, Any]:
+        """Assign a CTF objective to ``category_id``, or unassign it with ``None``."""
+        return self._request(
+            "PATCH", f"/api/cases/{case_id}/ctf/objectives/{objective_id}", json={"category_id": category_id}
+        ).json()
+
+    def delete_ctf_objective(self, case_id: int, objective_id: int) -> dict[str, Any]:
+        """Delete a discovery objective from a CTF case."""
+        return self._request("DELETE", f"/api/cases/{case_id}/ctf/objectives/{objective_id}").json()
+
+    def list_ctf_categories(self, case_id: int) -> list[dict[str, Any]]:
+        """Categories defined for a CTF exercise."""
+        return self._request("GET", f"/api/cases/{case_id}/ctf/categories").json()
+
+    def create_ctf_category(self, case_id: int, name: str) -> dict[str, Any]:
+        """Create a taxonomy category on a CTF exercise."""
+        return self._request("POST", f"/api/cases/{case_id}/ctf/categories", json={"name": name}).json()
+
+    def rename_ctf_category(self, case_id: int, category_id: int, name: str) -> dict[str, Any]:
+        """Rename a taxonomy category on a CTF exercise."""
+        return self._request("PATCH", f"/api/cases/{case_id}/ctf/categories/{category_id}", json={"name": name}).json()
+
+    def delete_ctf_category(self, case_id: int, category_id: int) -> dict[str, Any]:
+        """Delete a taxonomy category on a CTF exercise (objectives remain uncategorized)."""
+        return self._request("DELETE", f"/api/cases/{case_id}/ctf/categories/{category_id}").json()
+
+    def export_ctf_scenario(self, case_id: int, *, fmt: str = "yaml") -> dict[str, Any]:
+        """Export CTF scenario (settings, objectives, questions) as ``yaml`` or ``json``."""
+        return self._request("GET", f"/api/cases/{case_id}/ctf/scenario/export", params={"format": fmt}).json()
+
+    def import_ctf_scenario(self, case_id: int, payload: str, *, replace_existing: bool = False) -> dict[str, Any]:
+        """Import a YAML or JSON CTF scenario into a case."""
+        body = {"payload": payload, "replace_existing": replace_existing}
+        return self._request("POST", f"/api/cases/{case_id}/ctf/scenario/import", json=body).json()
+
+    def get_ctf_leaderboard(self, case_id: int) -> list[dict[str, Any]]:
+        """CTF leaderboard of a case ordered by score and earliest solve."""
+        return self._request("GET", f"/api/cases/{case_id}/ctf/leaderboard").json()

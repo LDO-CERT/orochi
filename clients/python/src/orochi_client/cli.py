@@ -134,6 +134,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_pl_dis = pl_sub.add_parser("disable", help="Disable automatic execution of a plugin for your user")
     p_pl_dis.add_argument("plugin")
     pl_sub.add_parser("sync", help="Admins: trigger background Volatility plugin synchronization")
+    p_pl_rows = pl_sub.add_parser("rows", help="Paginated stored rows of a plugin result on a dump")
+    p_pl_rows.add_argument("dump_index")
+    p_pl_rows.add_argument("plugin")
+    p_pl_rows.add_argument("--limit", type=int, default=100)
+    p_pl_rows.add_argument("--offset", type=int, default=0)
+    p_pl_rows.add_argument("--search")
 
     p_ta = sub.add_parser("task", help="Follow and manage the task queue")
     ta_sub = p_ta.add_subparsers(dest="subcommand", required=True)
@@ -335,6 +341,51 @@ def build_parser() -> argparse.ArgumentParser:
     p_ex_siem = ex_sub.add_parser("siem", help="Forward a case to the configured SIEM")
     p_ex_siem.add_argument("case_id", type=int)
     p_ex_siem.add_argument("--provider")
+
+    p_ctf = sub.add_parser("ctf", help="Manage CTF objectives, categories, scenarios and leaderboard")
+    ctf_sub = p_ctf.add_subparsers(dest="subcommand", required=True)
+    p_ctf_obj = ctf_sub.add_parser("objectives", help="List CTF discovery objectives for a case")
+    p_ctf_obj.add_argument("case_id", type=int)
+    p_ctf_obj_new = ctf_sub.add_parser("objective-create", help="Create a CTF discovery objective")
+    p_ctf_obj_new.add_argument("case_id", type=int)
+    p_ctf_obj_new.add_argument("title")
+    p_ctf_obj_new.add_argument("criteria", help="JSON criteria object, or @file to read from disk")
+    p_ctf_obj_new.add_argument("--entity-type", default="generic")
+    p_ctf_obj_new.add_argument("--points", type=int, default=100)
+    p_ctf_obj_new.add_argument("--description", default="")
+    p_ctf_obj_new.add_argument("--mitre", default="")
+    p_ctf_obj_new.add_argument("--mitre-bonus", type=int, default=25)
+    p_ctf_obj_new.add_argument("--order", type=int, default=1)
+    p_ctf_obj_new.add_argument("--category-id", type=int)
+    p_ctf_obj_cat = ctf_sub.add_parser("objective-category", help="Assign or unassign an objective category")
+    p_ctf_obj_cat.add_argument("case_id", type=int)
+    p_ctf_obj_cat.add_argument("objective_id", type=int)
+    p_ctf_obj_cat.add_argument("--category-id", type=int, default=None)
+    p_ctf_obj_del = ctf_sub.add_parser("objective-delete", help="Delete a CTF discovery objective")
+    p_ctf_obj_del.add_argument("case_id", type=int)
+    p_ctf_obj_del.add_argument("objective_id", type=int)
+    p_ctf_cats = ctf_sub.add_parser("categories", help="List CTF taxonomy categories for a case")
+    p_ctf_cats.add_argument("case_id", type=int)
+    p_ctf_cat_new = ctf_sub.add_parser("category-create", help="Create a CTF taxonomy category")
+    p_ctf_cat_new.add_argument("case_id", type=int)
+    p_ctf_cat_new.add_argument("name")
+    p_ctf_cat_ren = ctf_sub.add_parser("category-rename", help="Rename a CTF taxonomy category")
+    p_ctf_cat_ren.add_argument("case_id", type=int)
+    p_ctf_cat_ren.add_argument("category_id", type=int)
+    p_ctf_cat_ren.add_argument("name")
+    p_ctf_cat_del = ctf_sub.add_parser("category-delete", help="Delete a CTF taxonomy category")
+    p_ctf_cat_del.add_argument("case_id", type=int)
+    p_ctf_cat_del.add_argument("category_id", type=int)
+    p_ctf_sexp = ctf_sub.add_parser("scenario-export", help="Export CTF scenario as YAML or JSON")
+    p_ctf_sexp.add_argument("case_id", type=int)
+    p_ctf_sexp.add_argument("--format", default="yaml", choices=["yaml", "json"])
+    p_ctf_sexp.add_argument("-o", "--output", help="Output file path (prints JSON envelope to stdout if omitted)")
+    p_ctf_simp = ctf_sub.add_parser("scenario-import", help="Import a YAML or JSON CTF scenario file")
+    p_ctf_simp.add_argument("case_id", type=int)
+    p_ctf_simp.add_argument("file", help="Path to YAML or JSON scenario file")
+    p_ctf_simp.add_argument("--replace", action="store_true", help="Replace existing objectives and questions")
+    p_ctf_lb = ctf_sub.add_parser("leaderboard", help="Show CTF leaderboard for a case")
+    p_ctf_lb.add_argument("case_id", type=int)
 
     return parser
 
@@ -551,6 +602,38 @@ def _export_misp(client: OrochiClient, args: argparse.Namespace) -> None:
     )
 
 
+def _ctf_objective_create(client: OrochiClient, args: argparse.Namespace) -> None:
+    criteria = json.loads(_read_text_or_file(args.criteria))
+    _print(
+        client.create_ctf_objective(
+            args.case_id,
+            args.title,
+            criteria,
+            entity_type=args.entity_type,
+            points=args.points,
+            description=args.description,
+            required_mitre=args.mitre,
+            mitre_bonus=args.mitre_bonus,
+            order=args.order,
+            category_id=args.category_id,
+        )
+    )
+
+
+def _ctf_scenario_export(client: OrochiClient, args: argparse.Namespace) -> None:
+    res = client.export_ctf_scenario(args.case_id, fmt=args.format)
+    if args.output:
+        Path(args.output).write_text(res["content"], encoding="utf-8")
+        print(f"Saved CTF scenario to {args.output}")
+    else:
+        _print(res)
+
+
+def _ctf_scenario_import(client: OrochiClient, args: argparse.Namespace) -> None:
+    payload = Path(args.file).read_text(encoding="utf-8")
+    _print(client.import_ctf_scenario(args.case_id, payload, replace_existing=args.replace))
+
+
 # Command and its action, as in build_parser
 COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
     ("upload", None): _upload,
@@ -591,6 +674,9 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("plugin", "enable"): lambda client, args: _print(client.set_plugin_enabled(args.plugin, True)),
     ("plugin", "disable"): lambda client, args: _print(client.set_plugin_enabled(args.plugin, False)),
     ("plugin", "sync"): lambda client, args: _print(client.sync_plugins()),
+    ("plugin", "rows"): lambda client, args: _print(
+        client.get_plugin_rows(args.dump_index, args.plugin, limit=args.limit, offset=args.offset, search=args.search)
+    ),
     ("task", "list"): _task_list,
     ("task", "summary"): lambda client, args: _print(client.get_tasks_summary()),
     ("task", "show"): lambda client, args: _print(client.get_task(args.task_id)),
@@ -651,6 +737,23 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("export", "misp"): _export_misp,
     ("export", "thehive"): lambda client, args: _print(client.export_case_thehive(args.case_id, push=not args.no_push)),
     ("export", "siem"): lambda client, args: _print(client.forward_case_siem(args.case_id, provider=args.provider)),
+    ("ctf", "objectives"): lambda client, args: _print(client.list_ctf_objectives(args.case_id)),
+    ("ctf", "objective-create"): _ctf_objective_create,
+    ("ctf", "objective-category"): lambda client, args: _print(
+        client.set_ctf_objective_category(args.case_id, args.objective_id, args.category_id)
+    ),
+    ("ctf", "objective-delete"): lambda client, args: _print(
+        client.delete_ctf_objective(args.case_id, args.objective_id)
+    ),
+    ("ctf", "categories"): lambda client, args: _print(client.list_ctf_categories(args.case_id)),
+    ("ctf", "category-create"): lambda client, args: _print(client.create_ctf_category(args.case_id, args.name)),
+    ("ctf", "category-rename"): lambda client, args: _print(
+        client.rename_ctf_category(args.case_id, args.category_id, args.name)
+    ),
+    ("ctf", "category-delete"): lambda client, args: _print(client.delete_ctf_category(args.case_id, args.category_id)),
+    ("ctf", "scenario-export"): _ctf_scenario_export,
+    ("ctf", "scenario-import"): _ctf_scenario_import,
+    ("ctf", "leaderboard"): lambda client, args: _print(client.get_ctf_leaderboard(args.case_id)),
 }
 
 

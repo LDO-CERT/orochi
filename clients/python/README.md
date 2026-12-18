@@ -64,6 +64,7 @@ mal_graph = client.get_case_graph(case["id"], include_benign=False)
 checks = client.list_integrity_checks(dump["index"])
 client.verify_dump_integrity(dump["index"])
 runs = client.list_plugin_runs(dump["index"], "windows.pslist.PsList")
+rows = client.get_plugin_rows(dump["index"], "windows.pslist.PsList", limit=50, offset=0)
 snap_gz = client.download_plugin_run_snapshot(dump["index"], "windows.pslist.PsList", runs[0]["number"])
 client.diagnose_dump_symbols(dump["index"])
 client.retry_dump_symbols(dump["index"])
@@ -84,9 +85,15 @@ client.set_plugin_enabled("windows.pslist.PsList", True)
 client.export_dump_misp(dump["index"], export_all_iocs=True)
 client.export_case_thehive(case["id"], push=False)
 client.forward_case_siem(case["id"])
+
+# CTF exercises: categories, objectives, scenario import/export and leaderboard
+cat = client.create_ctf_category(case["id"], "Processes")
+obj = client.create_ctf_objective(case["id"], "Find C2", {"ImageFileName": "beacon.exe"}, category_id=cat["id"])
+scenario = client.export_ctf_scenario(case["id"], fmt="yaml")
+client.get_ctf_leaderboard(case["id"])
 ```
 
-Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`, `list_detection_rules`, `update_detection_rule`, `delete_detection_rule`, `install_plugin`, `upload_plugin`, `sync_plugins`.
+Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`, `list_detection_rules`, `update_detection_rule`, `delete_detection_rule`, `install_plugin`, `upload_plugin`, `sync_plugins`, `list_ctf_objectives`, `set_ctf_objective_category`, `delete_ctf_objective`, `list_ctf_categories`, `rename_ctf_category`, `delete_ctf_category`, `import_ctf_scenario`.
 
 ```bash
 orochi-cli iocs scan <dump_index>
@@ -107,6 +114,7 @@ orochi-cli cases graph 1 --malicious-only
 orochi-cli integrity checks <dump_index>
 orochi-cli integrity verify <dump_index>
 orochi-cli plugin runs <dump_index> windows.pslist.PsList
+orochi-cli plugin rows <dump_index> windows.pslist.PsList --limit 50 --offset 0
 orochi-cli plugin snapshot-download <dump_index> windows.pslist.PsList 1 -o run1.jsonl.gz
 orochi-cli plugin enable windows.pslist.PsList
 orochi-cli plugin sync
@@ -123,6 +131,10 @@ orochi-cli rules hunt 1
 orochi-cli export misp <dump_index> --all-iocs
 orochi-cli export thehive 1 --no-push
 orochi-cli export siem 1
+orochi-cli ctf categories 1
+orochi-cli ctf objectives 1
+orochi-cli ctf scenario-export 1 -o scenario.yaml
+orochi-cli ctf leaderboard 1
 ```
 
 ## Dumps, cases, plugins and the task queue (0.3.0)

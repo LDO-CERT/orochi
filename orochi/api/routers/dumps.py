@@ -10,7 +10,7 @@ from distributed import fire_and_forget
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from guardian.shortcuts import assign_perm, get_objects_for_user, get_perms, remove_perm
@@ -25,6 +25,7 @@ from orochi.api.models import (
     DumpSchema,
     ErrorsOut,
     IntegrityCheckOut,
+    PluginResultRowsOut,
     PromoteFindingIn,
     RecycledDumpOut,
     ResultRunOut,
@@ -59,6 +60,7 @@ from orochi.website.models import (
     Result,
     TriageFinding,
     UserPlugin,
+    Value,
 )
 from orochi.website.recycle_bin import deleted_dumps, purge, purge_at, retention_days, schedule_purge
 from orochi.website.roles import (
@@ -945,6 +947,52 @@ def delete_plugin_run_snapshot(request, pk: str, plugin_name: str, number: int):
         return Status(404, {"errors": "No archived rows for this run."})
     delete_snapshot(run, request.user)
     return Status(200, {"message": f"Archived rows of run {number} deleted."})
+
+
+@router.get(
+    "/{pk}/plugin/{str:plugin_name}/rows",
+    url_name="dump_plugin_rows",
+    auth=dual_auth,
+    response={200: PluginResultRowsOut, 404: ErrorsOut},
+)
+def list_plugin_rows(
+    request,
+    pk: str,
+    plugin_name: str,
+    limit: int = 100,
+    offset: int = 0,
+    search: str | None = None,
+):
+    """Paginated stored rows of a plugin result on a dump (#1710)."""
+    result = _visible_result(request, pk, plugin_name)
+    if result is None:
+        return Status(404, {"errors": "Result not found."})
+    safe_limit = max(1, min(int(limit), 1000))
+    safe_offset = max(0, int(offset))
+    qs = Value.objects.filter(result=result).order_by("pk")
+    if search and search.strip():
+        from django.contrib.postgres.search import SearchQuery
+
+        from orochi.website.watchlists import value_substring_filter
+
+        term = search.strip()
+        search_query = SearchQuery(term, search_type="websearch", config="english")
+        qs = qs.filter(Q(search_vector=search_query) | Q(value_substring_filter(term)))
+    total = qs.count()
+    rows = list(qs[safe_offset : safe_offset + safe_limit].values("id", "value"))
+    return Status(
+        200,
+        {
+            "dump_index": str(result.dump.index),
+            "dump_name": result.dump.name,
+            "plugin": result.plugin.name,
+            "status": result.get_result_display(),
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "rows": rows,
+        },
+    )
 
 
 @router.get(

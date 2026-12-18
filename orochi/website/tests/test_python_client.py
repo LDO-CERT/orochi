@@ -1238,3 +1238,172 @@ def test_cli_admin_and_export_commands(cli, api, tmp_path, monkeypatch):
         ("export_case_thehive", (9,), {"push": False}),
         ("forward_case_siem", (9,), {"provider": "elastic"}),
     ]
+
+
+def test_plugin_rows_pagination_and_search(api, admin, dump, result):
+    """Paginated plugin rows endpoint returns pages, supports search and hides invisible dumps."""
+    Value.objects.create(result=result, value={"PID": 4, "ImageFileName": "System"})
+    Value.objects.create(result=result, value={"PID": 100, "ImageFileName": "cmd.exe"})
+    Value.objects.create(result=result, value={"PID": 200, "ImageFileName": "powershell.exe"})
+
+    page1 = api.get_plugin_rows(dump.index, PLUGIN, limit=2, offset=0)
+    assert (page1["total"], page1["limit"], page1["offset"]) == (3, 2, 0)
+    assert [row["value"]["ImageFileName"] for row in page1["rows"]] == ["System", "cmd.exe"]
+
+    page2 = api.get_plugin_rows(dump.index, PLUGIN, limit=2, offset=2)
+    assert page2["total"] == 3
+    assert [row["value"]["ImageFileName"] for row in page2["rows"]] == ["powershell.exe"]
+
+    filtered = api.get_plugin_rows(dump.index, PLUGIN, search="powershell")
+    assert filtered["total"] == 1
+    assert filtered["rows"][0]["value"]["ImageFileName"] == "powershell.exe"
+
+    hidden_dump = Dump.objects.create(
+        operating_system="Windows",
+        name="hidden",
+        index=str(uuid4()),
+        author=admin,
+        upload=SimpleUploadedFile("hidden.raw", b"h"),
+        sha256=hashlib.sha256(b"h").hexdigest(),
+    )
+    with pytest.raises(OrochiAPIError) as exc:
+        api.get_plugin_rows(hidden_dump.index, PLUGIN)
+    assert exc.value.status_code == 404
+
+
+def test_ctf_categories_objectives_scenario_and_leaderboard(api):
+    """CTF categories, objectives, scenario import/export and leaderboard work through the real API."""
+    case = api.create_case("CTF Lab")
+    case_id = case["id"]
+    api.update_case(case_id, is_ctf=True)
+
+    cat_a = api.create_ctf_category(case_id, "Processes")
+    cat_b = api.create_ctf_category(case_id, "Temp Category")
+    assert {c["name"] for c in api.list_ctf_categories(case_id)} == {"Processes", "Temp Category"}
+
+    renamed = api.rename_ctf_category(case_id, cat_b["id"], "Network")
+    assert renamed["name"] == "Network"
+    api.delete_ctf_category(case_id, cat_b["id"])
+    assert [c["name"] for c in api.list_ctf_categories(case_id)] == ["Processes"]
+
+    obj = api.create_ctf_objective(
+        case_id,
+        "Find C2",
+        {"ImageFileName": "beacon.exe"},
+        entity_type="process",
+        points=150,
+        category_id=cat_a["id"],
+    )
+    assert [o["title"] for o in api.list_ctf_objectives(case_id)] == ["Find C2"]
+
+    unassigned = api.set_ctf_objective_category(case_id, obj["id"], None)
+    assert unassigned["category"] is None
+    reassigned = api.set_ctf_objective_category(case_id, obj["id"], cat_a["id"])
+    assert reassigned["category"]["id"] == cat_a["id"]
+
+    exported = api.export_ctf_scenario(case_id, fmt="yaml")
+    assert exported["format"] == "yaml"
+    assert "Find C2" in exported["content"]
+
+    api.delete_ctf_objective(case_id, obj["id"])
+    assert api.list_ctf_objectives(case_id) == []
+
+    imported = api.import_ctf_scenario(case_id, exported["content"], replace_existing=True)
+    assert imported["objectives_created"] >= 1
+    assert [o["title"] for o in api.list_ctf_objectives(case_id)] == ["Find C2"]
+    assert api.get_ctf_leaderboard(case_id) == []
+
+
+def test_cli_plugin_rows_and_ctf_commands(cli, api, tmp_path, monkeypatch, capsys):
+    """``plugin rows`` and all ``ctf`` CLI commands reach their client methods cleanly."""
+    calls = []
+    for name in (
+        "get_plugin_rows",
+        "list_ctf_objectives",
+        "create_ctf_objective",
+        "set_ctf_objective_category",
+        "delete_ctf_objective",
+        "list_ctf_categories",
+        "create_ctf_category",
+        "rename_ctf_category",
+        "delete_ctf_category",
+        "import_ctf_scenario",
+        "get_ctf_leaderboard",
+    ):
+        monkeypatch.setattr(api, name, lambda *args, _name=name, **kwargs: calls.append((_name, args, kwargs)) or {})
+    monkeypatch.setattr(
+        api,
+        "export_ctf_scenario",
+        lambda case_id, fmt="yaml": (
+            calls.append(("export_ctf_scenario", (case_id,), {"fmt": fmt}))
+            or {"format": fmt, "content": "mode: training\n"}
+        ),
+    )
+
+    crit_file = tmp_path / "criteria.json"
+    crit_file.write_text('{"ImageFileName": "beacon.exe"}', encoding="utf-8")
+    scenario_out = tmp_path / "scenario.yaml"
+
+    cli("plugin", "rows", "idx-1", PLUGIN, "--limit", "50", "--offset", "10", "--search", "cmd")
+    cli("ctf", "objectives", "7")
+    cli(
+        "ctf",
+        "objective-create",
+        "7",
+        "Find C2",
+        f"@{crit_file}",
+        "--entity-type",
+        "process",
+        "--points",
+        "200",
+        "--description",
+        "desc",
+        "--mitre",
+        "T1071",
+        "--mitre-bonus",
+        "30",
+        "--order",
+        "2",
+        "--category-id",
+        "4",
+    )
+    cli("ctf", "objective-category", "7", "12", "--category-id", "4")
+    cli("ctf", "objective-category", "7", "12")
+    cli("ctf", "objective-delete", "7", "12")
+    cli("ctf", "categories", "7")
+    cli("ctf", "category-create", "7", "Persistence")
+    cli("ctf", "category-rename", "7", "4", "Execution")
+    cli("ctf", "category-delete", "7", "4")
+    assert orochi_cli.main(["ctf", "scenario-export", "7", "--format", "yaml", "-o", str(scenario_out)]) == 0
+    capsys.readouterr()
+    assert scenario_out.read_text(encoding="utf-8") == "mode: training\n"
+    cli("ctf", "scenario-import", "7", str(scenario_out), "--replace")
+    cli("ctf", "leaderboard", "7")
+
+    assert calls == [
+        ("get_plugin_rows", ("idx-1", PLUGIN), {"limit": 50, "offset": 10, "search": "cmd"}),
+        ("list_ctf_objectives", (7,), {}),
+        (
+            "create_ctf_objective",
+            (7, "Find C2", {"ImageFileName": "beacon.exe"}),
+            {
+                "entity_type": "process",
+                "points": 200,
+                "description": "desc",
+                "required_mitre": "T1071",
+                "mitre_bonus": 30,
+                "order": 2,
+                "category_id": 4,
+            },
+        ),
+        ("set_ctf_objective_category", (7, 12, 4), {}),
+        ("set_ctf_objective_category", (7, 12, None), {}),
+        ("delete_ctf_objective", (7, 12), {}),
+        ("list_ctf_categories", (7,), {}),
+        ("create_ctf_category", (7, "Persistence"), {}),
+        ("rename_ctf_category", (7, 4, "Execution"), {}),
+        ("delete_ctf_category", (7, 4), {}),
+        ("export_ctf_scenario", (7,), {"fmt": "yaml"}),
+        ("import_ctf_scenario", (7, "mode: training\n"), {"replace_existing": True}),
+        ("get_ctf_leaderboard", (7,), {}),
+    ]

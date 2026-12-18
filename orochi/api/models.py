@@ -850,6 +850,26 @@ class ResultRunOut(Schema):
     snapshot_deleted_at: datetime | None = None
 
 
+class PluginResultRowOut(Schema):
+    """One stored output row of a plugin result."""
+
+    id: int
+    value: dict[str, Any] | None = None
+
+
+class PluginResultRowsOut(Schema):
+    """Paginated stored rows of a plugin result on a dump (#1710)."""
+
+    dump_index: str
+    dump_name: str
+    plugin: str
+    status: str
+    total: int
+    limit: int
+    offset: int
+    rows: list[PluginResultRowOut]
+
+
 class DumpPluginStatusSchema(Schema):
     """Detailed status and stored row count of a plugin result on a dump."""
 
