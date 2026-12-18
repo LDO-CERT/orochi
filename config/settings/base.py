@@ -5,6 +5,7 @@ from pathlib import Path
 
 import environ
 import ldap
+from django.utils.translation import gettext_lazy as _
 from django_auth_ldap.config import LDAPSearch
 from import_export.formats.base_formats import JSON
 
@@ -22,10 +23,13 @@ if READ_DOT_ENV_FILE := env.bool("DJANGO_READ_DOT_ENV_FILE", default=True):
 # ------------------------------------------------------------------------------
 DEBUG = env.bool("DJANGO_DEBUG", False)
 TIME_ZONE = "UTC"
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = "en"
+LANGUAGES = [
+    ("en", _("English")),
+    ("it", _("Italiano")),
+]
 SITE_ID = 1
 USE_I18N = True
-USE_L10N = True
 USE_TZ = True
 
 DATA_UPLOAD_MAX_NUMBER_FIELDS = None

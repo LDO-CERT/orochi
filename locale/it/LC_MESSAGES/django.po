@@ -1,0 +1,714 @@
+# Italian translations for Orochi.
+# Copyright (C) LDO-CERT
+# This file is distributed under the same license as the Orochi package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Orochi\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-18 08:55+0000\n"
+"PO-Revision-Date: 2026-12-18 09:00+0000\n"
+"Last-Translator: Orochi Maintainers\n"
+"Language-Team: Italian <it@li.org>\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: config/settings/base.py:28
+msgid "English"
+msgstr "English"
+
+#: config/settings/base.py:29
+msgid "Italiano"
+msgstr "Italiano"
+
+#: orochi/templates/account/login.html:7 orochi/templates/account/login.html:11
+#: orochi/templates/account/login.html:77
+msgid "Sign In"
+msgstr "Accedi"
+
+#: orochi/templates/account/login.html:26
+#, python-format
+msgid "If you have not created an account yet, then please %(link)ssign up%(end_link)s first."
+msgstr "Se non hai ancora un account, %(link)sregistrati%(end_link)s prima."
+
+#: orochi/templates/account/login.html:86
+msgid "Sign in with a passkey"
+msgstr "Accedi con una passkey"
+
+#: orochi/templates/account/login.html:91
+msgid "Mail me a sign-in code"
+msgstr "Inviami un codice di accesso via email"
+
+#: orochi/templates/account/signup.html:4
+msgid "Signup"
+msgstr "Registrazione"
+
+#: orochi/templates/account/signup.html:8
+#: orochi/templates/account/signup.html:68
+msgid "Sign Up"
+msgstr "Registrati"
+
+#: orochi/templates/account/signup.html:17
+#, python-format
+msgid "Already have an account? Then please %(link)ssign in%(end_link)s."
+msgstr "Hai già un account? Allora %(link)saccedi%(end_link)s."
+
+#: orochi/templates/account/signup.html:38
+msgid "Email"
+msgstr "Email"
+
+#: orochi/templates/account/signup.html:46
+msgid "Email address"
+msgstr "Indirizzo email"
+
+#: orochi/templates/admin/base.html:34
+msgid "Welcome,"
+msgstr "Benvenuto,"
+
+#: orochi/templates/admin/base.html:41
+msgid "View site"
+msgstr "Visualizza sito"
+
+#: orochi/templates/admin/base.html:46
+msgid "Update"
+msgstr "Aggiorna"
+
+#: orochi/templates/admin/base.html:50
+msgid "Update Plugins"
+msgstr "Aggiorna Plugin"
+
+#: orochi/templates/admin/base.html:55
+msgid "Update Symbols"
+msgstr "Aggiorna Simboli"
+
+#: orochi/templates/admin/base.html:61
+#: orochi/templates/includes/_nav_links.html:37
+#: orochi/templates/includes/_nav_links.html:97
+msgid "Rules"
+msgstr "Regole"
+
+#: orochi/templates/admin/base.html:65
+msgid "Update Rules"
+msgstr "Aggiorna Regole"
+
+#: orochi/templates/admin/base.html:70
+msgid "Generate Default Rule"
+msgstr "Genera regola predefinita"
+
+#: orochi/templates/admin/base.html:76
+msgid "Auth"
+msgstr "Autenticazione"
+
+#: orochi/templates/admin/base.html:81
+msgid "Change password"
+msgstr "Cambia password"
+
+#: orochi/templates/admin/base.html:88
+msgid "Log out"
+msgstr "Esci"
+
+#: orochi/templates/base.html:45
+msgid "Toggle Navigation Sidebar"
+msgstr "Mostra/nascondi barra laterale di navigazione"
+
+#: orochi/templates/base.html:46
+msgid "Toggle Sidebar"
+msgstr "Mostra/nascondi barra laterale"
+
+#: orochi/templates/base.html:58
+msgid "Global Vector Search (Ctrl+K)"
+msgstr "Ricerca vettoriale globale (Ctrl+K)"
+
+#: orochi/templates/base.html:61 orochi/templates/base.html:426
+msgid "Search cases, dumps, results..."
+msgstr "Cerca casi, dump, risultati..."
+
+#: orochi/templates/base.html:68
+msgid "Toggle color theme"
+msgstr "Cambia tema colore"
+
+#: orochi/templates/base.html:71 orochi/templates/base.html:164
+msgid "Dark Mode"
+msgstr "Modalità scura"
+
+#: orochi/templates/base.html:73 orochi/templates/base.html:170
+#: orochi/templates/base.html:172
+msgid "Language"
+msgstr "Lingua"
+
+#: orochi/templates/base.html:88
+msgid "Global Search"
+msgstr "Ricerca globale"
+
+#: orochi/templates/base.html:92
+msgid "Navigation Menu"
+msgstr "Menu di navigazione"
+
+#: orochi/templates/base.html:92
+msgid "Toggle navigation menu"
+msgstr "Mostra/nascondi menu di navigazione"
+
+#: orochi/templates/base.html:104
+msgid "Bookmarks"
+msgstr "Segnalibri"
+
+#: orochi/templates/base.html:111
+msgid "Manage Bookmarks"
+msgstr "Gestisci segnalibri"
+
+#: orochi/templates/base.html:141 orochi/templates/base.html:347
+msgid "Admin"
+msgstr "Amministrazione"
+
+#: orochi/templates/base.html:142
+msgid "Operations"
+msgstr "Operazioni"
+
+#: orochi/templates/base.html:143
+msgid "Audit Trail"
+msgstr "Registro Audit"
+
+#: orochi/templates/base.html:145
+msgid "Dask Status"
+msgstr "Stato Dask"
+
+#: orochi/templates/base.html:149
+msgid "About"
+msgstr "Informazioni"
+
+#: orochi/templates/base.html:150 orochi/templates/base.html:402
+msgid "Changelog"
+msgstr "Registro modifiche"
+
+#: orochi/templates/base.html:154
+msgid "Auto-Refresh"
+msgstr "Aggiornamento automatico"
+
+#: orochi/templates/base.html:185
+msgid "Account Settings"
+msgstr "Impostazioni account"
+
+#: orochi/templates/base.html:189
+msgid "Sessions"
+msgstr "Sessioni"
+
+#: orochi/templates/base.html:191 orochi/users/models.py:60
+msgid "API Tokens"
+msgstr "Token API"
+
+#: orochi/templates/base.html:192
+msgid "Sign Out"
+msgstr "Disconnetti"
+
+#: orochi/templates/base.html:199
+msgid "Activity Center: Dask Tasks & History Log"
+msgstr "Centro attività: attività Dask e cronologia"
+
+#: orochi/templates/base.html:203
+msgid "Activity"
+msgstr "Attività"
+
+#: orochi/templates/base.html:245
+msgid "Activity Center"
+msgstr "Centro attività"
+
+#: orochi/templates/base.html:248
+msgid "Refresh task list & workers"
+msgstr "Aggiorna elenco attività e worker"
+
+#: orochi/templates/base.html:255
+msgid "Close drawer"
+msgstr "Chiudi pannello"
+
+#: orochi/templates/base.html:264
+msgid "Worker & Dask Tasks"
+msgstr "Worker e attività Dask"
+
+#: orochi/templates/base.html:269
+msgid "History Log"
+msgstr "Cronologia"
+
+#: orochi/templates/base.html:270
+msgid "New"
+msgstr "Nuovo"
+
+#: orochi/templates/base.html:283
+msgid "Workers"
+msgstr "Worker"
+
+#: orochi/templates/base.html:287 orochi/templates/base.html:354
+msgid "Running"
+msgstr "In esecuzione"
+
+#: orochi/templates/base.html:291 orochi/templates/base.html:355
+msgid "Queued"
+msgstr "In coda"
+
+#: orochi/templates/base.html:300
+msgid "Active Dask Tasks"
+msgstr "Attività Dask attive"
+
+#: orochi/templates/base.html:303
+msgid "0 active"
+msgstr "0 attive"
+
+#: orochi/templates/base.html:305
+msgid "Cancel all running & queued tasks"
+msgstr "Annulla tutte le attività in esecuzione e in coda"
+
+#: orochi/templates/base.html:306
+msgid "Cancel All"
+msgstr "Annulla tutte"
+
+#: orochi/templates/base.html:313
+msgid "No active tasks currently executing on Dask."
+msgstr "Nessuna attività attualmente in esecuzione su Dask."
+
+#: orochi/templates/base.html:322
+msgid "Connected Workers"
+msgstr "Worker connessi"
+
+#: orochi/templates/base.html:325
+msgid "Restart Dask worker processes"
+msgstr "Riavvia i processi worker Dask"
+
+#: orochi/templates/base.html:326
+msgid "Restart Workers"
+msgstr "Riavvia Worker"
+
+#: orochi/templates/base.html:331
+msgid "Loading worker nodes..."
+msgstr "Caricamento nodi worker..."
+
+#: orochi/templates/base.html:339
+msgid "Task History & System Log"
+msgstr "Cronologia attività e log di sistema"
+
+#: orochi/templates/base.html:343
+msgid "Prune completed/failed logs"
+msgstr "Elimina i log completati/falliti"
+
+#: orochi/templates/base.html:344
+msgid "Prune"
+msgstr "Pulisci"
+
+#: orochi/templates/base.html:353 orochi/templates/base.html:438
+msgid "All"
+msgstr "Tutti"
+
+#: orochi/templates/base.html:356
+msgid "Completed"
+msgstr "Completate"
+
+#: orochi/templates/base.html:357
+msgid "Failed"
+msgstr "Fallite"
+
+#: orochi/templates/base.html:360
+msgid "Loading tasks..."
+msgstr "Caricamento attività..."
+
+#: orochi/templates/base.html:370
+msgid "Notification History"
+msgstr "Cronologia notifiche"
+
+#: orochi/templates/base.html:372
+msgid "Real-time updates"
+msgstr "Aggiornamenti in tempo reale"
+
+#: orochi/templates/base.html:381
+msgid "Plugin"
+msgstr "Plugin"
+
+#: orochi/templates/base.html:389
+msgid "No history entries recorded yet."
+msgstr "Nessuna voce registrata nella cronologia."
+
+#: orochi/templates/base.html:408
+msgid "Close menu"
+msgstr "Chiudi menu"
+
+#: orochi/templates/base.html:439 orochi/templates/includes/_nav_links.html:7
+#: orochi/templates/includes/_nav_links.html:62
+msgid "Cases"
+msgstr "Casi"
+
+#: orochi/templates/base.html:440 orochi/templates/website/host_detail.html:108
+#: orochi/templates/website/hosts_list.html:40
+msgid "Dumps"
+msgstr "Dump"
+
+#: orochi/templates/base.html:441
+msgid "Plugin Results"
+msgstr "Risultati Plugin"
+
+#: orochi/templates/base.html:448
+msgid "Type to search across cases, dumps, and Volatility plugin results"
+msgstr "Digita per cercare tra casi, dump e risultati dei plugin Volatility"
+
+#: orochi/templates/base.html:454
+msgid "Press <kbd class=\"px-1 py-0.5 font-mono bg-zinc-200 dark:bg-zinc-700 rounded text-[10px]\">Enter</kbd> for full results page"
+msgstr "Premi <kbd class=\"px-1 py-0.5 font-mono bg-zinc-200 dark:bg-zinc-700 rounded text-[10px]\">Enter</kbd> per la pagina completa dei risultati"
+
+#: orochi/templates/base.html:455
+msgid "Full Search"
+msgstr "Ricerca completa"
+
+#: orochi/templates/includes/_nav_links.html:13
+#: orochi/templates/includes/_nav_links.html:69
+msgid "Plugins"
+msgstr "Plugin"
+
+#: orochi/templates/includes/_nav_links.html:19
+#: orochi/templates/includes/_nav_links.html:76
+msgid "Symbols"
+msgstr "Simboli"
+
+#: orochi/templates/includes/_nav_links.html:26
+#: orochi/templates/includes/_nav_links.html:84
+msgid "CTF"
+msgstr "CTF"
+
+#: orochi/templates/includes/_nav_links.html:32
+#: orochi/templates/includes/_nav_links.html:91
+msgid "Playbooks"
+msgstr "Playbook"
+
+#: orochi/templates/includes/_nav_links.html:42
+#: orochi/templates/includes/_nav_links.html:103
+msgid "Watchlists"
+msgstr "Watchlist"
+
+#: orochi/templates/includes/_nav_links.html:47
+#: orochi/templates/includes/_nav_links.html:108
+#: orochi/templates/includes/_nav_links.html:110
+msgid "Retro-Hunt"
+msgstr "Retro-Hunt"
+
+#: orochi/templates/includes/_nav_links.html:52
+#: orochi/templates/includes/_nav_links.html:114
+#: orochi/templates/includes/_nav_links.html:116
+#: orochi/templates/website/hosts_list.html:13
+msgid "Hosts"
+msgstr "Host"
+
+#: orochi/templates/website/host_detail.html:4
+#, python-format
+msgid "Host %(name)s — Orochi"
+msgstr "Host %(name)s — Orochi"
+
+#: orochi/templates/website/host_detail.html:10
+msgid "All hosts"
+msgstr "Tutti gli host"
+
+#: orochi/templates/website/host_detail.html:17
+#, python-format
+msgid "%(counter)s dump visible"
+msgid_plural "%(counter)s dumps visible"
+msgstr[0] "%(counter)s dump visibile"
+msgstr[1] "%(counter)s dump visibili"
+
+#: orochi/templates/website/host_detail.html:17
+msgid "criticality"
+msgstr "criticità"
+
+#: orochi/templates/website/host_detail.html:34
+msgid "tags, comma separated"
+msgstr "tag, separati da virgola"
+
+#: orochi/templates/website/host_detail.html:35
+msgid "Save"
+msgstr "Salva"
+
+#: orochi/templates/website/host_detail.html:40
+msgid "Compute the diffs between consecutive dumps that are missing"
+msgstr "Calcola le differenze mancanti tra dump consecutivi"
+
+#: orochi/templates/website/host_detail.html:41
+msgid "Compute missing diffs"
+msgstr "Calcola diff mancanti"
+
+#: orochi/templates/website/host_detail.html:50
+msgid "Risk score over time"
+msgstr "Punteggio di rischio nel tempo"
+
+#: orochi/templates/website/host_detail.html:58
+msgid "Changes between consecutive dumps"
+msgstr "Modifiche tra dump consecutivi"
+
+#: orochi/templates/website/host_detail.html:61
+msgid "Compare"
+msgstr "Confronta"
+
+#: orochi/templates/website/host_detail.html:65
+msgid "with"
+msgstr "con"
+
+#: orochi/templates/website/host_detail.html:69
+msgid "Diff"
+msgstr "Diff"
+
+#: orochi/templates/website/host_detail.html:84
+msgid "Full diff"
+msgstr "Diff completo"
+
+#: orochi/templates/website/host_detail.html:87
+msgid "New processes"
+msgstr "Nuovi processi"
+
+#: orochi/templates/website/host_detail.html:87
+#, python-format
+msgid "+%(count)s processes"
+msgstr "+%(count)s processi"
+
+#: orochi/templates/website/host_detail.html:89
+msgid "Terminated processes"
+msgstr "Processi terminati"
+
+#: orochi/templates/website/host_detail.html:89
+#, python-format
+msgid "-%(count)s processes"
+msgstr "-%(count)s processi"
+
+#: orochi/templates/website/host_detail.html:89
+msgid "0 terminated"
+msgstr "0 terminati"
+
+#: orochi/templates/website/host_detail.html:90
+msgid "New injected memory regions"
+msgstr "Nuove regioni di memoria iniettate"
+
+#: orochi/templates/website/host_detail.html:90
+#, python-format
+msgid "+%(count)s injected regions"
+msgstr "+%(count)s regioni iniettate"
+
+#: orochi/templates/website/host_detail.html:91
+msgid "New network connections"
+msgstr "Nuove connessioni di rete"
+
+#: orochi/templates/website/host_detail.html:91
+#, python-format
+msgid "+%(count)s connections"
+msgstr "+%(count)s connessioni"
+
+#: orochi/templates/website/host_detail.html:95
+msgid "New:"
+msgstr "Nuovi:"
+
+#: orochi/templates/website/host_detail.html:96
+msgid "Endpoints:"
+msgstr "Endpoint:"
+
+#: orochi/templates/website/host_detail.html:103
+msgid "No diffs yet: they are computed when a dump of this host completes."
+msgstr "Nessun diff ancora disponibile: vengono calcolati al completamento di un dump di questo host."
+
+#: orochi/templates/website/host_detail.html:111
+msgid "Dump"
+msgstr "Dump"
+
+#: orochi/templates/website/host_detail.html:111
+msgid "Uploaded"
+msgstr "Caricato"
+
+#: orochi/templates/website/host_detail.html:111
+msgid "OS"
+msgstr "SO"
+
+#: orochi/templates/website/host_detail.html:111
+msgid "Status"
+msgstr "Stato"
+
+#: orochi/templates/website/host_detail.html:111
+msgid "Risk"
+msgstr "Rischio"
+
+#: orochi/templates/website/host_detail.html:111
+msgid "High/Critical triage"
+msgstr "Triage Alto/Critico"
+
+#: orochi/templates/website/host_detail.html:111
+msgid "Malicious IOCs"
+msgstr "IOC malevoli"
+
+#: orochi/templates/website/host_detail.html:111
+#: orochi/templates/website/host_detail.html:118
+msgid "Baseline"
+msgstr "Baseline"
+
+#: orochi/templates/website/host_detail.html:129
+msgid "Clear"
+msgstr "Rimuovi"
+
+#: orochi/templates/website/host_detail.html:133
+msgid "Diff vs Baseline"
+msgstr "Diff vs Baseline"
+
+#: orochi/templates/website/host_detail.html:136
+msgid "Set as Baseline"
+msgstr "Imposta come Baseline"
+
+#: orochi/templates/website/hosts_list.html:4
+msgid "Hosts — Orochi"
+msgstr "Host — Orochi"
+
+#: orochi/templates/website/hosts_list.html:14
+msgid "Every host with a dump you can see. Counts and risk use only your visible dumps. New High/Critical findings on high-criticality hosts are notified with priority, and Medium ones are notified too."
+msgstr "Ogni host con almeno un dump visibile. I conteggi e il punteggio di rischio considerano solo i dump visibili. Le nuove segnalazioni Alte/Critiche su host ad alta criticità vengono notificate con priorità, insieme a quelle Medie."
+
+#: orochi/templates/website/hosts_list.html:19
+msgid "Name"
+msgstr "Nome"
+
+#: orochi/templates/website/hosts_list.html:20
+msgid "host name"
+msgstr "nome host"
+
+#: orochi/templates/website/hosts_list.html:21
+#: orochi/templates/website/hosts_list.html:39
+msgid "Criticality"
+msgstr "Criticità"
+
+#: orochi/templates/website/hosts_list.html:23
+#: orochi/templates/website/hosts_list.html:28
+msgid "Any"
+msgstr "Qualsiasi"
+
+#: orochi/templates/website/hosts_list.html:26
+msgid "Tag"
+msgstr "Tag"
+
+#: orochi/templates/website/hosts_list.html:31
+msgid "Filter"
+msgstr "Filtra"
+
+#: orochi/templates/website/hosts_list.html:32
+msgid "Reset"
+msgstr "Reimposta"
+
+#: orochi/templates/website/hosts_list.html:39
+msgid "Host"
+msgstr "Host"
+
+#: orochi/templates/website/hosts_list.html:39
+msgid "Tags"
+msgstr "Tag"
+
+#: orochi/templates/website/hosts_list.html:40
+msgid "Max risk"
+msgstr "Rischio max"
+
+#: orochi/templates/website/hosts_list.html:40
+msgid "Latest dump"
+msgstr "Ultimo dump"
+
+#: orochi/templates/website/hosts_list.html:41
+msgid "Last diff"
+msgstr "Ultimo diff"
+
+#: orochi/templates/website/hosts_list.html:41
+msgid "Actions"
+msgstr "Azioni"
+
+#: orochi/templates/website/hosts_list.html:55
+msgid "risk"
+msgstr "rischio"
+
+#: orochi/templates/website/hosts_list.html:55
+msgid "no dumps"
+msgstr "nessun dump"
+
+#: orochi/templates/website/hosts_list.html:56
+msgid "changes"
+msgstr "modifiche"
+
+#: orochi/templates/website/hosts_list.html:56
+msgid "no changes"
+msgstr "nessuna modifica"
+
+#: orochi/templates/website/hosts_list.html:59
+#, python-format
+msgid "Delete host %(name)s? Its dumps are kept without a host; its diffs and host-scoped suppression rules are removed."
+msgstr "Eliminare l'host %(name)s? I relativi dump verranno mantenuti senza host; i diff e le regole di soppressione associate all'host verranno rimossi."
+
+#: orochi/templates/website/hosts_list.html:62
+msgid "Delete host"
+msgstr "Elimina host"
+
+#: orochi/templates/website/hosts_list.html:68
+msgid "No host matches."
+msgstr "Nessun host trovato."
+
+#: orochi/users/apps.py:9
+msgid "Users"
+msgstr "Utenti"
+
+#: orochi/users/forms.py:22
+msgid "This username has already been taken."
+msgstr "Questo nome utente è già in uso."
+
+#: orochi/users/models.py:15
+msgid "Name of User"
+msgstr "Nome utente"
+
+#: orochi/users/models.py:59
+msgid "API Token"
+msgstr "Token API"
+
+#: orochi/website/forms.py:99
+msgid "Select team members to collaborate on this case."
+msgstr "Seleziona i membri del team con cui collaborare su questo caso."
+
+#: orochi/website/forms.py:104
+msgid "Share case dumps with collaborators"
+msgstr "Condividi i dump del caso con i collaboratori"
+
+#: orochi/website/forms.py:106
+msgid "Grant selected collaborators read access (can_see) to all dumps in this case's folder and evidences."
+msgstr "Concedi ai collaboratori selezionati l'accesso in lettura (can_see) a tutti i dump nella cartella ed evidenze di questo caso."
+
+#: orochi/website/views/hosts.py:15
+msgid "Low"
+msgstr "Bassa"
+
+#: orochi/website/views/hosts.py:16
+msgid "Medium"
+msgstr "Media"
+
+#: orochi/website/views/hosts.py:17
+msgid "High"
+msgstr "Alta"
+
+#: orochi/website/views/hosts.py:43
+msgid "Host updated."
+msgstr "Host aggiornato."
+
+#: orochi/website/views/hosts.py:51
+msgid "Missing diffs are being computed."
+msgstr "Calcolo dei diff mancanti in corso."
+
+#: orochi/website/views/hosts.py:58
+msgid "Select a valid dump of this host as baseline."
+msgstr "Seleziona un dump valido di questo host come baseline."
+
+#: orochi/website/views/hosts.py:65
+#, python-format
+msgid "'%(name)s' marked as host baseline."
+msgstr "'%(name)s' impostato come baseline dell'host."
+
+#: orochi/website/views/hosts.py:69
+msgid "Host baseline cleared."
+msgstr "Baseline dell'host rimossa."
+
+#: orochi/website/views/hosts.py:115
+msgid "Only admins or the author of all its dumps can delete this host."
+msgstr "Solo gli amministratori o l'autore di tutti i suoi dump possono eliminare questo host."
+
+#: orochi/website/views/hosts.py:119
+#, python-format
+msgid "Host '%(name)s' deleted: its dumps are kept, without a host."
+msgstr "Host '%(name)s' eliminato: i suoi dump sono stati mantenuti senza host."

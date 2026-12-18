@@ -1,5 +1,13 @@
 ## Changelog
 <details open>
+  <summary><b>OROCHI 2.8.6</b></summary>
+
+  ### Interface & Localization (#1711)
+  * **Bilingual EN / IT interface foundation**: added Django `LocaleMiddleware` language configuration (`en`, `it`), `JavaScriptCatalog` (`/jsi18n/`), dynamic `<html lang>`, CSP-safe `EN`/`IT` switcher in both the authenticated user menu and login top bar, Docker/CI `compilemessages` integration, and initial Italian translation of the global navigation chrome and Hosts pages.
+
+</details>
+
+<details>
   <summary><b>OROCHI 2.8.5</b></summary>
 
   ### Workers (#1687)

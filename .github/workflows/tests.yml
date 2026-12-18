@@ -41,7 +41,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libsasl2-dev libldap2-dev libssl-dev libpq-dev libmagic1 \
-            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b gettext
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -62,6 +62,9 @@ jobs:
         run: |
           uv run python manage.py check
           uv run python manage.py makemigrations --check --dry-run
+
+      - name: Compile translations
+        run: uv run python manage.py compilemessages --ignore=.venv --ignore=node_modules
 
       - name: Tests
         run: uv run pytest -q --create-db

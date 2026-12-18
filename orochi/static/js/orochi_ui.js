@@ -3,6 +3,7 @@
   "use strict";
 
   var lastModalInvoker = null;
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
 
   function applyStoredThemeFromStorage() {
     var stored = null;
@@ -32,7 +33,7 @@
       lightIcon.classList.toggle("hidden", !isDark);
     }
     if (toggleText) {
-      toggleText.textContent = isDark ? "Light Mode" : "Dark Mode";
+      toggleText.textContent = isDark ? gettext("Light Mode") : gettext("Dark Mode");
     }
     var meta = document.querySelector('meta[name="color-scheme"]');
     if (meta) {

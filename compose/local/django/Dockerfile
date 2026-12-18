@@ -117,6 +117,7 @@ RUN set -eux; \
 COPY . .
 
 RUN DJANGO_SETTINGS_MODULE=config.settings.test python manage.py tailwind build --skip-checks && \
+  DJANGO_SETTINGS_MODULE=config.settings.test python manage.py compilemessages --ignore=.venv --ignore=node_modules && \
   DJANGO_SETTINGS_MODULE=config.settings.test python manage.py collectstatic --skip-checks --noinput && \
   touch /app/staticfiles/.collectstatic.stamp && \
   rm -f /tmp/build.db

@@ -145,6 +145,10 @@ Orochi combines these components to offer a scalable and responsive analysis env
 
 Orochi provides a modern, responsive interface powered by Tailwind CSS. You can easily toggle between Light and Dark mode using the dropdown menu in the top navigation bar. The interface utilizes HTMX for seamless, dynamic updates without full page reloads, making navigating large memory dumps fast and efficient.
 
+The interface supports **English (`EN`)** and **Italian (`IT`)**, defaulting to the browser's `Accept-Language` preference. Use the `EN` / `IT` switcher in the top-right user menu (or on the login navigation bar) to switch languages at any time; the choice is stored in the `django_language` cookie.
+
+![language-switcher](images/137_language_switcher.png)
+
 ## Login
 
 Access the Orochi GUI via Nginx. If you’re running Docker locally, open:
