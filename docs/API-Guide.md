@@ -1258,16 +1258,18 @@ c.run_plugin(dump["index"], "windows.pslist.PsList", parameters={"pid": [4, 8]},
 c.wait_for_plugin(dump["index"], "windows.pslist.PsList")
 ```
 
-Since client 0.4.0 it also reads investigation results: IOCs (`get_dump_iocs`, `scan_dump_iocs`, `enrich_dump_ioc`, `enrich_dump_iocs`), network report (`get_dump_network`), process tree (`get_dump_process_tree`), super-timeline (`get_dump_timeline`), global search (`search`) and temporal diff (`diff_dumps`):
+Since client 0.4.0 it also covers investigation results and case work: IOCs (`get_dump_iocs`, `scan_dump_iocs`, `enrich_dump_ioc`, `enrich_dump_iocs`), network report (`get_dump_network`), process tree (`get_dump_process_tree`), super-timeline (`get_dump_timeline`), global search (`search`), temporal diff (`diff_dumps`), case notes (`list_case_notes`, `create_case_note`, `update_case_note`, `delete_case_note`), case timeline (`get_case_timeline`, `create_case_timeline_event`, `delete_case_timeline_event`), finding promotion (`promote_finding`) and forensic graph (`get_case_graph`, `build_case_graph`):
 
 ```python
 iocs = c.get_dump_iocs(dump["index"], is_malicious=True)
 tree = c.get_dump_process_tree(dump["index"])
 hits = c.search("mimikatz", scope="results", limit=20)
 diff = c.diff_dumps(dump_t1["index"], dump_t2["index"])
+c.promote_finding("triage", finding_id, case_id=1, severity="High")
+graph = c.build_case_graph(1)
 ```
 
-The CLI exposes the same operations (`orochi-cli --help`: `upload`, `dumps`, `cases list|create`, `plugin list|params|run`, `task list|summary|show|prioritize|retry|cancel`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `iocs list|scan|enrich|enrich-all`, `network`, `process-tree`, `timeline`, `search`, `diff`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
+The CLI exposes the same operations (`orochi-cli --help`: `upload`, `dumps`, `cases list|create|notes|note-add|note-update|note-delete|timeline|timeline-add|timeline-delete|graph|graph-build|promote`, `plugin list|params|run`, `task list|summary|show|prioritize|retry|cancel`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `iocs list|scan|enrich|enrich-all`, `network`, `process-tree`, `timeline`, `search`, `diff`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
 
 ## Python Integration Example
 

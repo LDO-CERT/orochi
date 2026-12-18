@@ -34,7 +34,7 @@ orochi-cli status <dump_index> --plugin windows.pslist.PsList
 orochi-cli export-report 1 --format markdown -o report.md
 ```
 
-## Investigation results (0.4.0)
+## Investigation results and case work (0.4.0)
 
 ```python
 # IOCs: extract, filter and enrich with configured threat intel services
@@ -49,7 +49,17 @@ tree = client.get_dump_process_tree(dump["index"])
 tl = client.get_dump_timeline(dump["index"], limit=1000)
 hits = client.search("powershell", scope="results", limit=20)
 diff = client.diff_dumps(dump_t1["index"], dump_t2["index"])
+
+# Case work: notes, timeline events, forensic graph and promoted findings
+note = client.create_case_note(case["id"], "Initial triage", "Confirmed C2 beacon")
+client.update_case_note(case["id"], note["id"], content="Confirmed C2 beacon to 93.184.216.34")
+client.create_case_timeline_event(case["id"], "2026-12-10T10:00:00Z", "Beacon started", event_type="C2")
+client.promote_finding("triage", finding_id, case_id=case["id"], severity="High", mitre_technique="T1071")
+graph = client.build_case_graph(case["id"])
+mal_graph = client.get_case_graph(case["id"], include_benign=False)
 ```
+
+Other case work helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`.
 
 ```bash
 orochi-cli iocs scan <dump_index>
@@ -61,6 +71,12 @@ orochi-cli process-tree <dump_index>
 orochi-cli timeline <dump_index> --limit 1000
 orochi-cli search "powershell" --scope results --limit 20
 orochi-cli diff <index_a> <index_b>
+orochi-cli cases notes 1
+orochi-cli cases note-add 1 "Initial triage" --content "Confirmed C2 beacon"
+orochi-cli cases timeline-add 1 2026-12-10T10:00:00Z "Beacon started" --type C2
+orochi-cli cases promote triage 42 --case-id 1 --severity High --mitre T1071
+orochi-cli cases graph-build 1
+orochi-cli cases graph 1 --malicious-only
 ```
 
 ## Dumps, cases, plugins and the task queue (0.3.0)

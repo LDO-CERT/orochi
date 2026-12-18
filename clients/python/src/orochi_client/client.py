@@ -512,6 +512,86 @@ class OrochiClient:
         """PATCH /api/cases/{case_id} (name, description, status, tlp, pap...)."""
         return self._request("PATCH", f"/api/cases/{case_id}", json=fields).json()
 
+    # ------------------------------------------------------------------ case work
+
+    def list_case_notes(self, case_id: int) -> list[dict[str, Any]]:
+        """Collaborative notes of a case."""
+        return self._request("GET", f"/api/cases/{case_id}/notes/").json()
+
+    def create_case_note(self, case_id: int, title: str, content: str = "") -> dict[str, Any]:
+        """Create a collaborative note on a case."""
+        return self._request("POST", f"/api/cases/{case_id}/notes/", json={"title": title, "content": content}).json()
+
+    def update_case_note(
+        self,
+        case_id: int,
+        note_id: int,
+        *,
+        title: str | None = None,
+        content: str | None = None,
+    ) -> dict[str, Any]:
+        """Update the title and/or content of a case note."""
+        body = {key: value for key, value in (("title", title), ("content", content)) if value is not None}
+        return self._request("PATCH", f"/api/cases/{case_id}/notes/{note_id}", json=body).json()
+
+    def delete_case_note(self, case_id: int, note_id: int) -> dict[str, Any]:
+        """Delete a collaborative note from a case."""
+        return self._request("DELETE", f"/api/cases/{case_id}/notes/{note_id}").json()
+
+    def get_case_timeline(self, case_id: int) -> list[dict[str, Any]]:
+        """Unified temporal forensic timeline of a case (manual, activity and artefact events)."""
+        return self._request("GET", f"/api/cases/{case_id}/timeline/").json()
+
+    def create_case_timeline_event(
+        self,
+        case_id: int,
+        timestamp: str,
+        description: str,
+        *,
+        event_type: str = "Manual Entry",
+    ) -> dict[str, Any]:
+        """Add a manual forensic timeline event (ISO 8601 ``timestamp``) to a case."""
+        body = {"timestamp": timestamp, "description": description, "event_type": event_type}
+        return self._request("POST", f"/api/cases/{case_id}/timeline/", json=body).json()
+
+    def delete_case_timeline_event(self, case_id: int, event_id: int) -> dict[str, Any]:
+        """Delete a manual timeline event from a case (activity custody records stay)."""
+        return self._request("DELETE", f"/api/cases/{case_id}/timeline/{event_id}/").json()
+
+    def promote_finding(
+        self,
+        item_type: str,
+        item_id: int,
+        *,
+        case_id: int | None = None,
+        new_case_name: str | None = None,
+        severity: str = "Medium",
+        mitre_technique: str | None = None,
+        note: str | None = None,
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Promote a ``secret`` or ``triage`` item to an existing ``case_id`` or a ``new_case_name``."""
+        body = {
+            "case_id": case_id,
+            "new_case_name": new_case_name,
+            "item_type": item_type,
+            "item_id": item_id,
+            "severity": severity,
+            "mitre_technique": mitre_technique,
+            "note": note,
+            "tags": tags or [],
+        }
+        return self._request("POST", "/api/dumps/promote_finding", json=body).json()
+
+    def get_case_graph(self, case_id: int, *, include_benign: bool = True, min_score: int = 0) -> dict[str, Any]:
+        """Multi-host forensic entity graph of a case."""
+        params = {"include_benign": str(include_benign).lower(), "min_score": min_score}
+        return self._request("GET", f"/api/cases/{case_id}/graph/", params=params).json()
+
+    def build_case_graph(self, case_id: int) -> dict[str, Any]:
+        """Extract and build forensic graph nodes and edges from all dumps in a case."""
+        return self._request("POST", f"/api/cases/{case_id}/graph/build").json()
+
     def create_service_account(
         self,
         username: str,

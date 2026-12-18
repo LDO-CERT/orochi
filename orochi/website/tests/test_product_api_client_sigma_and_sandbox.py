@@ -117,6 +117,17 @@ def test_python_client_paths_resolve_to_real_api_routes():
     c.get_dump_timeline(idx)
     c.search("mimikatz")
     c.diff_dumps(idx, idx)
+    # 0.4.0 case work
+    c.list_case_notes(1)
+    c.create_case_note(1, "t", "c")
+    c.update_case_note(1, 2, title="t2")
+    c.delete_case_note(1, 2)
+    c.get_case_timeline(1)
+    c.create_case_timeline_event(1, "2026-12-10T10:00:00Z", "desc")
+    c.delete_case_timeline_event(1, 2)
+    c.promote_finding("triage", 1, case_id=1)
+    c.get_case_graph(1)
+    c.build_case_graph(1)
     for method, path in seen:
         try:
             resolve(path.split("?")[0])

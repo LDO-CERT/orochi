@@ -46,12 +46,52 @@ def build_parser() -> argparse.ArgumentParser:
     p_du = sub.add_parser("dumps", help="List the dumps you can see")
     p_du.add_argument("--os", choices=["Windows", "Linux", "Mac"], help="Only this operating system")
 
-    p_ca = sub.add_parser("cases", help="List or create cases")
+    p_ca = sub.add_parser("cases", help="Manage cases, notes, timeline, forensic graph and promoted findings")
     ca_sub = p_ca.add_subparsers(dest="subcommand", required=True)
     ca_sub.add_parser("list", help="Cases you can open")
     p_ca_new = ca_sub.add_parser("create", help="Create a case")
     p_ca_new.add_argument("name")
     p_ca_new.add_argument("--description", default="")
+    p_ca_notes = ca_sub.add_parser("notes", help="List collaborative notes of a case")
+    p_ca_notes.add_argument("case_id", type=int)
+    p_ca_nadd = ca_sub.add_parser("note-add", help="Add a collaborative note to a case")
+    p_ca_nadd.add_argument("case_id", type=int)
+    p_ca_nadd.add_argument("title")
+    p_ca_nadd.add_argument("--content", default="")
+    p_ca_nupd = ca_sub.add_parser("note-update", help="Update a collaborative case note")
+    p_ca_nupd.add_argument("case_id", type=int)
+    p_ca_nupd.add_argument("note_id", type=int)
+    p_ca_nupd.add_argument("--title")
+    p_ca_nupd.add_argument("--content")
+    p_ca_ndel = ca_sub.add_parser("note-delete", help="Delete a collaborative case note")
+    p_ca_ndel.add_argument("case_id", type=int)
+    p_ca_ndel.add_argument("note_id", type=int)
+    p_ca_tl = ca_sub.add_parser("timeline", help="Unified forensic timeline of a case")
+    p_ca_tl.add_argument("case_id", type=int)
+    p_ca_tadd = ca_sub.add_parser("timeline-add", help="Add a manual timeline event to a case")
+    p_ca_tadd.add_argument("case_id", type=int)
+    p_ca_tadd.add_argument("timestamp", help="ISO 8601 timestamp")
+    p_ca_tadd.add_argument("description")
+    p_ca_tadd.add_argument("--type", default="Manual Entry", help="Event type label")
+    p_ca_tdel = ca_sub.add_parser("timeline-delete", help="Delete a manual timeline event from a case")
+    p_ca_tdel.add_argument("case_id", type=int)
+    p_ca_tdel.add_argument("event_id", type=int)
+    p_ca_gr = ca_sub.add_parser("graph", help="Read the forensic entity graph of a case")
+    p_ca_gr.add_argument("case_id", type=int)
+    p_ca_gr.add_argument("--malicious-only", action="store_true", help="Exclude benign nodes")
+    p_ca_gr.add_argument("--min-score", type=int, default=0)
+    p_ca_gb = ca_sub.add_parser("graph-build", help="Build the forensic entity graph of a case")
+    p_ca_gb.add_argument("case_id", type=int)
+    p_ca_pr = ca_sub.add_parser("promote", help="Promote a dump secret or triage finding to a case")
+    p_ca_pr.add_argument("item_type", choices=["secret", "triage"])
+    p_ca_pr.add_argument("item_id", type=int)
+    target_case = p_ca_pr.add_mutually_exclusive_group(required=True)
+    target_case.add_argument("--case-id", type=int, help="Existing case ID")
+    target_case.add_argument("--new-case", help="Create or reuse a case with this name")
+    p_ca_pr.add_argument("--severity", default="Medium")
+    p_ca_pr.add_argument("--mitre", help="MITRE ATT&CK technique")
+    p_ca_pr.add_argument("--note")
+    p_ca_pr.add_argument("--tag", action="append", default=[], metavar="TAG")
 
     p_pl = sub.add_parser("plugin", help="List, inspect or run single plugins")
     pl_sub = p_pl.add_subparsers(dest="subcommand", required=True)
@@ -287,6 +327,25 @@ def _iocs_list(client: OrochiClient, args: argparse.Namespace) -> None:
     )
 
 
+def _case_note_update(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(client.update_case_note(args.case_id, args.note_id, title=args.title, content=args.content))
+
+
+def _case_promote(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.promote_finding(
+            args.item_type,
+            args.item_id,
+            case_id=args.case_id,
+            new_case_name=args.new_case,
+            severity=args.severity,
+            mitre_technique=args.mitre,
+            note=args.note,
+            tags=args.tag,
+        )
+    )
+
+
 # Command and its action, as in build_parser
 COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
     ("upload", None): _upload,
@@ -294,6 +353,24 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("dumps", None): lambda client, args: _print(client.list_dumps(operating_system=args.os)),
     ("cases", "list"): lambda client, args: _print(client.list_cases()),
     ("cases", "create"): lambda client, args: _print(client.create_case(args.name, description=args.description)),
+    ("cases", "notes"): lambda client, args: _print(client.list_case_notes(args.case_id)),
+    ("cases", "note-add"): lambda client, args: _print(
+        client.create_case_note(args.case_id, args.title, content=args.content)
+    ),
+    ("cases", "note-update"): _case_note_update,
+    ("cases", "note-delete"): lambda client, args: _print(client.delete_case_note(args.case_id, args.note_id)),
+    ("cases", "timeline"): lambda client, args: _print(client.get_case_timeline(args.case_id)),
+    ("cases", "timeline-add"): lambda client, args: _print(
+        client.create_case_timeline_event(args.case_id, args.timestamp, args.description, event_type=args.type)
+    ),
+    ("cases", "timeline-delete"): lambda client, args: _print(
+        client.delete_case_timeline_event(args.case_id, args.event_id)
+    ),
+    ("cases", "graph"): lambda client, args: _print(
+        client.get_case_graph(args.case_id, include_benign=not args.malicious_only, min_score=args.min_score)
+    ),
+    ("cases", "graph-build"): lambda client, args: _print(client.build_case_graph(args.case_id)),
+    ("cases", "promote"): _case_promote,
     ("plugin", "list"): lambda client, args: _print(client.list_plugins(args.os)),
     ("plugin", "params"): lambda client, args: _print(client.get_plugin_parameters(args.plugin)),
     ("plugin", "run"): _plugin_run,

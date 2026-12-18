@@ -55,6 +55,9 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
 
+      - name: Check orochi-client packaging
+        run: uv run --no-project --with ./clients/python orochi-cli --help > /dev/null
+
       - name: Django checks
         run: |
           uv run python manage.py check

@@ -24,7 +24,19 @@ from orochi.website.defaults import (
     RESULT_STATUS_RUNNING,
     RESULT_STATUS_SUCCESS,
 )
-from orochi.website.models import Case, Dump, DumpIOC, Plugin, Result, UserPlugin, Value
+from orochi.website.models import (
+    Case,
+    Dump,
+    DumpIOC,
+    DumpSecret,
+    Evidence,
+    Finding,
+    Plugin,
+    Result,
+    TriageFinding,
+    UserPlugin,
+    Value,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -581,4 +593,192 @@ def test_cli_investigation_commands(cli, api, monkeypatch):
         ("get_dump_timeline", ("idx-1",), {"limit": 250}),
         ("search", ("mimikatz",), {"scope": "results", "limit": 20}),
         ("diff_dumps", ("idx-1", "idx-2"), {"reverse": True}),
+    ]
+
+
+def test_case_notes_and_timeline(api):
+    """Case notes CRUD and manual case timeline events work through the real API."""
+    case = api.create_case("Case Work")
+    case_id = case["id"]
+
+    note = api.create_case_note(case_id, "Initial finding", "Suspicious PowerShell")
+    assert note["title"] == "Initial finding"
+    assert [row["id"] for row in api.list_case_notes(case_id)] == [note["id"]]
+
+    updated = api.update_case_note(case_id, note["id"], title="Confirmed", content="Encoded payload")
+    assert (updated["title"], updated["content"]) == ("Confirmed", "Encoded payload")
+
+    deleted_note = api.delete_case_note(case_id, note["id"])
+    assert "deleted" in deleted_note["message"].lower()
+    assert api.list_case_notes(case_id) == []
+
+    event = api.create_case_timeline_event(
+        case_id,
+        "2026-12-10T10:00:00Z",
+        "Initial access via phishing",
+        event_type="Initial Access",
+    )
+    assert event["description"] == "Initial access via phishing"
+    assert any(item.get("id") == event["id"] for item in api.get_case_timeline(case_id))
+
+    deleted_event = api.delete_case_timeline_event(case_id, event["id"])
+    assert "deleted" in deleted_event["message"].lower()
+    assert not any(item.get("id") == event["id"] for item in api.get_case_timeline(case_id))
+
+
+def test_promote_finding_secret_and_triage(api, user, dump):
+    """Secrets and triage findings promote to an existing case or a new case."""
+    assign_perm("website.can_see", user, dump)
+    case = api.create_case("Existing Case")
+
+    secret = DumpSecret.objects.create(
+        dump=dump,
+        category="api_key",
+        rule_name="Test Token",
+        matched_data="secret_value",
+        masked_data="sec***lue",
+    )
+    triage = TriageFinding.objects.create(
+        dump=dump,
+        rule_id="RULE_1",
+        rule_name="Suspicious Shell",
+        category="process",
+        severity="High",
+        score=50,
+        description="cmd spawned powershell",
+    )
+
+    secret_res = api.promote_finding(
+        "secret",
+        secret.pk,
+        case_id=case["id"],
+        severity="High",
+        mitre_technique="T1552",
+        note="leaked key",
+        tags=["cred"],
+    )
+    assert "promoted" in secret_res["message"].lower()
+    assert Finding.objects.filter(case_id=case["id"], mitre_attack_technique="T1552", note="leaked key").exists()
+
+    triage_res = api.promote_finding(
+        "triage",
+        triage.pk,
+        new_case_name="Promoted Triage Case",
+        severity="Critical",
+    )
+    assert "promoted" in triage_res["message"].lower()
+    new_case = Case.objects.get(name="Promoted Triage Case", user=user)
+    assert Finding.objects.filter(case=new_case, severity="Critical").exists()
+
+
+def test_case_graph_build_and_read(api, user, dump):
+    """Building a case forensic graph creates process/injection nodes and filters malicious-only."""
+    assign_perm("website.can_see", user, dump)
+    case = api.create_case("Graph Case")
+    case_id = case["id"]
+    Evidence.objects.create(case_id=case_id, dump=dump, name="RAM")
+
+    pslist, _ = Plugin.objects.get_or_create(name=PLUGIN, defaults={"operating_system": "Windows"})
+    res_ps = Result.objects.create(dump=dump, plugin=pslist, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(result=res_ps, value={"PID": 1000, "PPID": 400, "ImageFileName": "cmd.exe"})
+    Value.objects.create(result=res_ps, value={"PID": 2000, "PPID": 1000, "ImageFileName": "powershell.exe"})
+
+    malfind, _ = Plugin.objects.get_or_create(name="windows.malfind.Malfind", defaults={"operating_system": "Windows"})
+    res_mal = Result.objects.create(dump=dump, plugin=malfind, result=RESULT_STATUS_SUCCESS)
+    Value.objects.create(
+        result=res_mal,
+        value={"PID": 2000, "Start VPN": "0x2a00000", "Protection": "PAGE_EXECUTE_READWRITE"},
+    )
+
+    built = api.build_case_graph(case_id)
+    assert len(built["nodes"]) >= 2
+    assert len(built["edges"]) >= 1
+
+    full = api.get_case_graph(case_id)
+    mal_only = api.get_case_graph(case_id, include_benign=False)
+    assert len(mal_only["nodes"]) < len(full["nodes"])
+    assert mal_only["nodes"]
+    assert all(node["is_malicious"] for node in mal_only["nodes"])
+
+
+def test_cli_case_work_commands(cli, api, monkeypatch):
+    """Every case work CLI command reaches its client method with parsed arguments."""
+    calls = []
+    for name in (
+        "list_case_notes",
+        "create_case_note",
+        "update_case_note",
+        "delete_case_note",
+        "get_case_timeline",
+        "create_case_timeline_event",
+        "delete_case_timeline_event",
+        "get_case_graph",
+        "build_case_graph",
+        "promote_finding",
+    ):
+        monkeypatch.setattr(api, name, lambda *args, _name=name, **kwargs: calls.append((_name, args, kwargs)) or {})
+
+    cli("cases", "notes", "3")
+    cli("cases", "note-add", "3", "Title", "--content", "Body")
+    cli("cases", "note-update", "3", "9", "--title", "New", "--content", "Text")
+    cli("cases", "note-delete", "3", "9")
+    cli("cases", "timeline", "3")
+    cli("cases", "timeline-add", "3", "2026-12-10T10:00:00Z", "Seen beacon", "--type", "C2")
+    cli("cases", "timeline-delete", "3", "11")
+    cli("cases", "graph", "3", "--malicious-only", "--min-score", "50")
+    cli("cases", "graph-build", "3")
+    cli(
+        "cases",
+        "promote",
+        "triage",
+        "42",
+        "--case-id",
+        "3",
+        "--severity",
+        "High",
+        "--mitre",
+        "T1059",
+        "--note",
+        "confirmed",
+        "--tag",
+        "ps",
+        "--tag",
+        "c2",
+    )
+    cli("cases", "promote", "secret", "7", "--new-case", "IR-99")
+
+    assert calls == [
+        ("list_case_notes", (3,), {}),
+        ("create_case_note", (3, "Title"), {"content": "Body"}),
+        ("update_case_note", (3, 9), {"title": "New", "content": "Text"}),
+        ("delete_case_note", (3, 9), {}),
+        ("get_case_timeline", (3,), {}),
+        ("create_case_timeline_event", (3, "2026-12-10T10:00:00Z", "Seen beacon"), {"event_type": "C2"}),
+        ("delete_case_timeline_event", (3, 11), {}),
+        ("get_case_graph", (3,), {"include_benign": False, "min_score": 50}),
+        ("build_case_graph", (3,), {}),
+        (
+            "promote_finding",
+            ("triage", 42),
+            {
+                "case_id": 3,
+                "new_case_name": None,
+                "severity": "High",
+                "mitre_technique": "T1059",
+                "note": "confirmed",
+                "tags": ["ps", "c2"],
+            },
+        ),
+        (
+            "promote_finding",
+            ("secret", 7),
+            {
+                "case_id": None,
+                "new_case_name": "IR-99",
+                "severity": "Medium",
+                "mitre_technique": None,
+                "note": None,
+                "tags": [],
+            },
+        ),
     ]
