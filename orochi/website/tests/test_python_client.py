@@ -67,11 +67,15 @@ class DjangoAdapter(requests.adapters.BaseAdapter):
         """Answer one prepared request."""
         body = request.body.read() if hasattr(request.body, "read") else request.body or b""
         assert int(request.headers.get("Content-Length", 0)) == len(body)
+        headers = {}
+        if "Authorization" in request.headers:
+            headers["HTTP_AUTHORIZATION"] = request.headers["Authorization"]
         answer = self.django_client.generic(
             request.method,
             request.path_url,
             body,
             content_type=request.headers.get("Content-Type", "application/octet-stream"),
+            **headers,
         )
         response = requests.Response()
         response.status_code = answer.status_code
@@ -1406,4 +1410,298 @@ def test_cli_plugin_rows_and_ctf_commands(cli, api, tmp_path, monkeypatch, capsy
         ("export_ctf_scenario", (7,), {"fmt": "yaml"}),
         ("import_ctf_scenario", (7, "mode: training\n"), {"replace_existing": True}),
         ("get_ctf_leaderboard", (7,), {}),
+    ]
+
+
+def test_auth_session_password_and_tokens(user, mailoutbox):
+    """Session login/logout, password change/reset, and API token CRUD work end-to-end."""
+    from django.contrib.auth.tokens import default_token_generator
+
+    user.set_password("OldPass123!")
+    user.email = f"{user.username}@example.org"
+    user.save()
+
+    dj_client = DjangoTestClient()
+    session = requests.Session()
+    session.mount("http://", DjangoAdapter(dj_client))
+    client = OrochiClient("http://orochi.test", session=session)
+
+    with pytest.raises(OrochiAPIError) as unauth_err:
+        client.me()
+    assert unauth_err.value.status_code == 401
+
+    logged = client.login(user.username, "OldPass123!")
+    assert logged["username"] == user.username
+    assert client.me()["username"] == user.username
+
+    created = client.create_token("ci-runner", scopes=["read"])
+    assert created["token"].startswith("oro_")
+    assert any(t["id"] == created["id"] for t in client.list_tokens())
+
+    # Authenticate a fresh client using the newly minted Bearer token
+    token_session = requests.Session()
+    token_session.mount("http://", DjangoAdapter(DjangoTestClient()))
+    bearer_client = OrochiClient("http://orochi.test", token=created["token"], session=token_session)
+    assert bearer_client.me()["username"] == user.username
+
+    revoked = client.revoke_token(created["id"])
+    assert "revoked" in revoked["message"].lower()
+    assert not any(t["id"] == created["id"] for t in client.list_tokens())
+
+    client.change_password("OldPass123!", "NewPass123!")
+    client.logout()
+    with pytest.raises(OrochiAPIError) as old_pw_err:
+        client.login(user.username, "OldPass123!")
+    assert old_pw_err.value.status_code == 403
+
+    client.request_password_reset(user.email)
+    assert len(mailoutbox) == 1
+    user.refresh_from_db()
+    reset_token = default_token_generator.make_token(user)
+    reset_user = client.reset_password(user.username, reset_token, "ResetPass123!")
+    assert reset_user["username"] == user.username
+    client.logout()
+
+
+def test_users_crud_and_roles(admin_api, api):
+    """Superusers can list, create, re-role, and delete users via OrochiClient."""
+    uname = f"analyst_{uuid4().hex[:6]}"
+    created = admin_api.create_user(
+        uname,
+        "S3curePass!123",
+        email=f"{uname}@example.org",
+        first_name="Ada",
+        last_name="Lovelace",
+        role="Reviewer",
+    )
+    assert created["username"] == uname
+
+    users_page = admin_api.list_users(limit=50, offset=0)
+    assert users_page["count"] >= 1
+    assert any(u["username"] == uname for u in users_page["items"])
+
+    updated = admin_api.update_user_role(uname, "Analyst")
+    assert updated["username"] == uname
+
+    with pytest.raises(OrochiAPIError) as forbidden:
+        api.list_users()
+    assert forbidden.value.status_code == 403
+
+    deleted = admin_api.delete_user(uname)
+    assert uname in deleted["message"]
+
+
+def test_bookmarks_folders_hosts_and_case_delete(api, admin_api, result):
+    """Bookmarks, folders, hosts, and case deletion work against real Django Ninja endpoints."""
+    folder = api.create_folder("incident-2026")
+    assert folder["name"] == "incident-2026"
+    assert any(f["name"] == "incident-2026" for f in api.list_folders())
+    assert "deleted" in api.delete_folder("incident-2026")["message"].lower()
+
+    host_name = f"ws-{uuid4().hex[:6]}"
+    host = api.create_host(host_name)
+    assert host["name"] == host_name
+    assert any(h["name"] == host_name for h in api.list_hosts())
+    assert "deleted" in admin_api.delete_host(host_name)["message"].lower()
+
+    bm = api.create_bookmark(
+        f"bm-{uuid4().hex[:4]}",
+        [result.dump.index],
+        result.plugin.name,
+        query="lsass",
+        star=False,
+    )
+    assert bm["query"] == "lsass"
+    assert any(b["id"] == bm["id"] for b in api.list_bookmarks())
+    assert api.get_bookmark(bm["id"])["id"] == bm["id"]
+
+    patched = api.update_bookmark(bm["id"], name=bm["name"], icon=bm["icon"], query="svchost")
+    assert patched["query"] == "svchost"
+    starred = api.star_bookmark(bm["id"], True)
+    assert "starred" in starred["message"].lower()
+    assert "deleted" in api.delete_bookmark(bm["id"])["message"].lower()
+
+    case = api.create_case(f"temp-case-{uuid4().hex[:4]}")
+    assert "deleted" in api.delete_case(case["id"])["message"].lower()
+
+
+def test_dump_annotations_secrets_narrative_watchlists_and_ops(api, admin_api, result):
+    """Annotations, secrets, narrative, watchlist lifecycle, task pruning, and admin/utils info work."""
+    val = Value.objects.create(result=result, value={"PID": 4242, "ImageFileName": "beacon.exe"})
+
+    ann = api.create_value_annotation(val.pk, "Suspicious child process", status="suspicious")
+    assert ann["comment"] == "Suspicious child process"
+    anns = api.list_value_annotations(val.pk)
+    assert len(anns) == 1
+    assert "deleted" in api.delete_value_annotation(ann["id"])["message"].lower()
+
+    secrets = api.get_dump_secrets(result.dump.index)
+    assert isinstance(secrets, (list, dict))
+    with pytest.raises(OrochiAPIError) as no_nar:
+        api.get_dump_narrative(result.dump.index)
+    assert no_nar.value.status_code == 404
+
+    wl = api.create_watchlist(f"wl-{uuid4().hex[:4]}", kind="text", query="beacon.exe")
+    assert api.get_watchlist(wl["id"])["id"] == wl["id"]
+    wl_upd = api.update_watchlist(wl["id"], wl["name"], kind="text", query="mimikatz")
+    assert wl_upd["query"] == "mimikatz"
+    assert "deleted" in api.delete_watchlist(wl["id"])["message"].lower()
+
+    settings_data = admin_api.get_admin_settings()
+    assert isinstance(settings_data, dict)
+    dask_data = api.get_dask_status()
+    assert isinstance(dask_data, dict)
+    changelog_data = api.get_changelog()
+    assert "note" in changelog_data
+    pruned = admin_api.prune_tasks(days=30, prune_all=False)
+    assert "message" in pruned
+
+
+def test_cli_auth_users_bookmarks_and_ops_dispatch(cli, api, monkeypatch):
+    """New CLI subcommands dispatch to their matching OrochiClient methods."""
+    calls = []
+    for name in (
+        "list_tokens",
+        "create_token",
+        "revoke_token",
+        "change_password",
+        "request_password_reset",
+        "reset_password",
+        "me",
+        "list_users",
+        "create_user",
+        "delete_user",
+        "update_user_role",
+        "list_bookmarks",
+        "get_bookmark",
+        "create_bookmark",
+        "update_bookmark",
+        "delete_bookmark",
+        "star_bookmark",
+        "list_folders",
+        "create_folder",
+        "delete_folder",
+        "list_hosts",
+        "create_host",
+        "delete_host",
+        "get_host_timeline",
+        "list_watchlists",
+        "get_watchlist",
+        "create_watchlist",
+        "delete_watchlist",
+        "get_watchlist_hits",
+        "retro_run_watchlist",
+        "delete_case",
+        "analyze_case_cortex",
+        "bulk_kill_tasks",
+        "prune_tasks",
+        "restart_workers",
+        "reload_dump_symbols",
+        "get_dump_secrets",
+        "scan_dump_secrets",
+        "get_dump_narrative",
+        "generate_dump_narrative",
+        "list_value_annotations",
+        "create_value_annotation",
+        "delete_value_annotation",
+        "get_admin_settings",
+        "get_dask_status",
+        "get_changelog",
+    ):
+        monkeypatch.setattr(api, name, lambda *args, _name=name, **kwargs: calls.append((_name, args, kwargs)) or {})
+
+    cli("auth", "tokens")
+    cli("auth", "token-create", "ci", "--scope", "read")
+    cli("auth", "token-revoke", "5")
+    cli("auth", "change-password", "--old-password", "old", "--new-password", "new")
+    cli("auth", "request-password-reset", "u@example.org")
+    cli("auth", "reset-password", "alice", "tok-1", "--new-password", "new")
+    cli("users", "me")
+    cli("users", "list", "--limit", "10", "--offset", "0")
+    cli("users", "create", "bob", "--password", "pw", "--role", "Analyst")
+    cli("users", "set-role", "bob", "Reviewer")
+    cli("users", "delete", "bob")
+    cli("bookmarks", "list")
+    cli("bookmarks", "get", "9")
+    cli("bookmarks", "create", "bm", "--indexes", "idx1", "--plugin", PLUGIN, "--query", "pid")
+    cli("bookmarks", "update", "9", "--query", "newq")
+    cli("bookmarks", "star", "9")
+    cli("bookmarks", "delete", "9")
+    cli("folders", "list")
+    cli("folders", "create", "IR")
+    cli("folders", "delete", "IR")
+    cli("hosts", "list")
+    cli("hosts", "create", "ws01")
+    cli("hosts", "timeline", "3")
+    cli("hosts", "delete", "ws01")
+    cli("watchlists", "list")
+    cli("watchlists", "get", "2")
+    cli("watchlists", "create", "wl", "--query", "cmd")
+    cli("watchlists", "hits", "2")
+    cli("watchlists", "retro-run", "2")
+    cli("watchlists", "delete", "2")
+    cli("cases", "delete", "4")
+    cli("cases", "cortex-analyze", "4", "8", "VirusTotal_GetReport_3_1")
+    cli("task", "bulk-kill", "--all-queued")
+    cli("task", "prune", "--days", "14", "--all")
+    cli("task", "restart-workers")
+    cli("symbols", "reload", "idx1")
+    cli("secrets", "list", "idx1")
+    cli("secrets", "scan", "idx1")
+    cli("narrative", "get", "idx1")
+    cli("narrative", "generate", "idx1", "--model", "gpt")
+    cli("annotations", "list", "12")
+    cli("annotations", "add", "12", "note", "--status", "suspicious")
+    cli("annotations", "delete", "15")
+    cli("admin", "settings")
+    cli("admin", "dask-status")
+    cli("admin", "changelog")
+
+    assert [c[0] for c in calls] == [
+        "list_tokens",
+        "create_token",
+        "revoke_token",
+        "change_password",
+        "request_password_reset",
+        "reset_password",
+        "me",
+        "list_users",
+        "create_user",
+        "update_user_role",
+        "delete_user",
+        "list_bookmarks",
+        "get_bookmark",
+        "create_bookmark",
+        "update_bookmark",
+        "star_bookmark",
+        "delete_bookmark",
+        "list_folders",
+        "create_folder",
+        "delete_folder",
+        "list_hosts",
+        "create_host",
+        "get_host_timeline",
+        "delete_host",
+        "list_watchlists",
+        "get_watchlist",
+        "create_watchlist",
+        "get_watchlist_hits",
+        "retro_run_watchlist",
+        "delete_watchlist",
+        "delete_case",
+        "analyze_case_cortex",
+        "bulk_kill_tasks",
+        "prune_tasks",
+        "restart_workers",
+        "reload_dump_symbols",
+        "get_dump_secrets",
+        "scan_dump_secrets",
+        "get_dump_narrative",
+        "generate_dump_narrative",
+        "list_value_annotations",
+        "create_value_annotation",
+        "delete_value_annotation",
+        "get_admin_settings",
+        "get_dask_status",
+        "get_changelog",
     ]

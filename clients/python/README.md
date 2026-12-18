@@ -93,7 +93,52 @@ scenario = client.export_ctf_scenario(case["id"], fmt="yaml")
 client.get_ctf_leaderboard(case["id"])
 ```
 
-Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`, `list_detection_rules`, `update_detection_rule`, `delete_detection_rule`, `install_plugin`, `upload_plugin`, `sync_plugins`, `list_ctf_objectives`, `set_ctf_objective_category`, `delete_ctf_objective`, `list_ctf_categories`, `rename_ctf_category`, `delete_ctf_category`, `import_ctf_scenario`.
+Other helpers: `list_case_notes`, `delete_case_note`, `get_case_timeline`, `delete_case_timeline_event`, `delete_case`, `analyze_case_cortex`, `delete_plugin_run_snapshot`, `auto_resolve_dump_symbols`, `reload_dump_symbols`, `list_value_annotations`, `create_value_annotation`, `delete_value_annotation`, `get_dump_secrets`, `scan_dump_secrets`, `get_dump_narrative`, `generate_dump_narrative`, `submit_dump_sandbox`, `list_detection_rules`, `update_detection_rule`, `delete_detection_rule`, `install_plugin`, `upload_plugin`, `sync_plugins`, `list_ctf_objectives`, `set_ctf_objective_category`, `delete_ctf_objective`, `list_ctf_categories`, `rename_ctf_category`, `delete_ctf_category`, `import_ctf_scenario`.
+
+### Auth, Users, Bookmarks, Folders, Watchlists & Cluster Ops
+
+```python
+# Session authentication, password management & personal API tokens
+client.login("analyst", "password")
+me = client.me()
+tok = client.create_token("automation", scopes=["read", "write"])
+client.list_tokens()
+client.revoke_token(tok["id"])
+client.change_password("old", "new")
+client.logout()
+
+# Users & roles (superusers)
+users = client.list_users(limit=50, offset=0)
+client.create_user("alice", "S3cretPass!", email="alice@example.org", role="Analyst")
+client.update_user_role("alice", "Reviewer")
+client.delete_user("alice")
+
+# Bookmarks, folders, hosts, watchlists & cluster ops
+folder = client.create_folder("IR-2026")
+host = client.create_host("ws-finance-01")
+bm = client.create_bookmark("lsass-view", [dump["index"]], "windows.pslist.PsList", query="lsass")
+client.star_bookmark(bm["id"], True)
+client.update_watchlist(wl["id"], wl["name"], kind="text", query="mimikatz")
+client.retro_run_watchlist(wl["id"])
+client.get_admin_settings()
+client.get_dask_status()
+client.prune_tasks(days=14)
+```
+
+```bash
+orochi-cli auth token-create automation --scope read --scope write
+orochi-cli auth tokens
+orochi-cli users me
+orochi-cli users create alice --password "S3cretPass!" --role Analyst
+orochi-cli bookmarks create lsass-view --indexes <dump_index> --plugin windows.pslist.PsList
+orochi-cli folders create IR-2026
+orochi-cli hosts create ws-finance-01
+orochi-cli watchlists retro-run 1
+orochi-cli secrets scan <dump_index>
+orochi-cli narrative generate <dump_index>
+orochi-cli annotations add 42 "Verified C2 process" --status verified_threat
+orochi-cli admin dask-status
+```
 
 ```bash
 orochi-cli iocs scan <dump_index>

@@ -98,6 +98,115 @@ class OrochiClient:
             raise OrochiAPIError(resp.status_code, resp.text[:500])
         return resp
 
+    # ------------------------------------------------------------------ auth & users
+
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        """Authenticate with username and password to open a session cookie."""
+        return self._request("POST", "/api/auth/", json={"username": username, "password": password}).json()
+
+    def logout(self) -> None:
+        """Close the current authenticated session."""
+        self._request("DELETE", "/api/auth/")
+
+    def change_password(
+        self,
+        old_password: str,
+        new_password1: str,
+        new_password2: str | None = None,
+    ) -> None:
+        """Change the password of the currently authenticated user."""
+        body = {
+            "old_password": old_password,
+            "new_password1": new_password1,
+            "new_password2": new_password1 if new_password2 is None else new_password2,
+        }
+        self._request("POST", "/api/auth/change_password", json=body)
+
+    def request_password_reset(self, email: str) -> None:
+        """Trigger a password reset email when the address matches an active user."""
+        self._request("POST", "/api/auth/request_password_reset", json={"email": email})
+
+    def reset_password(
+        self,
+        username: str,
+        token: str,
+        new_password1: str,
+        new_password2: str | None = None,
+    ) -> dict[str, Any]:
+        """Complete a password reset using a reset token and log the user in."""
+        body = {
+            "username": username,
+            "token": token,
+            "new_password1": new_password1,
+            "new_password2": new_password1 if new_password2 is None else new_password2,
+        }
+        return self._request("POST", "/api/auth/reset_password", json=body).json()
+
+    def list_tokens(self) -> list[dict[str, Any]]:
+        """List active personal API Bearer tokens for the current user."""
+        return self._request("GET", "/api/auth/tokens/").json()
+
+    def create_token(
+        self,
+        name: str,
+        *,
+        scopes: list[str] | None = None,
+        expires_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a personal API Bearer token (the raw secret is returned once)."""
+        body = {"name": name, "scopes": scopes or [], "expires_at": expires_at}
+        return self._request("POST", "/api/auth/tokens/", json=body).json()
+
+    def revoke_token(self, token_id: int) -> dict[str, Any]:
+        """Revoke and delete one personal API token by ID."""
+        return self._request("DELETE", f"/api/auth/tokens/{token_id}/").json()
+
+    def me(self) -> dict[str, Any]:
+        """Return profile details of the currently authenticated user."""
+        return self._request("GET", "/api/users/me").json()
+
+    def list_users(self, *, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
+        """Admins: list registered users (paginated ``{"items": [...], "count": N}``)."""
+        params: dict[str, Any] = {}
+        if limit is not None:
+            params.update(limit=limit, offset=offset)
+        elif offset:
+            params["offset"] = offset
+        return self._request("GET", "/api/users/", params=params or None).json()
+
+    def create_user(
+        self,
+        username: str,
+        password: str,
+        *,
+        email: str = "",
+        first_name: str = "",
+        last_name: str = "",
+        role: str | None = None,
+        is_readonly: bool = False,
+    ) -> dict[str, Any]:
+        """Superusers only: create a user with an optional role or read-only access."""
+        body = {
+            "username": username,
+            "password": password,
+            "email": email,
+            "first_name": first_name,
+            "last_name": last_name,
+            "role": role,
+        }
+        params: dict[str, Any] = {"is_readonly": str(is_readonly).lower()}
+        if role:
+            params["role"] = role
+        return self._request("POST", "/api/users/", json=body, params=params).json()
+
+    def delete_user(self, username: str) -> dict[str, Any]:
+        """Superusers only: delete a user (fails with 409 if the user owns dumps)."""
+        return self._request("DELETE", f"/api/users/{quote(username, safe='')}").json()
+
+    def update_user_role(self, username: str, role: str) -> dict[str, Any]:
+        """Superusers only: update the user's assigned role (Admin, Analyst, Reviewer, ReadOnly)."""
+        return self._request("POST", f"/api/users/{quote(username, safe='')}/role", params={"role": role}).json()
+
     def upload_dump(
         self,
         file_path: str | Path,
@@ -304,6 +413,40 @@ class OrochiClient:
         """Cancel a queued or running task."""
         return self._request("POST", self._task_path(task_id, "/kill")).json()
 
+    def bulk_kill_tasks(
+        self,
+        *,
+        task_ids: list[str] | None = None,
+        all_running: bool = False,
+        all_queued: bool = False,
+        dump_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Cancel multiple running or queued tasks matching criteria."""
+        body = {
+            "task_ids": task_ids,
+            "all_running": all_running,
+            "all_queued": all_queued,
+            "dump_id": dump_id,
+        }
+        return self._request("POST", "/api/tasks/bulk/kill", json=body).json()
+
+    def prune_tasks(
+        self,
+        *,
+        days: int = 7,
+        status: str | None = None,
+        prune_all: bool = False,
+    ) -> dict[str, Any]:
+        """Delete finished historical TaskLog records."""
+        params: dict[str, Any] = {"days": days, "all": str(prune_all).lower()}
+        if status:
+            params["status"] = status
+        return self._request("DELETE", "/api/tasks/prune", params=params).json()
+
+    def restart_workers(self) -> dict[str, Any]:
+        """Admins: restart Dask worker processes."""
+        return self._request("POST", "/api/tasks/workers/restart").json()
+
     @staticmethod
     def _task_path(task_id: str, action: str = "") -> str:
         """Path of a task; ids of raw scheduler tasks may hold characters to escape."""
@@ -486,7 +629,7 @@ class OrochiClient:
                 raise TimeoutError(f"Timed out waiting for hunt {hunt_id}")
             time.sleep(poll_interval)
 
-    # ------------------------------------------------------------------ watchlists, hosts, folders, cases, admin
+    # ------------------------------------------------------------------ watchlists, hosts, folders, bookmarks, cases
 
     def list_watchlists(self) -> list[dict[str, Any]]:
         """Your watchlists."""
@@ -498,6 +641,26 @@ class OrochiClient:
             "POST", "/api/watchlists/", json={"name": name, "kind": kind, "query": query, **fields}
         ).json()
 
+    def get_watchlist(self, watchlist_id: int) -> dict[str, Any]:
+        """Fetch one watchlist by ID."""
+        return self._request("GET", f"/api/watchlists/{watchlist_id}").json()
+
+    def update_watchlist(
+        self, watchlist_id: int, name: str, *, kind: str = "text", query: str = "", **fields: Any
+    ) -> dict[str, Any]:
+        """Replace a watchlist's configuration."""
+        return self._request(
+            "PUT", f"/api/watchlists/{watchlist_id}", json={"name": name, "kind": kind, "query": query, **fields}
+        ).json()
+
+    def delete_watchlist(self, watchlist_id: int) -> dict[str, Any]:
+        """Delete a watchlist and its hits."""
+        return self._request("DELETE", f"/api/watchlists/{watchlist_id}").json()
+
+    def retro_run_watchlist(self, watchlist_id: int) -> dict[str, Any]:
+        """Run a watchlist retroactively against existing results on visible dumps."""
+        return self._request("POST", f"/api/watchlists/{watchlist_id}/retro-run").json()
+
     def get_watchlist_hits(self, watchlist_id: int) -> list[dict[str, Any]]:
         """Hits of a watchlist on the dumps you can still see."""
         return self._request("GET", f"/api/watchlists/{watchlist_id}/hits").json()
@@ -506,6 +669,14 @@ class OrochiClient:
         """Hosts with at least one dump you can see."""
         return self._request("GET", "/api/hosts/").json()
 
+    def create_host(self, name: str) -> dict[str, Any]:
+        """Create a host or return the existing host with that name."""
+        return self._request("POST", "/api/hosts/", json={"name": name}).json()
+
+    def delete_host(self, name: str) -> dict[str, Any]:
+        """Delete a host when authorized (admin or sole author of its dumps)."""
+        return self._request("DELETE", f"/api/hosts/{quote(name, safe='')}").json()
+
     def get_host_timeline(self, host_id: int) -> dict[str, Any]:
         """Visible dumps of a host with risk, and the diffs between consecutive dumps."""
         return self._request("GET", f"/api/hosts/{host_id}/timeline").json()
@@ -513,6 +684,58 @@ class OrochiClient:
     def list_folders(self) -> list[dict[str, Any]]:
         """Your dump folders."""
         return self._request("GET", "/api/folders/").json()
+
+    def create_folder(self, name: str) -> dict[str, Any]:
+        """Create a folder for the current user or return an existing one."""
+        return self._request("POST", "/api/folders/", json={"name": name}).json()
+
+    def delete_folder(self, name: str) -> dict[str, Any]:
+        """Delete a folder owned by the current user."""
+        return self._request("DELETE", f"/api/folders/{quote(name, safe='')}").json()
+
+    def list_bookmarks(self) -> list[dict[str, Any]]:
+        """List saved bookmarks for the current user."""
+        return self._request("GET", "/api/bookmarks/").json()
+
+    def get_bookmark(self, bookmark_id: int) -> dict[str, Any]:
+        """Retrieve a single bookmark by ID."""
+        return self._request("GET", f"/api/bookmarks/{bookmark_id}").json()
+
+    def create_bookmark(
+        self,
+        name: str,
+        selected_indexes: list[str] | str,
+        selected_plugin: str,
+        *,
+        query: str | None = None,
+        star: bool = False,
+        icon: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a bookmark for one or more dump indexes and a plugin view."""
+        indexes = ",".join(selected_indexes) if isinstance(selected_indexes, list) else selected_indexes
+        body: dict[str, Any] = {
+            "name": name,
+            "selected_indexes": indexes,
+            "selected_plugin": selected_plugin,
+            "star": star,
+            "query": query,
+        }
+        if icon is not None:
+            body["icon"] = icon
+        return self._request("POST", "/api/bookmarks/", json=body).json()
+
+    def update_bookmark(self, bookmark_id: int, **fields: Any) -> dict[str, Any]:
+        """Edit bookmark fields (``name``, ``icon``, ``query``)."""
+        body = {key: value for key, value in fields.items() if value is not None}
+        return self._request("PATCH", f"/api/bookmarks/{bookmark_id}", json=body).json()
+
+    def delete_bookmark(self, bookmark_id: int) -> dict[str, Any]:
+        """Delete a bookmark owned by the current user."""
+        return self._request("DELETE", f"/api/bookmarks/{bookmark_id}").json()
+
+    def star_bookmark(self, bookmark_id: int, star: bool = True) -> dict[str, Any]:
+        """Star or unstar a bookmark."""
+        return self._request("POST", f"/api/bookmarks/{bookmark_id}/star/{str(star).lower()}").json()
 
     def list_cases(self, *, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
         """Cases you can open: all of them, or a page of ``limit`` (max 500) from ``offset``."""
@@ -526,6 +749,15 @@ class OrochiClient:
     def update_case(self, case_id: int, **fields: Any) -> dict[str, Any]:
         """PATCH /api/cases/{case_id} (name, description, status, tlp, pap...)."""
         return self._request("PATCH", f"/api/cases/{case_id}", json=fields).json()
+
+    def delete_case(self, case_id: int) -> dict[str, Any]:
+        """Delete a case owned by the current user (or any case for superusers)."""
+        return self._request("DELETE", f"/api/cases/{case_id}").json()
+
+    def analyze_case_cortex(self, case_id: int, evidence_id: int, analyzer_id: str) -> dict[str, Any]:
+        """Run a configured Cortex analyzer on an extracted file linked to a Case Evidence."""
+        params = {"evidence_id": evidence_id, "analyzer_id": analyzer_id}
+        return self._request("POST", f"/api/cases/{case_id}/cortex/analyze", params=params).json()
 
     # ------------------------------------------------------------------ case work
 
@@ -619,6 +851,18 @@ class OrochiClient:
         body = {"username": username, "cases": cases or [], "scopes": scopes or ["read"], "expires_at": expires_at}
         return self._request("POST", "/api/admin/service-accounts", json=body).json()
 
+    def get_admin_settings(self) -> dict[str, Any]:
+        """Superusers only: return consolidated runtime settings and configured external services."""
+        return self._request("GET", "/api/admin/settings").json()
+
+    def get_dask_status(self) -> dict[str, Any]:
+        """Return live Dask worker status, running tasks, and recent task log entries."""
+        return self._request("GET", "/api/utils/dask_status").json()
+
+    def get_changelog(self) -> dict[str, Any]:
+        """Return the Orochi server CHANGELOG content."""
+        return self._request("GET", "/api/utils/changelog").json()
+
     def export_case_report(self, case_id: int, fmt: str = "markdown") -> bytes:
         """Download a case report (markdown, html, pdf, stix)."""
         resp = self._request("GET", f"/api/cases/{case_id}/export", params={"format": fmt})
@@ -677,6 +921,65 @@ class OrochiClient:
     def retry_dump_symbols(self, dump_index: str) -> dict[str, Any]:
         """Re-run plugins on a dump that stopped as Unsatisfied or Disabled due to missing symbols."""
         return self._request("POST", f"/api/dumps/{dump_index}/symbols/retry").json()
+
+    def reload_dump_symbols(self, dump_index: str) -> dict[str, Any]:
+        """Invalidate symbol cache and reload symbol availability for a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/reload_symbols").json()
+
+    # ------------------------------------------------------------------ annotations, secrets, narrative, sandbox
+
+    def list_value_annotations(self, value_id: int) -> list[dict[str, Any]]:
+        """List annotations (with threaded replies) attached to a Value row."""
+        return self._request("GET", f"/api/dumps/values/{value_id}/annotations").json()
+
+    def create_value_annotation(
+        self,
+        value_id: int,
+        comment: str,
+        *,
+        status: str = "comment",
+        parent_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Create an annotation or threaded reply on a Value row."""
+        body = {"status": status, "comment": comment, "parent_id": parent_id}
+        return self._request("POST", f"/api/dumps/values/{value_id}/annotations", json=body).json()
+
+    def delete_value_annotation(self, annotation_id: int) -> dict[str, Any]:
+        """Delete a row annotation by ID."""
+        return self._request("DELETE", f"/api/dumps/annotations/{annotation_id}").json()
+
+    def get_dump_secrets(self, dump_index: str) -> dict[str, Any]:
+        """List secrets and credentials detected in a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/secrets").json()
+
+    def scan_dump_secrets(self, dump_index: str) -> dict[str, Any]:
+        """Trigger a secrets/credential scan across a dump's extracted data."""
+        return self._request("POST", f"/api/dumps/{dump_index}/secrets/scan").json()
+
+    def get_dump_narrative(self, dump_index: str) -> dict[str, Any]:
+        """Retrieve the generated AI forensic triage narrative for a dump."""
+        return self._request("GET", f"/api/dumps/{dump_index}/narrative").json()
+
+    def generate_dump_narrative(self, dump_index: str, *, model_name: str | None = None) -> dict[str, Any]:
+        """Generate an AI forensic triage narrative for a dump."""
+        params = {"model_name": model_name} if model_name else None
+        return self._request("POST", f"/api/dumps/{dump_index}/narrative/generate", params=params).json()
+
+    def submit_dump_sandbox(
+        self,
+        dump_index: str,
+        filepath: str,
+        *,
+        machine: str | None = None,
+        tags: str | None = None,
+    ) -> dict[str, Any]:
+        """Submit an extracted file from a dump to the configured CAPE / Cuckoo sandbox."""
+        params: dict[str, Any] = {"filepath": filepath}
+        if machine:
+            params["machine"] = machine
+        if tags:
+            params["tags"] = tags
+        return self._request("POST", f"/api/dumps/{dump_index}/sandbox/submit", params=params).json()
 
     def list_recycle_bin(self) -> list[dict[str, Any]]:
         """Visible dumps currently in the recycle bin."""

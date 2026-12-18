@@ -92,6 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ca_pr.add_argument("--mitre", help="MITRE ATT&CK technique")
     p_ca_pr.add_argument("--note")
     p_ca_pr.add_argument("--tag", action="append", default=[], metavar="TAG")
+    p_ca_del = ca_sub.add_parser("delete", help="Delete a case")
+    p_ca_del.add_argument("case_id", type=int)
+    p_ca_ctx = ca_sub.add_parser("cortex-analyze", help="Run a Cortex analyzer on an extracted Case Evidence")
+    p_ca_ctx.add_argument("case_id", type=int)
+    p_ca_ctx.add_argument("evidence_id", type=int)
+    p_ca_ctx.add_argument("analyzer_id")
 
     p_pl = sub.add_parser("plugin", help="List, inspect or run single plugins")
     pl_sub = p_pl.add_subparsers(dest="subcommand", required=True)
@@ -160,6 +166,16 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("task_id", help="Id from 'task list', such as result_12")
         if action in ("prioritize", "retry"):
             p.add_argument("--priority", type=int, default=10 if action == "prioritize" else 0)
+    p_ta_bk = ta_sub.add_parser("bulk-kill", help="Cancel multiple running or queued tasks")
+    p_ta_bk.add_argument("--task-id", action="append", dest="task_ids", default=[], help="Task ID (repeatable)")
+    p_ta_bk.add_argument("--all-running", action="store_true")
+    p_ta_bk.add_argument("--all-queued", action="store_true")
+    p_ta_bk.add_argument("--dump-id", type=int)
+    p_ta_pr = ta_sub.add_parser("prune", help="Prune finished historical TaskLog records")
+    p_ta_pr.add_argument("--days", type=int, default=7)
+    p_ta_pr.add_argument("--status", choices=["Completed", "Failed"])
+    p_ta_pr.add_argument("--all", dest="prune_all", action="store_true")
+    ta_sub.add_parser("restart-workers", help="Admins: restart Dask worker processes")
 
     p_st = sub.add_parser("status", help="Inspect dump or plugin status")
     p_st.add_argument("dump_index", help="Dump UUID index")
@@ -274,6 +290,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_sy_auto.add_argument("--path", action="append", default=[], help="Optional symbol file path (repeatable)")
     p_sy_retry = sy_sub.add_parser("retry", help="Re-run plugins that stopped for missing symbols")
     p_sy_retry.add_argument("dump_index")
+    p_sy_reload = sy_sub.add_parser("reload", help="Invalidate symbol cache and reload symbol availability")
+    p_sy_reload.add_argument("dump_index")
 
     p_rb = sub.add_parser("recycle-bin", help="Manage soft-deleted dumps and explicit permanent deletion")
     rb_sub = p_rb.add_subparsers(dest="subcommand", required=True)
@@ -386,6 +404,140 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctf_simp.add_argument("--replace", action="store_true", help="Replace existing objectives and questions")
     p_ctf_lb = ctf_sub.add_parser("leaderboard", help="Show CTF leaderboard for a case")
     p_ctf_lb.add_argument("case_id", type=int)
+
+    p_au = sub.add_parser("auth", help="Manage API tokens and account passwords")
+    au_sub = p_au.add_subparsers(dest="subcommand", required=True)
+    au_sub.add_parser("tokens", help="List your active personal API tokens")
+    p_au_tc = au_sub.add_parser("token-create", help="Create a personal API Bearer token")
+    p_au_tc.add_argument("name")
+    p_au_tc.add_argument("--scope", action="append", default=[], choices=["read", "write", "admin"])
+    p_au_tc.add_argument("--expires-at", help="ISO 8601 expiration timestamp")
+    p_au_tr = au_sub.add_parser("token-revoke", help="Revoke one personal API token")
+    p_au_tr.add_argument("token_id", type=int)
+    p_au_cp = au_sub.add_parser("change-password", help="Change password for the authenticated user")
+    p_au_cp.add_argument("--old-password", required=True)
+    p_au_cp.add_argument("--new-password", required=True)
+    p_au_rpr = au_sub.add_parser("request-password-reset", help="Request a password reset email")
+    p_au_rpr.add_argument("email")
+    p_au_rp = au_sub.add_parser("reset-password", help="Complete a password reset with username and token")
+    p_au_rp.add_argument("username")
+    p_au_rp.add_argument("token")
+    p_au_rp.add_argument("--new-password", required=True)
+
+    p_us = sub.add_parser("users", help="Inspect current user or administer user accounts")
+    us_sub = p_us.add_subparsers(dest="subcommand", required=True)
+    us_sub.add_parser("me", help="Profile details of the authenticated user")
+    p_us_ls = us_sub.add_parser("list", help="Admins: list registered users")
+    p_us_ls.add_argument("--limit", type=int)
+    p_us_ls.add_argument("--offset", type=int, default=0)
+    p_us_cr = us_sub.add_parser("create", help="Superusers: create a user account")
+    p_us_cr.add_argument("username")
+    p_us_cr.add_argument("--password", required=True)
+    p_us_cr.add_argument("--email", default="")
+    p_us_cr.add_argument("--first-name", default="")
+    p_us_cr.add_argument("--last-name", default="")
+    p_us_cr.add_argument("--role", choices=["Admin", "Analyst", "Reviewer", "ReadOnly"])
+    p_us_cr.add_argument("--readonly", action="store_true")
+    p_us_dl = us_sub.add_parser("delete", help="Superusers: delete a user")
+    p_us_dl.add_argument("username")
+    p_us_rl = us_sub.add_parser("set-role", help="Superusers: update a user's role")
+    p_us_rl.add_argument("username")
+    p_us_rl.add_argument("role", choices=["Admin", "Analyst", "Reviewer", "ReadOnly"])
+
+    p_bm = sub.add_parser("bookmarks", help="Manage saved bookmarks")
+    bm_sub = p_bm.add_subparsers(dest="subcommand", required=True)
+    bm_sub.add_parser("list", help="List saved bookmarks")
+    p_bm_g = bm_sub.add_parser("get", help="Get bookmark details")
+    p_bm_g.add_argument("bookmark_id", type=int)
+    p_bm_c = bm_sub.add_parser("create", help="Create a bookmark")
+    p_bm_c.add_argument("name")
+    p_bm_c.add_argument("--indexes", required=True, help="Comma-separated dump UUID indexes")
+    p_bm_c.add_argument("--plugin", required=True)
+    p_bm_c.add_argument("--query")
+    p_bm_c.add_argument("--star", action="store_true")
+    p_bm_c.add_argument("--icon")
+    p_bm_u = bm_sub.add_parser("update", help="Update bookmark fields")
+    p_bm_u.add_argument("bookmark_id", type=int)
+    p_bm_u.add_argument("--name")
+    p_bm_u.add_argument("--icon")
+    p_bm_u.add_argument("--query")
+    p_bm_d = bm_sub.add_parser("delete", help="Delete a bookmark")
+    p_bm_d.add_argument("bookmark_id", type=int)
+    p_bm_s = bm_sub.add_parser("star", help="Star or unstar a bookmark")
+    p_bm_s.add_argument("bookmark_id", type=int)
+    p_bm_s.add_argument("--unstar", action="store_true")
+
+    p_fo = sub.add_parser("folders", help="Manage dump folders")
+    fo_sub = p_fo.add_subparsers(dest="subcommand", required=True)
+    fo_sub.add_parser("list", help="List folders")
+    p_fo_c = fo_sub.add_parser("create", help="Create a folder")
+    p_fo_c.add_argument("name")
+    p_fo_d = fo_sub.add_parser("delete", help="Delete a folder")
+    p_fo_d.add_argument("name")
+
+    p_ho = sub.add_parser("hosts", help="Manage hosts and view host timelines")
+    ho_sub = p_ho.add_subparsers(dest="subcommand", required=True)
+    ho_sub.add_parser("list", help="List visible hosts")
+    p_ho_c = ho_sub.add_parser("create", help="Create a host")
+    p_ho_c.add_argument("name")
+    p_ho_d = ho_sub.add_parser("delete", help="Delete a host")
+    p_ho_d.add_argument("name")
+    p_ho_t = ho_sub.add_parser("timeline", help="Dumps and diffs timeline for a host")
+    p_ho_t.add_argument("host_id", type=int)
+
+    p_wl = sub.add_parser("watchlists", help="Manage reactive watchlists")
+    wl_sub = p_wl.add_subparsers(dest="subcommand", required=True)
+    wl_sub.add_parser("list", help="List your watchlists")
+    p_wl_g = wl_sub.add_parser("get", help="Get watchlist details")
+    p_wl_g.add_argument("watchlist_id", type=int)
+    p_wl_c = wl_sub.add_parser("create", help="Create a text or YARA watchlist")
+    p_wl_c.add_argument("name")
+    p_wl_c.add_argument("--kind", default="text", choices=["text", "yara"])
+    p_wl_c.add_argument("--query", default="")
+    p_wl_c.add_argument("--yara-source", default="")
+    p_wl_c.add_argument("--os", default="")
+    p_wl_c.add_argument("--plugin", action="append", default=[])
+    p_wl_c.add_argument("--notify", action="store_true")
+    p_wl_c.add_argument("--disabled", action="store_true")
+    p_wl_d = wl_sub.add_parser("delete", help="Delete a watchlist")
+    p_wl_d.add_argument("watchlist_id", type=int)
+    p_wl_h = wl_sub.add_parser("hits", help="List matches recorded by a watchlist")
+    p_wl_h.add_argument("watchlist_id", type=int)
+    p_wl_r = wl_sub.add_parser("retro-run", help="Run a watchlist retroactively against existing results")
+    p_wl_r.add_argument("watchlist_id", type=int)
+
+    p_sec = sub.add_parser("secrets", help="List or scan secrets and credentials in a dump")
+    sec_sub = p_sec.add_subparsers(dest="subcommand", required=True)
+    p_sec_l = sec_sub.add_parser("list", help="List detected secrets on a dump")
+    p_sec_l.add_argument("dump_index")
+    p_sec_s = sec_sub.add_parser("scan", help="Trigger a secrets scan on a dump")
+    p_sec_s.add_argument("dump_index")
+
+    p_nar = sub.add_parser("narrative", help="Retrieve or generate AI forensic triage narratives")
+    nar_sub = p_nar.add_subparsers(dest="subcommand", required=True)
+    p_nar_g = nar_sub.add_parser("get", help="Get existing narrative for a dump")
+    p_nar_g.add_argument("dump_index")
+    p_nar_gen = nar_sub.add_parser("generate", help="Generate AI forensic triage narrative for a dump")
+    p_nar_gen.add_argument("dump_index")
+    p_nar_gen.add_argument("--model")
+
+    p_ann = sub.add_parser("annotations", help="Manage row-level triage annotations")
+    ann_sub = p_ann.add_subparsers(dest="subcommand", required=True)
+    p_ann_l = ann_sub.add_parser("list", help="List annotations for a Value row")
+    p_ann_l.add_argument("value_id", type=int)
+    p_ann_a = ann_sub.add_parser("add", help="Add an annotation or reply to a Value row")
+    p_ann_a.add_argument("value_id", type=int)
+    p_ann_a.add_argument("comment")
+    p_ann_a.add_argument("--status", default="comment")
+    p_ann_a.add_argument("--parent-id", type=int)
+    p_ann_d = ann_sub.add_parser("delete", help="Delete an annotation by ID")
+    p_ann_d.add_argument("annotation_id", type=int)
+
+    p_adm = sub.add_parser("admin", help="Server configuration, Dask status and changelog")
+    adm_sub = p_adm.add_subparsers(dest="subcommand", required=True)
+    adm_sub.add_parser("settings", help="Superusers: view consolidated server settings")
+    adm_sub.add_parser("dask-status", help="Live Dask cluster and worker status")
+    adm_sub.add_parser("changelog", help="Server CHANGELOG text")
 
     return parser
 
@@ -634,6 +786,36 @@ def _ctf_scenario_import(client: OrochiClient, args: argparse.Namespace) -> None
     _print(client.import_ctf_scenario(args.case_id, payload, replace_existing=args.replace))
 
 
+def _ok(value: object) -> None:
+    _print({"status": "ok"} if value is None else value)
+
+
+def _watchlist_create(client: OrochiClient, args: argparse.Namespace) -> None:
+    _print(
+        client.create_watchlist(
+            args.name,
+            kind=args.kind,
+            query=args.query,
+            yara_source=_read_text_or_file(args.yara_source) if args.yara_source else "",
+            operating_system=args.os,
+            plugins=args.plugin,
+            notify=args.notify,
+            enabled=not args.disabled,
+        )
+    )
+
+
+def _bookmark_update(client: OrochiClient, args: argparse.Namespace) -> None:
+    fields: dict[str, object] = {}
+    if args.name is not None:
+        fields["name"] = args.name
+    if args.icon is not None:
+        fields["icon"] = args.icon
+    if args.query is not None:
+        fields["query"] = args.query
+    _print(client.update_bookmark(args.bookmark_id, **fields))
+
+
 # Command and its action, as in build_parser
 COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespace], None]] = {
     ("upload", None): _upload,
@@ -659,6 +841,10 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ),
     ("cases", "graph-build"): lambda client, args: _print(client.build_case_graph(args.case_id)),
     ("cases", "promote"): _case_promote,
+    ("cases", "delete"): lambda client, args: _print(client.delete_case(args.case_id)),
+    ("cases", "cortex-analyze"): lambda client, args: _print(
+        client.analyze_case_cortex(args.case_id, args.evidence_id, args.analyzer_id)
+    ),
     ("plugin", "list"): lambda client, args: _print(client.list_plugins(args.os)),
     ("plugin", "params"): lambda client, args: _print(client.get_plugin_parameters(args.plugin)),
     ("plugin", "run"): _plugin_run,
@@ -683,6 +869,18 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("task", "prioritize"): lambda client, args: _print(client.prioritize_task(args.task_id, args.priority)),
     ("task", "retry"): lambda client, args: _print(client.retry_task(args.task_id, priority=args.priority)),
     ("task", "cancel"): lambda client, args: _print(client.cancel_task(args.task_id)),
+    ("task", "bulk-kill"): lambda client, args: _print(
+        client.bulk_kill_tasks(
+            task_ids=args.task_ids or None,
+            all_running=args.all_running,
+            all_queued=args.all_queued,
+            dump_id=args.dump_id,
+        )
+    ),
+    ("task", "prune"): lambda client, args: _print(
+        client.prune_tasks(days=args.days, status=args.status, prune_all=args.prune_all)
+    ),
+    ("task", "restart-workers"): lambda client, _args: _print(client.restart_workers()),
     ("playbook", "list"): lambda client, args: _print(client.list_playbooks()),
     ("playbook", "run"): lambda client, args: _print(client.launch_playbook(args.playbook_id, args.dump_index)),
     ("playbook", "run-status"): lambda client, args: _print(client.get_workflow_run(args.run_id)),
@@ -714,6 +912,7 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
         client.auto_resolve_dump_symbols(args.dump_index, paths=args.path or None)
     ),
     ("symbols", "retry"): lambda client, args: _print(client.retry_dump_symbols(args.dump_index)),
+    ("symbols", "reload"): lambda client, args: _print(client.reload_dump_symbols(args.dump_index)),
     ("recycle-bin", "list"): lambda client, args: _print(client.list_recycle_bin()),
     ("recycle-bin", "delete"): _recycle_delete,
     ("recycle-bin", "restore"): lambda client, args: _print(client.restore_dump(args.dump_index)),
@@ -754,6 +953,73 @@ COMMANDS: dict[tuple[str, str | None], Callable[[OrochiClient, argparse.Namespac
     ("ctf", "scenario-export"): _ctf_scenario_export,
     ("ctf", "scenario-import"): _ctf_scenario_import,
     ("ctf", "leaderboard"): lambda client, args: _print(client.get_ctf_leaderboard(args.case_id)),
+    ("auth", "tokens"): lambda client, _args: _print(client.list_tokens()),
+    ("auth", "token-create"): lambda client, args: _print(
+        client.create_token(args.name, scopes=args.scope, expires_at=args.expires_at)
+    ),
+    ("auth", "token-revoke"): lambda client, args: _print(client.revoke_token(args.token_id)),
+    ("auth", "change-password"): lambda client, args: _ok(client.change_password(args.old_password, args.new_password)),
+    ("auth", "request-password-reset"): lambda client, args: _ok(client.request_password_reset(args.email)),
+    ("auth", "reset-password"): lambda client, args: _print(
+        client.reset_password(args.username, args.token, args.new_password)
+    ),
+    ("users", "me"): lambda client, _args: _print(client.me()),
+    ("users", "list"): lambda client, args: _print(client.list_users(limit=args.limit, offset=args.offset)),
+    ("users", "create"): lambda client, args: _print(
+        client.create_user(
+            args.username,
+            args.password,
+            email=args.email,
+            first_name=args.first_name,
+            last_name=args.last_name,
+            role=args.role,
+            is_readonly=args.readonly,
+        )
+    ),
+    ("users", "delete"): lambda client, args: _print(client.delete_user(args.username)),
+    ("users", "set-role"): lambda client, args: _print(client.update_user_role(args.username, args.role)),
+    ("bookmarks", "list"): lambda client, _args: _print(client.list_bookmarks()),
+    ("bookmarks", "get"): lambda client, args: _print(client.get_bookmark(args.bookmark_id)),
+    ("bookmarks", "create"): lambda client, args: _print(
+        client.create_bookmark(
+            args.name,
+            args.indexes,
+            args.plugin,
+            query=args.query,
+            star=args.star,
+            icon=args.icon,
+        )
+    ),
+    ("bookmarks", "update"): _bookmark_update,
+    ("bookmarks", "delete"): lambda client, args: _print(client.delete_bookmark(args.bookmark_id)),
+    ("bookmarks", "star"): lambda client, args: _print(client.star_bookmark(args.bookmark_id, not args.unstar)),
+    ("folders", "list"): lambda client, _args: _print(client.list_folders()),
+    ("folders", "create"): lambda client, args: _print(client.create_folder(args.name)),
+    ("folders", "delete"): lambda client, args: _print(client.delete_folder(args.name)),
+    ("hosts", "list"): lambda client, _args: _print(client.list_hosts()),
+    ("hosts", "create"): lambda client, args: _print(client.create_host(args.name)),
+    ("hosts", "delete"): lambda client, args: _print(client.delete_host(args.name)),
+    ("hosts", "timeline"): lambda client, args: _print(client.get_host_timeline(args.host_id)),
+    ("watchlists", "list"): lambda client, _args: _print(client.list_watchlists()),
+    ("watchlists", "get"): lambda client, args: _print(client.get_watchlist(args.watchlist_id)),
+    ("watchlists", "create"): _watchlist_create,
+    ("watchlists", "delete"): lambda client, args: _print(client.delete_watchlist(args.watchlist_id)),
+    ("watchlists", "hits"): lambda client, args: _print(client.get_watchlist_hits(args.watchlist_id)),
+    ("watchlists", "retro-run"): lambda client, args: _print(client.retro_run_watchlist(args.watchlist_id)),
+    ("secrets", "list"): lambda client, args: _print(client.get_dump_secrets(args.dump_index)),
+    ("secrets", "scan"): lambda client, args: _print(client.scan_dump_secrets(args.dump_index)),
+    ("narrative", "get"): lambda client, args: _print(client.get_dump_narrative(args.dump_index)),
+    ("narrative", "generate"): lambda client, args: _print(
+        client.generate_dump_narrative(args.dump_index, model_name=args.model)
+    ),
+    ("annotations", "list"): lambda client, args: _print(client.list_value_annotations(args.value_id)),
+    ("annotations", "add"): lambda client, args: _print(
+        client.create_value_annotation(args.value_id, args.comment, status=args.status, parent_id=args.parent_id)
+    ),
+    ("annotations", "delete"): lambda client, args: _print(client.delete_value_annotation(args.annotation_id)),
+    ("admin", "settings"): lambda client, _args: _print(client.get_admin_settings()),
+    ("admin", "dask-status"): lambda client, _args: _print(client.get_dask_status()),
+    ("admin", "changelog"): lambda client, _args: _print(client.get_changelog()),
 }
 
 
