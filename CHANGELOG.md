@@ -15,6 +15,9 @@
   * **Concurrent plugin catalogue sync (`#1712`)**: `sync_volatility_plugins` now uses a non-blocking PostgreSQL advisory lock (plus an in-process thread lock) and idempotent `get_or_create` / `ignore_conflicts=True` writes, returning an explicit message when joining an in-progress sync instead of failing with duplicate-key errors. `manage.py plugins_sync` now exits nonzero (`CommandError`) if scheduling fails, the task fails, or `--wait` times out.
   * **Network socket CSV export filter (`#1713`)**: the CSV export button in the Network Connection Graph & Geo-Map visualizer now exports only the currently filtered (visible) sockets, includes protocol and state in table search matching, shows an explicit empty-filter state row, and disables CSV export when zero sockets match.
 
+  ### Dependencies (#1715)
+  * **Security & low-risk Python/frontend updates**: bumped `django-allauth[mfa]` (`65.23.2`), `regipy[full]` (`6.6.0`), `django-widget-tweaks` (`1.7.0`), `pycryptodome` (`4.8.0`), `redis` (`8.2.1`), `django-tailwind-cli` (`>=4.11.0`), `django-import-export` (`4.4.8`), `regex` (`>=2026.12.19`), `mypy` (`2.5.0`), `ruff` (`0.17.8`), plus vendored `marked` (`18.4.2`) and `sweetalert2` (`11.26.28`). High-risk major frontend upgrades (`jquery 4`, `datatables.net 3`, `plotly.js 4`) remain deferred in `#1715`.
+
 </details>
 
 <details>
