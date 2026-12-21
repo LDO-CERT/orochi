@@ -44,37 +44,85 @@ def _send_task_notification(user, title, message, event_type="task", kind="task"
         logger.warning(f"Failed to send notification to user {user}: {exc}")
 
 
+_PLUGINS_SYNC_ADVISORY_LOCK_ID = 741852963
+_plugins_sync_thread_lock = None
+
+
+def _get_plugins_sync_thread_lock():
+    import threading
+
+    global _plugins_sync_thread_lock
+    if _plugins_sync_thread_lock is None:
+        _plugins_sync_thread_lock = threading.Lock()
+    return _plugins_sync_thread_lock
+
+
+@contextlib.contextmanager
+def _acquire_plugins_sync_lock():
+    """Acquire a non-blocking cross-process (PostgreSQL advisory) and in-process lock."""
+    from django.db import connection
+
+    thread_lock = _get_plugins_sync_thread_lock()
+    if not thread_lock.acquire(blocking=False):
+        yield False
+        return
+
+    pg_locked = False
+    try:
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_try_advisory_lock(%s)", [_PLUGINS_SYNC_ADVISORY_LOCK_ID])
+                pg_locked = bool(cursor.fetchone()[0])
+            if not pg_locked:
+                yield False
+                return
+        yield True
+    finally:
+        if pg_locked:
+            with contextlib.suppress(Exception):
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_unlock(%s)", [_PLUGINS_SYNC_ADVISORY_LOCK_ID])
+        thread_lock.release()
+
+
 @task(queue_name="default")
 def sync_volatility_plugins():
     """
-    Logic extracted from the management command.
+    Synchronize the Volatility plugin catalogue with the database.
+
+    Uses a non-blocking PostgreSQL advisory lock (plus an in-process thread lock)
+    and idempotent ``get_or_create`` / ``ignore_conflicts=True`` writes so
+    overlapping sync runs never fail with duplicate-key errors.
     """
     start_time = time.time()
     logger.info("Starting sync_volatility_plugins")
-    plugins = Plugin.objects.all()
-    installed_plugins = {x.name for x in plugins}
+    with _acquire_plugins_sync_lock() as acquired:
+        if not acquired:
+            summary = "Plugins sync joined an in-progress sync; skipping duplicate run."
+            logger.info(summary)
+            return summary
 
-    _ = contexts.Context()
-    _ = framework.import_files(volatility3.plugins, True)
-    available_plugins = {x: y for x, y in framework.list_plugins().items() if not x.startswith("volatility3.cli.")}
+        plugins = list(Plugin.objects.all())
+        plugins_by_name = {x.name: x for x in plugins}
 
-    # Disable obsolete plugins
-    obsolete_plugins = []
-    for plugin in plugins:
-        if plugin.name not in available_plugins:
-            logger.info(f"Disabling obsolete plugin: {plugin.name}")
-            plugin.disabled = True
-            obsolete_plugins.append(plugin)
-    if obsolete_plugins:
-        Plugin.objects.bulk_update(obsolete_plugins, ["disabled"])
+        _ = contexts.Context()
+        _ = framework.import_files(volatility3.plugins, True)
+        available_plugins = {x: y for x, y in framework.list_plugins().items() if not x.startswith("volatility3.cli.")}
 
-    # Create/Update plugins
-    new_plugins_count = 0
-    new_results_count = 0
-    for plugin_name, plugin_class in available_plugins.items():
-        if plugin_name not in installed_plugins:
-            logger.info(f"Installing new plugin: {plugin_name}")
-            new_plugins_count += 1
+        # Disable obsolete plugins
+        obsolete_plugins = []
+        for plugin in plugins:
+            if plugin.name not in available_plugins:
+                logger.info(f"Disabling obsolete plugin: {plugin.name}")
+                plugin.disabled = True
+                obsolete_plugins.append(plugin)
+        if obsolete_plugins:
+            Plugin.objects.bulk_update(obsolete_plugins, ["disabled"])
+
+        # Create/Update plugins idempotently
+        new_plugins_count = 0
+        new_results_count = 0
+        for plugin_name, plugin_class in available_plugins.items():
             operating_system = "Other"
             if plugin_name.startswith("linux"):
                 operating_system = "Linux"
@@ -83,45 +131,52 @@ def sync_volatility_plugins():
             elif plugin_name.startswith("mac"):
                 operating_system = "Mac"
 
-            plugin = Plugin.objects.create(
-                name=plugin_name,
-                operating_system=operating_system,
-                comment=plugin_class.__doc__,
-            )
-
-            dumps = Dump.objects.filter(operating_system__in=[operating_system, "Other"])
-            if new_results := [Result(dump=dump, plugin=plugin, result=RESULT_STATUS_NOT_STARTED) for dump in dumps]:
-                Result.objects.bulk_create(new_results)
-                new_results_count += len(new_results)
-        else:
-            plugin = Plugin.objects.get(name=plugin_name)
-            if not plugin.comment:
+            plugin = plugins_by_name.get(plugin_name)
+            if plugin is None:
+                plugin, created = Plugin.objects.get_or_create(
+                    name=plugin_name,
+                    defaults={
+                        "operating_system": operating_system,
+                        "comment": plugin_class.__doc__,
+                    },
+                )
+                plugins_by_name[plugin_name] = plugin
+                if created:
+                    logger.info(f"Installing new plugin: {plugin_name}")
+                    new_plugins_count += 1
+                    dumps = Dump.objects.filter(operating_system__in=[operating_system, "Other"])
+                    if new_results := [
+                        Result(dump=dump, plugin=plugin, result=RESULT_STATUS_NOT_STARTED) for dump in dumps
+                    ]:
+                        Result.objects.bulk_create(new_results, ignore_conflicts=True)
+                        new_results_count += len(new_results)
+            elif not plugin.comment:
                 plugin.comment = plugin_class.__doc__
-                plugin.save()
+                plugin.save(update_fields=["comment"])
 
-    # Add new plugins to users
-    all_plugins = list(Plugin.objects.all())
-    existing_user_plugins = set(UserPlugin.objects.values_list("user_id", "plugin_id"))
-    new_user_plugins = []
-    for user in get_user_model().objects.all():
-        new_user_plugins.extend(
-            UserPlugin(user=user, plugin=plugin)
-            for plugin in all_plugins
-            if (user.id, plugin.id) not in existing_user_plugins
+        # Add new plugins to users
+        all_plugins = list(Plugin.objects.all())
+        existing_user_plugins = set(UserPlugin.objects.values_list("user_id", "plugin_id"))
+        new_user_plugins = []
+        for user in get_user_model().objects.all():
+            new_user_plugins.extend(
+                UserPlugin(user=user, plugin=plugin)
+                for plugin in all_plugins
+                if (user.id, plugin.id) not in existing_user_plugins
+            )
+        if new_user_plugins:
+            UserPlugin.objects.bulk_create(new_user_plugins, ignore_conflicts=True)
+
+        duration = time.time() - start_time
+        summary = (
+            f"Plugins sync completed in {duration:.2f}s: "
+            f"Disabled {len(obsolete_plugins)} obsolete, "
+            f"Installed {new_plugins_count} new plugins, "
+            f"Added {new_results_count} results, "
+            f"Added {len(new_user_plugins)} user plugins."
         )
-    if new_user_plugins:
-        UserPlugin.objects.bulk_create(new_user_plugins, ignore_conflicts=True)
-
-    duration = time.time() - start_time
-    summary = (
-        f"Plugins sync completed in {duration:.2f}s: "
-        f"Disabled {len(obsolete_plugins)} obsolete, "
-        f"Installed {new_plugins_count} new plugins, "
-        f"Added {new_results_count} results, "
-        f"Added {len(new_user_plugins)} user plugins."
-    )
-    logger.info(summary)
-    return summary
+        logger.info(summary)
+        return summary
 
 
 @task(queue_name="default")

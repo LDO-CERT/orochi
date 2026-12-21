@@ -103,7 +103,7 @@
             </div>
 
             <!-- Export JSON / CSV -->
-            <button type="button" id="net-export-csv" class="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-zinc-700 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition shadow-2xs cursor-pointer" title="{% trans 'Export Sockets to CSV' %}">
+            <button type="button" id="net-export-csv" class="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-zinc-700 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition shadow-2xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-zinc-800/80" title="{% trans 'Export filtered sockets to CSV' %}">
                 <i class="fa-solid fa-file-csv mr-1"></i>CSV
             </button>
         </div>
@@ -177,11 +177,12 @@
                     <tbody class="divide-y divide-zinc-800 font-mono text-[11px]" id="net-table-tbody">
                         {% for s in network_data.sockets %}
                         <tr class="hover:bg-zinc-800/50 transition net-row {% if s.is_suspicious %}bg-rose-950/20{% endif %}"
+                            data-socket-index="{{ forloop.counter0 }}"
                             data-proto="{{ s.proto }}"
                             data-external="{% if s.is_external %}true{% else %}false{% endif %}"
                             data-listening="{% if s.is_listening %}true{% else %}false{% endif %}"
                             data-suspicious="{% if s.is_suspicious %}true{% else %}false{% endif %}"
-                            data-search="{{ s.local_addr }}:{{ s.local_port }} {{ s.foreign_addr }}:{{ s.foreign_port }} {{ s.process }} {{ s.pid }} {{ s.asn }} {{ s.country_name }} {{ s.domains|join:' ' }}">
+                            data-search="{{ s.proto }} {{ s.state }} {{ s.local_addr }}:{{ s.local_port }} {{ s.foreign_addr }}:{{ s.foreign_port }} {{ s.process }} {{ s.pid }} {{ s.asn }} {{ s.country_name }} {{ s.domains|join:' ' }}">
                             <td class="px-4 py-2.5 font-bold {% if s.proto == 'TCP' %}text-cyan-400{% else %}text-amber-400{% endif %}">
                                 {{ s.proto }}
                             </td>
@@ -249,6 +250,11 @@
                             </td>
                         </tr>
                         {% endfor %}
+                        <tr id="net-empty-filter-row" class="hidden">
+                            <td colspan="8" class="text-center py-10 text-zinc-500 font-sans">
+                                {% trans "No sockets match the active filter." %}
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
@@ -464,9 +470,16 @@
         applyFilters();
     });
 
-    function applyFilters() {
+    const exportCsvBtn = document.getElementById("net-export-csv");
+    const emptyFilterRow = document.getElementById("net-empty-filter-row");
+    const exportCsvTitleDefault = "{% trans 'Export filtered sockets to CSV' %}";
+    const exportCsvTitleEmpty = "{% trans 'No sockets match the active filter' %}";
+
+    function getMatchingSockets() {
+        const allSockets = netData.sockets || [];
         const query = searchInput.value.toLowerCase().trim();
         const rows = document.querySelectorAll("#net-table-tbody .net-row");
+        const matched = [];
         rows.forEach(row => {
             const isExt = row.dataset.external === "true";
             const isListen = row.dataset.listening === "true";
@@ -483,33 +496,58 @@
 
             if (passFilter && passQuery) {
                 row.style.display = "";
+                const idx = Number(row.dataset.socketIndex);
+                if (!Number.isNaN(idx) && allSockets[idx]) {
+                    matched.push(allSockets[idx]);
+                }
             } else {
                 row.style.display = "none";
             }
         });
+        return matched;
+    }
+
+    function updateCsvButtonState(count) {
+        if (!exportCsvBtn) return;
+        const isEmpty = count === 0;
+        exportCsvBtn.disabled = isEmpty;
+        exportCsvBtn.setAttribute("aria-disabled", isEmpty ? "true" : "false");
+        exportCsvBtn.title = isEmpty ? exportCsvTitleEmpty : exportCsvTitleDefault;
+    }
+
+    function applyFilters() {
+        const matched = getMatchingSockets();
+        if (emptyFilterRow && (netData.sockets || []).length > 0) {
+            emptyFilterRow.classList.toggle("hidden", matched.length > 0);
+        }
+        updateCsvButtonState(matched.length);
         if (activeMode === "topo") renderTopology();
     }
 
-    // Export CSV
-    document.getElementById("net-export-csv").addEventListener("click", () => {
-        const sockets = netData.sockets || [];
+    // Export CSV (filtered / visible sockets only)
+    exportCsvBtn.addEventListener("click", () => {
+        const sockets = getMatchingSockets();
+        updateCsvButtonState(sockets.length);
         if (!sockets.length) return;
         const headers = ["Protocol", "LocalAddr", "LocalPort", "ForeignAddr", "ForeignPort", "Domains", "State", "PID", "Process", "Country", "ASN", "Suspicious"];
         const rows = sockets.map(s => [
-            s.proto, s.local_addr, s.local_port, s.foreign_addr, s.foreign_port, `"${s.domains.join(' ').replace(/"/g, '""')}"`,
-            s.state, s.pid, `"${s.process.replace(/"/g, '""')}"`,
-            `"${s.country_name || s.country_code}"`, `"${(s.asn + ' ' + s.asn_org).trim()}"`,
+            s.proto, s.local_addr, s.local_port, s.foreign_addr, s.foreign_port, `"${(s.domains || []).join(' ').replace(/"/g, '""')}"`,
+            s.state, s.pid, `"${(s.process || '').replace(/"/g, '""')}"`,
+            `"${(s.country_name || s.country_code || '').replace(/"/g, '""')}"`, `"${((s.asn || '') + ' ' + (s.asn_org || '')).trim().replace(/"/g, '""')}"`,
             s.is_suspicious ? "YES" : "NO"
         ]);
-        const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
-        const encodedUri = encodeURI(csvContent);
+        const csvString = [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
+        const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
+        link.setAttribute("href", url);
         link.setAttribute("download", `network_sockets_${netData.dump.index}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
+    updateCsvButtonState((netData.sockets || []).length);
 
     // Drawer Helpers
     function esc(v) {

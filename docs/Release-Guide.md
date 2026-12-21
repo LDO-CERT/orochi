@@ -7,7 +7,7 @@ Orochi releases are created from a `release/*` branch with the **release** GitHu
 1. Merge the release workflow and its required checks into the default branch. `workflow_dispatch` is only available after the workflow exists on the default branch.
 2. Keep branch protections requiring `tests / test`, `release-gates / build-candidate`, `offline-start`, `fresh-install`, and `upgrade-smoke` on `master` and `release/*`.
 3. The active `Gate immutable version tags on release checks` ruleset requires these checks from GitHub Actions: `tests / test`, `release-gates / build-candidate`, `release-gates / offline-start`, `release-gates / fresh-install`, and `release-gates / upgrade-smoke`. It also restricts tag updates and deletions, with no bypass actors. Do not add the checks that only the release workflow runs (`release-preflight`, `build-and-scan-*`, `promote-*`): for 2.8.4 GitHub did not count them although they had passed, and refused the tag. The workflow itself still creates the tag only after all of them pass. Do not enable the separate creation restriction: the workflow's `GITHUB_TOKEN` must be able to create the tag.
-4. Ensure the release PR has issue links and evidence for the relevant acceptance criteria in its pull request description.
+4. Ensure the release PR has issue links and criterion-by-criterion acceptance evidence in its pull request description. Prefer closing issues directly through the merged PR (using closing keywords such as `Fixes #...` / `Closes #...`); when an issue is closed separately after post-merge or release validation, record a closure comment linking the merged PR and summarizing how each acceptance criterion was verified.
 
 ## Publish a release
 

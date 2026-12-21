@@ -704,7 +704,7 @@ Orochi includes a dedicated **Network Connection Graph & Geo-Map Visualizer** (`
 
 - **Force-Directed Topology Graph**: Visualizes local processes linked to listening ports and external IP endpoints, highlighting suspicious or external C2 connections.
 - **Interactive GeoIP World Map**: Plots foreign IP endpoints on a dark-tile world map using local **MaxMind GeoLite2** databases (ASN, organization, city, country, coordinates).
-- **Socket Table & Inspector Drawer**: Filter connections by protocol, state, PID, or remote IP, inspect full process context in the side drawer, and export filtered sockets to **CSV**.
+- **Socket Table & Inspector Drawer**: Filter connections by protocol, state, PID, or remote IP, inspect full process context in the side drawer, and export the currently filtered (visible) sockets to **CSV**. The CSV button is disabled when no sockets match the active filter.
 - **DNS names**: Volatility has no DNS plugin, so install **dnscache** from the [Community Plugins Catalog](#community-plugins-catalog-orochi_plugins--custom-zip-upload) and run it on the dump. It lists the answers (A, AAAA, CNAME, PTR) in the memory of the Windows DNS Client service, expired ones not yet overwritten included. The names are shown next to the remote addresses in the graph, the socket table and the CSV, following aliases back to the name that was asked for; the full list is below the socket table.
   - A name next to a connection means that the host resolved it to that address, not that this connection used it: several names can share one address.
   - The service must be in the image and its memory not paged out. Programs with their own resolver (DNS over HTTPS in browsers, some malware) do not use this cache.

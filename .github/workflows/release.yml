@@ -261,8 +261,63 @@ jobs:
     needs: promote-release-images
     runs-on: ubuntu-latest
     permissions:
+      checks: read
       contents: write
     steps:
+      - name: Wait for concurrent required status checks on target commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          required=(
+            "tests / test"
+            "release-gates / build-candidate"
+            "release-gates / offline-start"
+            "release-gates / fresh-install"
+            "release-gates / upgrade-smoke"
+          )
+          # GitHub evaluates the tag ruleset against the latest check-run per context on TARGET_SHA
+          # across all workflows (for example push-dev.yml). Wait if a concurrent run is still active.
+          deadline=$((SECONDS + 600))
+          while true; do
+            runs_json="$(gh api --paginate "repos/${GH_REPO}/commits/${TARGET_SHA}/check-runs" --jq '.check_runs')"
+            waiting=""
+            failed=""
+            for ctx in "${required[@]}"; do
+              latest="$(printf '%s' "$runs_json" | jq -c --arg ctx "$ctx" '
+                [ .[] | select(.name == $ctx) ] | sort_by(.id) | last // empty
+              ')"
+              if [ -z "$latest" ]; then
+                waiting+="${ctx}(missing) "
+                continue
+              fi
+              status="$(printf '%s' "$latest" | jq -r '.status')"
+              conclusion="$(printf '%s' "$latest" | jq -r '.conclusion // ""')"
+              if [ "$status" != "completed" ]; then
+                waiting+="${ctx}(${status}) "
+              elif [ "$conclusion" != "success" ]; then
+                url="$(printf '%s' "$latest" | jq -r '.html_url')"
+                failed+="${ctx}=${conclusion} (${url}) "
+              fi
+            done
+            if [ -n "$failed" ]; then
+              echo "::error::Latest required check-run on ${TARGET_SHA} is not green: ${failed}"
+              echo "Wait for or re-run the failing/cancelled check before creating the release tag."
+              exit 1
+            fi
+            if [ -z "$waiting" ]; then
+              echo "All required check-runs on ${TARGET_SHA} are completed and green."
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Timed out waiting for required check-runs on ${TARGET_SHA}: ${waiting}"
+              exit 1
+            fi
+            echo "Waiting for check-runs on ${TARGET_SHA}: ${waiting}"
+            sleep 20
+          done
+
       - name: Create the tag and release only after every gate and image scan passed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
