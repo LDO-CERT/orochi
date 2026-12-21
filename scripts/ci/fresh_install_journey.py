@@ -54,26 +54,34 @@ assert result["result"] == RESULT_SUCCESS, result
 assert result["row_count"] > 0, result
 print(f"{PLUGIN}: {result['row_count']} rows")
 
+
+def _require(condition: bool, message: str = "fresh-install gate assertion failed") -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
 # Investigation results & case work smoke checks
 tree = analyst.get_dump_process_tree(index)
-assert tree["dump"]["total_processes"] > 0, tree
-assert analyst.get_dump_iocs(index)["dump_index"] == index
-assert analyst.get_dump_network(index)["dump"]["index"] == index
-assert analyst.get_dump_timeline(index, limit=10)["dump_index"] == index
+_require(tree["dump"]["total_processes"] > 0, str(tree))
+_require(analyst.get_dump_iocs(index)["dump_index"] == index, "IOC dump index mismatch")
+_require(analyst.get_dump_network(index)["dump"]["index"] == index, "Network dump index mismatch")
+_require(analyst.get_dump_timeline(index, limit=10)["dump_index"] == index, "Timeline dump index mismatch")
 search_res = analyst.search("release-gate", scope="dumps")
-assert any(d["index"] == index for d in search_res["dumps"]), search_res
+_require(any(d["index"] == index for d in search_res["dumps"]), str(search_res))
 refused({403, 404}, outsider.get_dump_process_tree, index)
 
 case_id = analyst.create_case("release-gate-case")["id"]
 note = analyst.create_case_note(case_id, "Gate note", "Automated check")
-assert any(n["id"] == note["id"] for n in analyst.list_case_notes(case_id))
-assert analyst.update_case_note(case_id, note["id"], content="Updated")["content"] == "Updated"
+_require(any(n["id"] == note["id"] for n in analyst.list_case_notes(case_id)), "Created note not found")
+_require(analyst.update_case_note(case_id, note["id"], content="Updated")["content"] == "Updated", "Note update failed")
 analyst.delete_case_note(case_id, note["id"])
 event = analyst.create_case_timeline_event(case_id, "2026-01-01T00:00:00Z", "Gate event")
-assert any(e.get("id") == event["id"] for e in analyst.get_case_timeline(case_id))
+_require(
+    any(e.get("id") == event["id"] for e in analyst.get_case_timeline(case_id)), "Created timeline event not found"
+)
 analyst.delete_case_timeline_event(case_id, event["id"])
 graph = analyst.get_case_graph(case_id)
-assert "nodes" in graph and "edges" in graph
+_require("nodes" in graph and "edges" in graph, "Case graph missing nodes/edges")
 refused({403, 404}, readonly.create_case_note, case_id, "RO", "denied")
 
 print("fresh-install gate passed")

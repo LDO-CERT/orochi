@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 from glob import glob
 from pathlib import Path
@@ -45,16 +46,7 @@ def _send_task_notification(user, title, message, event_type="task", kind="task"
 
 
 _PLUGINS_SYNC_ADVISORY_LOCK_ID = 741852963
-_plugins_sync_thread_lock = None
-
-
-def _get_plugins_sync_thread_lock():
-    import threading
-
-    global _plugins_sync_thread_lock
-    if _plugins_sync_thread_lock is None:
-        _plugins_sync_thread_lock = threading.Lock()
-    return _plugins_sync_thread_lock
+_plugins_sync_thread_lock = threading.Lock()
 
 
 @contextlib.contextmanager
@@ -62,8 +54,7 @@ def _acquire_plugins_sync_lock():
     """Acquire a non-blocking cross-process (PostgreSQL advisory) and in-process lock."""
     from django.db import connection
 
-    thread_lock = _get_plugins_sync_thread_lock()
-    if not thread_lock.acquire(blocking=False):
+    if not _plugins_sync_thread_lock.acquire(blocking=False):
         yield False
         return
 
@@ -79,10 +70,76 @@ def _acquire_plugins_sync_lock():
         yield True
     finally:
         if pg_locked:
-            with contextlib.suppress(Exception):
-                with connection.cursor() as cursor:
-                    cursor.execute("SELECT pg_advisory_unlock(%s)", [_PLUGINS_SYNC_ADVISORY_LOCK_ID])
-        thread_lock.release()
+            with contextlib.suppress(Exception), connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(%s)", [_PLUGINS_SYNC_ADVISORY_LOCK_ID])
+        _plugins_sync_thread_lock.release()
+
+
+def _infer_plugin_os(plugin_name: str) -> str:
+    """Infer target OS label from a Volatility plugin name prefix."""
+    for prefix, os_name in (("linux", "Linux"), ("windows", "Windows"), ("mac", "Mac")):
+        if plugin_name.startswith(prefix):
+            return os_name
+    return "Other"
+
+
+def _disable_obsolete_plugins(plugins, available_plugins) -> int:
+    """Mark installed plugins no longer present in Volatility as disabled."""
+    obsolete_plugins = []
+    for plugin in plugins:
+        if plugin.name not in available_plugins:
+            logger.info(f"Disabling obsolete plugin: {plugin.name}")
+            plugin.disabled = True
+            obsolete_plugins.append(plugin)
+    if obsolete_plugins:
+        Plugin.objects.bulk_update(obsolete_plugins, ["disabled"])
+    return len(obsolete_plugins)
+
+
+def _upsert_available_plugins(plugins_by_name, available_plugins) -> tuple[int, int]:
+    """Create new plugins/results idempotently and backfill missing comments."""
+    new_plugins_count = 0
+    new_results_count = 0
+    for plugin_name, plugin_class in available_plugins.items():
+        plugin = plugins_by_name.get(plugin_name)
+        if plugin is None:
+            operating_system = _infer_plugin_os(plugin_name)
+            plugin, created = Plugin.objects.get_or_create(
+                name=plugin_name,
+                defaults={
+                    "operating_system": operating_system,
+                    "comment": plugin_class.__doc__,
+                },
+            )
+            plugins_by_name[plugin_name] = plugin
+            if created:
+                logger.info(f"Installing new plugin: {plugin_name}")
+                new_plugins_count += 1
+                dumps = Dump.objects.filter(operating_system__in=[operating_system, "Other"])
+                if new_results := [
+                    Result(dump=dump, plugin=plugin, result=RESULT_STATUS_NOT_STARTED) for dump in dumps
+                ]:
+                    Result.objects.bulk_create(new_results, ignore_conflicts=True)
+                    new_results_count += len(new_results)
+        elif not plugin.comment:
+            plugin.comment = plugin_class.__doc__
+            plugin.save(update_fields=["comment"])
+    return new_plugins_count, new_results_count
+
+
+def _assign_missing_user_plugins() -> int:
+    """Ensure every user has a UserPlugin row for every installed plugin."""
+    all_plugins = list(Plugin.objects.all())
+    existing_user_plugins = set(UserPlugin.objects.values_list("user_id", "plugin_id"))
+    new_user_plugins = [
+        UserPlugin(user=user, plugin=plugin)
+        for user in get_user_model().objects.all()
+        for plugin in all_plugins
+        if (user.id, plugin.id) not in existing_user_plugins
+    ]
+    if new_user_plugins:
+        UserPlugin.objects.bulk_create(new_user_plugins, ignore_conflicts=True)
+    return len(new_user_plugins)
 
 
 @task(queue_name="default")
@@ -109,71 +166,17 @@ def sync_volatility_plugins():
         _ = framework.import_files(volatility3.plugins, True)
         available_plugins = {x: y for x, y in framework.list_plugins().items() if not x.startswith("volatility3.cli.")}
 
-        # Disable obsolete plugins
-        obsolete_plugins = []
-        for plugin in plugins:
-            if plugin.name not in available_plugins:
-                logger.info(f"Disabling obsolete plugin: {plugin.name}")
-                plugin.disabled = True
-                obsolete_plugins.append(plugin)
-        if obsolete_plugins:
-            Plugin.objects.bulk_update(obsolete_plugins, ["disabled"])
-
-        # Create/Update plugins idempotently
-        new_plugins_count = 0
-        new_results_count = 0
-        for plugin_name, plugin_class in available_plugins.items():
-            operating_system = "Other"
-            if plugin_name.startswith("linux"):
-                operating_system = "Linux"
-            elif plugin_name.startswith("windows"):
-                operating_system = "Windows"
-            elif plugin_name.startswith("mac"):
-                operating_system = "Mac"
-
-            plugin = plugins_by_name.get(plugin_name)
-            if plugin is None:
-                plugin, created = Plugin.objects.get_or_create(
-                    name=plugin_name,
-                    defaults={
-                        "operating_system": operating_system,
-                        "comment": plugin_class.__doc__,
-                    },
-                )
-                plugins_by_name[plugin_name] = plugin
-                if created:
-                    logger.info(f"Installing new plugin: {plugin_name}")
-                    new_plugins_count += 1
-                    dumps = Dump.objects.filter(operating_system__in=[operating_system, "Other"])
-                    if new_results := [
-                        Result(dump=dump, plugin=plugin, result=RESULT_STATUS_NOT_STARTED) for dump in dumps
-                    ]:
-                        Result.objects.bulk_create(new_results, ignore_conflicts=True)
-                        new_results_count += len(new_results)
-            elif not plugin.comment:
-                plugin.comment = plugin_class.__doc__
-                plugin.save(update_fields=["comment"])
-
-        # Add new plugins to users
-        all_plugins = list(Plugin.objects.all())
-        existing_user_plugins = set(UserPlugin.objects.values_list("user_id", "plugin_id"))
-        new_user_plugins = []
-        for user in get_user_model().objects.all():
-            new_user_plugins.extend(
-                UserPlugin(user=user, plugin=plugin)
-                for plugin in all_plugins
-                if (user.id, plugin.id) not in existing_user_plugins
-            )
-        if new_user_plugins:
-            UserPlugin.objects.bulk_create(new_user_plugins, ignore_conflicts=True)
+        disabled_count = _disable_obsolete_plugins(plugins, available_plugins)
+        new_plugins_count, new_results_count = _upsert_available_plugins(plugins_by_name, available_plugins)
+        new_user_plugins_count = _assign_missing_user_plugins()
 
         duration = time.time() - start_time
         summary = (
             f"Plugins sync completed in {duration:.2f}s: "
-            f"Disabled {len(obsolete_plugins)} obsolete, "
+            f"Disabled {disabled_count} obsolete, "
             f"Installed {new_plugins_count} new plugins, "
             f"Added {new_results_count} results, "
-            f"Added {len(new_user_plugins)} user plugins."
+            f"Added {new_user_plugins_count} user plugins."
         )
         logger.info(summary)
         return summary
@@ -273,7 +276,7 @@ def sync_volatility_symbols():
             # Private temporary file: no fixed /tmp name shared between processes
             with tempfile.NamedTemporaryFile(suffix=".zip") as tmp_zip:
                 digest = hashlib.md5(usedforsecurity=False)
-                with requests.get(url, proxies=proxies, stream=True, timeout=120) as r:
+                with contextlib.closing(requests.get(url, proxies=proxies, stream=True, timeout=120)) as r:
                     r.raise_for_status()
                     for chunk in r.iter_content(chunk_size=1024 * 1024):
                         digest.update(chunk)

@@ -21,6 +21,31 @@ pytestmark = pytest.mark.django_db
 LOCALE_DIR = Path(settings.ROOT_DIR) / "locale" / "it" / "LC_MESSAGES"
 
 
+def _apply_po_line(current: dict, line: str, active_key: str | None) -> str | None:
+    """Apply a single non-empty, non-comment .po line to the current entry dict."""
+    if line.startswith("msgid "):
+        current["msgid"] = ast.literal_eval(line[6:].strip())
+        return "msgid"
+    if line.startswith("msgid_plural "):
+        current["msgid_plural"] = ast.literal_eval(line[13:].strip())
+        return "msgid_plural"
+    if line.startswith("msgstr["):
+        idx, rest = line.split("]", 1)
+        key = idx[7:]
+        current["msgstrs"][key] = ast.literal_eval(rest.strip())
+        return key
+    if line.startswith("msgstr "):
+        current["msgstrs"]["0"] = ast.literal_eval(line[7:].strip())
+        return "0"
+    if line.startswith('"') and active_key is not None:
+        fragment = ast.literal_eval(line)
+        if active_key in ("msgid", "msgid_plural"):
+            current[active_key] += fragment
+        else:
+            current["msgstrs"][active_key] += fragment
+    return active_key
+
+
 def _parse_po_entries(path: Path) -> list[dict]:
     """Parse gettext entries from a .po file without external dependencies."""
     entries: list[dict] = []
@@ -46,25 +71,7 @@ def _parse_po_entries(path: Path) -> list[dict]:
             continue
         if line.startswith("#"):
             continue
-        if line.startswith("msgid "):
-            active_key = "msgid"
-            current["msgid"] = ast.literal_eval(line[6:].strip())
-        elif line.startswith("msgid_plural "):
-            active_key = "msgid_plural"
-            current["msgid_plural"] = ast.literal_eval(line[13:].strip())
-        elif line.startswith("msgstr["):
-            idx, rest = line.split("]", 1)
-            active_key = idx[7:]
-            current["msgstrs"][active_key] = ast.literal_eval(rest.strip())
-        elif line.startswith("msgstr "):
-            active_key = "0"
-            current["msgstrs"]["0"] = ast.literal_eval(line[7:].strip())
-        elif line.startswith('"') and active_key is not None:
-            fragment = ast.literal_eval(line)
-            if active_key in ("msgid", "msgid_plural"):
-                current[active_key] += fragment
-            else:
-                current["msgstrs"][active_key] += fragment
+        active_key = _apply_po_line(current, line, active_key)
 
     flush()
     return entries
