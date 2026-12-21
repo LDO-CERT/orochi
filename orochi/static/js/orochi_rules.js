@@ -49,6 +49,12 @@
       return d;
     }
 
+    function selectedRowIds(dt) {
+      return dt.rows({ selected: true }).data().toArray().map(function (row) {
+        return row.id;
+      });
+    }
+
     var table = $("#all_rules").DataTable({
       processing: true,
       serverSide: true,
@@ -57,7 +63,7 @@
       orderCellsTop: true,
       lengthMenu: [[50, 100, 250, 500, 1000], [50, 100, 250, 500, 1000]],
       ajax: { url: cfg.listRulesUrl, data: dtAjaxData },
-      columnDefs: [{ targets: 0, checkboxes: { selectRow: true } }],
+      columnDefs: [{ targets: 0, orderable: false, searchable: false, render: DataTable.render.select() }],
       columns: [
         { data: "id" },
         {
@@ -90,7 +96,7 @@
           },
         },
       ],
-      select: { style: "multi" },
+      select: { style: "multi", selector: "td:first-child" },
       order: [[1, "asc"]],
     });
 
@@ -98,7 +104,7 @@
       processing: true,
       serverSide: true,
       ajax: { url: cfg.listCustomrulesUrl, data: dtAjaxData },
-      columnDefs: [{ targets: 0, checkboxes: { selectRow: true } }],
+      columnDefs: [{ targets: 0, orderable: false, searchable: false, render: DataTable.render.select() }],
       columns: [
         { data: "id" },
         { data: "name" },
@@ -131,14 +137,14 @@
           },
         },
       ],
-      select: { style: "multi" },
+      select: { style: "multi", selector: "td:first-child" },
       order: [[1, "asc"]],
     });
 
     // DELETE RULES
     $(document).on("click", "#delete-rules", function () {
-      var rowsSelected = table.column(0).checkboxes.selected();
-      if (rowsSelected.length > 0) {
+      var items = selectedRowIds(table);
+      if (items.length > 0) {
         Swal.fire({
           title: gettext("Delete selected rules in your ruleset?"),
           icon: "warning",
@@ -146,9 +152,7 @@
           confirmButtonText: gettext("Yes"),
         }).then(function (result) {
           if (result.isConfirmed) {
-            table.column(0).checkboxes.deselectAll();
-            var items = [];
-            rowsSelected.each(function (val) { items.push(val); });
+            table.rows({ selected: true }).deselect();
             $.ajaxSetup({ headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() } });
             $.ajax({
               url: cfg.deleteRulesUrl,
@@ -170,8 +174,8 @@
 
     // BUILD RULES
     $(document).on("click", "#build-rules", function () {
-      var rowsSelected = table.column(0).checkboxes.selected();
-      if (rowsSelected.length === 0) {
+      var items = selectedRowIds(table);
+      if (items.length === 0) {
         toast({ title: gettext("No rules selected"), content: gettext("Select at least one rule to build."), type: "warning" });
         return;
       }
@@ -187,8 +191,6 @@
         },
       }).then(function (result) {
         if (result.isConfirmed && result.value) {
-          var items = [];
-          rowsSelected.each(function (val) { items.push(val); });
           var obj = { rule_ids: items, rulename: result.value.trim() };
           $.ajaxSetup({ headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() } });
           $.ajax({
@@ -208,7 +210,7 @@
               }
             },
             success: function (data) {
-              table.column(0).checkboxes.deselectAll();
+              table.rows({ selected: true }).deselect();
               ruletable.ajax.reload();
               if (items.length > 50) Swal.close();
               toast({ title: gettext("Build Rule status!"), content: data.message, type: "success" });
@@ -331,8 +333,8 @@
 
     // DELETE CUSTOM RULES
     $(document).on("click", "#delete-crules", function () {
-      var rowsSelected = ruletable.column(0).checkboxes.selected();
-      if (rowsSelected.length > 0) {
+      var items = selectedRowIds(ruletable);
+      if (items.length > 0) {
         Swal.fire({
           title: gettext("Delete selected custom rules?"),
           icon: "warning",
@@ -340,9 +342,7 @@
           confirmButtonText: gettext("Yes"),
         }).then(function (result) {
           if (result.isConfirmed) {
-            ruletable.column(0).checkboxes.deselectAll();
-            var items = [];
-            rowsSelected.each(function (val) { items.push(val); });
+            ruletable.rows({ selected: true }).deselect();
             $.ajaxSetup({ headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() } });
             $.ajax({
               url: cfg.deleteCustomrulesUrl,
@@ -365,8 +365,8 @@
     // PUBLISH/UNPUBLISH CUSTOM RULES
     $(document).on("click", ".btn-action", function () {
       var action = $(this).data("action");
-      var rowsSelected = ruletable.column(0).checkboxes.selected();
-      if (rowsSelected.length > 0) {
+      var items = selectedRowIds(ruletable);
+      if (items.length > 0) {
         Swal.fire({
           title: interpolate(gettext("%(action)s selected custom rules?"), { action: ACTION_LABELS[action] || gettext(action) }, true),
           icon: "question",
@@ -374,9 +374,7 @@
           confirmButtonText: gettext("Yes"),
         }).then(function (result) {
           if (result.isConfirmed) {
-            ruletable.column(0).checkboxes.deselectAll();
-            var items = [];
-            rowsSelected.each(function (val) { items.push(val); });
+            ruletable.rows({ selected: true }).deselect();
             $.ajaxSetup({ headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() } });
             $.ajax({
               url: cfg.publishCustomruleUrl,

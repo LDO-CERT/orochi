@@ -16,7 +16,8 @@
   * **Network socket CSV export filter (`#1713`)**: the CSV export button in the Network Connection Graph & Geo-Map visualizer now exports only the currently filtered (visible) sockets, includes protocol and state in table search matching, shows an explicit empty-filter state row, and disables CSV export when zero sockets match.
 
   ### Dependencies (#1715)
-  * **Security & low-risk Python/frontend updates**: bumped `django-allauth[mfa]` (`65.23.2`), `regipy[full]` (`6.6.0`), `django-widget-tweaks` (`1.7.0`), `pycryptodome` (`4.8.0`), `redis` (`8.2.1`), `django-tailwind-cli` (`>=4.11.0`), `django-import-export` (`4.4.8`), `regex` (`>=2026.12.19`), `mypy` (`2.5.0`), `ruff` (`0.17.8`), plus vendored `marked` (`18.4.2`) and `sweetalert2` (`11.26.28`). High-risk major frontend upgrades (`jquery 4`, `datatables.net 3`, `plotly.js 4`) remain deferred in `#1715`.
+  * **Security & low-risk Python/frontend updates**: bumped `django-allauth[mfa]` (`65.23.2`), `regipy[full]` (`6.6.0`), `django-widget-tweaks` (`1.7.0`), `pycryptodome` (`4.8.0`), `redis` (`8.2.1`), `django-tailwind-cli` (`>=4.11.0`), `django-import-export` (`4.4.8`), `regex` (`>=2026.12.19`), `mypy` (`2.5.0`), `ruff` (`0.17.8`), plus transitive `cryptography` (`51.0.1`), `pyopenssl` (`26.5.1`), `fido2` (`2.3.0`), `asgiref` (`3.14.0`), `nbconvert` (`7.18.0` / `turbohtml` `1.17.5`), and vendored `marked` (`18.4.2`) and `sweetalert2` (`11.26.28`).
+  * **Major frontend upgrades & DataTables Select migration**: upgraded vendored `jquery` (`4.1.0`, renamed to `js/jquery.min.js`), `datatables.net` (`3.1.8`), `datatables.net-buttons` (`4.1.4`, removing the empty `buttons.html5.min.js` stub), `datatables.net-select` (`4.1.1`), and `plotly.js-dist-min` (`4.3.1`). Replaced the incompatible `jquery-datatables-checkboxes` plugin with native `DataTable.render.select()` and `select: { style: 'multi', selector: 'td:first-child' }` in `orochi_rules.js` and `user_plugins.html`.
 
 </details>
 

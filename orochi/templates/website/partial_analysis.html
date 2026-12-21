@@ -35,7 +35,7 @@
 {% endif %}
 
 {% if bodyfile_charts %}
-<script src="{% static 'js/plotly/plotly-2.34.0.min.js' %}"></script>
+<script src="{% static 'js/plotly/plotly-4.3.1.min.js' %}"></script>
 <div id="plotly-scatter-container" class="space-y-4 mb-6 {% if timeline_feed %}hidden{% endif %}">
   {% for item in bodyfile_charts %}
   <div id="accordion-collapse-timeline-{{ forloop.counter }}" data-accordion="collapse">
@@ -150,7 +150,7 @@
 })();
 </script>
 {% elif bodyfile_chart %}
-<script src="{% static 'js/plotly/plotly-2.34.0.min.js' %}"></script>
+<script src="{% static 'js/plotly/plotly-4.3.1.min.js' %}"></script>
 <div id="plotly-scatter-container" class="mb-6 {% if timeline_feed %}hidden{% endif %}">
   <div id="accordion-collapse" data-accordion="collapse">
     <h2 id="accordion-collapse-heading-1">

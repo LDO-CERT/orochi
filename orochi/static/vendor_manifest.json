@@ -17,7 +17,7 @@
   },
   "datatables": {
     "npm_package": "datatables.net",
-    "version": "2.1.4",
+    "version": "3.1.8",
     "files": [
       {
         "target": "js/datatables/dataTables.js",
@@ -35,11 +35,12 @@
           "table.dataTable"
         ]
       }
-    ]
+    ],
+    "last_updated": "2026-12-21T09:41:33.228823+00:00"
   },
   "datatables-buttons": {
     "npm_package": "datatables.net-buttons",
-    "version": "3.1.2",
+    "version": "4.1.4",
     "files": [
       {
         "target": "js/datatables/dataTables.buttons.min.js",
@@ -50,14 +51,6 @@
         ]
       },
       {
-        "target": "js/datatables/buttons.html5.min.js",
-        "cdn_url_template": "https://cdn.jsdelivr.net/npm/datatables.net-buttons@{version}/js/buttons.html5.min.js",
-        "min_size_bytes": 5000,
-        "required_tokens": [
-          "html5"
-        ]
-      },
-      {
         "target": "css/datatables/buttons.dataTables.min.css",
         "cdn_url_template": "https://cdn.jsdelivr.net/npm/datatables.net-buttons-dt@{version}/css/buttons.dataTables.min.css",
         "min_size_bytes": 500,
@@ -65,29 +58,31 @@
           "dt-button"
         ]
       }
-    ]
+    ],
+    "last_updated": "2026-12-21T09:59:13.684123+00:00"
   },
-  "datatables-checkboxes": {
-    "npm_package": "jquery-datatables-checkboxes",
-    "version": "1.3.0",
+  "datatables-select": {
+    "npm_package": "datatables.net-select",
+    "version": "4.1.1",
     "files": [
       {
-        "target": "js/datatables/dataTables.checkboxes.min.js",
-        "cdn_url_template": "https://cdn.jsdelivr.net/npm/jquery-datatables-checkboxes@{version}/js/dataTables.checkboxes.min.js",
-        "min_size_bytes": 2000,
+        "target": "js/datatables/dataTables.select.min.js",
+        "cdn_url_template": "https://cdn.jsdelivr.net/npm/datatables.net-select@{version}/js/dataTables.select.min.js",
+        "min_size_bytes": 5000,
         "required_tokens": [
-          "checkboxes"
+          "select"
         ]
       },
       {
-        "target": "css/datatables/dataTables.checkboxes.css",
-        "cdn_url_template": "https://cdn.jsdelivr.net/npm/jquery-datatables-checkboxes@{version}/css/dataTables.checkboxes.css",
-        "min_size_bytes": 200,
+        "target": "css/datatables/select.dataTables.min.css",
+        "cdn_url_template": "https://cdn.jsdelivr.net/npm/datatables.net-select-dt@{version}/css/select.dataTables.min.css",
+        "min_size_bytes": 500,
         "required_tokens": [
-          "dt-checkboxes"
+          "dt-select-checkbox"
         ]
       }
-    ]
+    ],
+    "last_updated": "2026-12-21T09:59:23.136049+00:00"
   },
   "sweetalert2": {
     "npm_package": "sweetalert2",
@@ -160,17 +155,18 @@
   },
   "jquery": {
     "npm_package": "jquery",
-    "version": "3.7.1",
+    "version": "4.1.0",
     "files": [
       {
-        "target": "js/jquery-3.7.1.min.js",
+        "target": "js/jquery.min.js",
         "cdn_url_template": "https://cdn.jsdelivr.net/npm/jquery@{version}/dist/jquery.min.js",
         "min_size_bytes": 50000,
         "required_tokens": [
           "jQuery"
         ]
       }
-    ]
+    ],
+    "last_updated": "2026-12-21T09:41:23.866955+00:00"
   },
   "vanilla-jsoneditor": {
     "npm_package": "vanilla-jsoneditor",

@@ -329,7 +329,7 @@ def test_base_template_vendor_script_links_render_cleanly(client, admin):
     expected_asset_snippets = [
         "js/sweetalert2.all.min.js",
         "js/htmx/htmx.min.js",
-        "js/jquery-3.7.1.min.js",
+        "js/jquery.min.js",
         "js/datatables/dataTables.js",
         "js/datatables/dataTables.buttons.min.js",
         "js/marked/marked.min.js",
@@ -341,7 +341,7 @@ def test_base_template_vendor_script_links_render_cleanly(client, admin):
         assert snippet in html, f"Expected static asset snippet '{snippet}' not found in rendered base.html"
 
     # Verify that heavy Plotly (3.5MB) and unused jsoneditor are NOT loaded in base.html
-    assert "js/plotly/plotly-2.34.0.min.js" not in html
+    assert "js/plotly/plotly-4.3.1.min.js" not in html
     assert "jsoneditor.min.js" not in html
 
 
@@ -363,7 +363,7 @@ def test_partial_analysis_scopes_plotly_to_bodyfile_chart():
             "plugin": "windows.pslist.PsList",
         },
     )
-    assert "js/plotly/plotly-2.34.0.min.js" not in html_no_chart
+    assert "js/plotly/plotly-4.3.1.min.js" not in html_no_chart
 
     # When bodyfile_chart is present, plotly is scoped to the chart
     html_with_chart = render_to_string(
@@ -374,4 +374,4 @@ def test_partial_analysis_scopes_plotly_to_bodyfile_chart():
             "plugin": "timeliner.Timeliner",
         },
     )
-    assert "js/plotly/plotly-2.34.0.min.js" in html_with_chart
+    assert "js/plotly/plotly-4.3.1.min.js" in html_with_chart

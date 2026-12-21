@@ -540,13 +540,14 @@
       'columnDefs': [
         {
           'targets': 0,
-          'checkboxes': {
-            'selectRow': true
-          }
+          'orderable': false,
+          'searchable': false,
+          'render': DataTable.render.select()
         }
       ],
       'select': {
-        'style': 'multi'
+        'style': 'multi',
+        'selector': 'td:first-child'
       },
       'order': [[1, 'asc']],
       "dom": '<"flex flex-col md:flex-row justify-between items-center mb-4"lf>rt<"flex flex-col md:flex-row justify-between items-center mt-4"ip>',
@@ -563,7 +564,9 @@
 
     $('#manage-plugins').on('submit', function (e) {
       var form = this;
-      var rows_selected = table.column(0).checkboxes.selected();
+      var rows_selected = table.rows({ selected: true }).data().toArray().map(function (row) {
+        return row[0];
+      });
       $.each(rows_selected, function (index, rowId) {
         $(form).append(
           $('<input>')
