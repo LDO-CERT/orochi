@@ -1,4 +1,4 @@
-{% load widget_tweaks custom_tags %}
+{% load widget_tweaks custom_tags i18n %}
 
 <div id="smart-symbol-assistant-container" class="text-zinc-800 dark:text-zinc-100">
     <!-- Modal Header -->
@@ -9,14 +9,14 @@
             </div>
             <div>
                 <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-                    Smart Symbol Assistant
+                    {% trans "Smart Symbol Assistant" %}
                 </h3>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Diagnose and resolve kernel symbols for <span class="font-semibold text-zinc-700 dark:text-zinc-300">{{ dump.name }}</span> ({{ dump.operating_system }})
+                    {% blocktrans with name=dump.name os=dump.operating_system %}Diagnose and resolve kernel symbols for <span class="font-semibold text-zinc-700 dark:text-zinc-300">{{ name }}</span> ({{ os }}){% endblocktrans %}
                 </p>
             </div>
         </div>
-        <button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')" aria-label="Close">
+        <button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')" aria-label="{% trans 'Close' %}">
             <i class="fas fa-times"></i>
         </button>
     </div>
@@ -27,7 +27,7 @@
         <div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 flex items-start gap-3">
             <i class="fa fa-circle-check text-emerald-500 mt-0.5 text-base shrink-0"></i>
             <div class="text-xs">
-                <span class="font-bold text-emerald-900 dark:text-emerald-300 block mb-0.5">Symbols Verified & Operational</span>
+                <span class="font-bold text-emerald-900 dark:text-emerald-300 block mb-0.5">{% trans "Symbols Verified & Operational" %}</span>
                 <p class="text-emerald-700 dark:text-emerald-400">{{ diagnosis.message }}</p>
             </div>
         </div>
@@ -35,7 +35,7 @@
         <div class="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex items-start gap-3">
             <i class="fa fa-circle-exclamation text-amber-500 mt-0.5 text-base shrink-0"></i>
             <div class="text-xs">
-                <span class="font-bold text-amber-900 dark:text-amber-300 block mb-0.5">Missing Kernel Symbols Detected</span>
+                <span class="font-bold text-amber-900 dark:text-amber-300 block mb-0.5">{% trans "Missing Kernel Symbols Detected" %}</span>
                 <p class="text-amber-700 dark:text-amber-400">{{ diagnosis.message }}</p>
             </div>
         </div>
@@ -43,7 +43,7 @@
         <div class="p-3.5 rounded-xl bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-800/50 flex items-start gap-3">
             <i class="fa fa-triangle-exclamation text-orange-500 mt-0.5 text-base shrink-0"></i>
             <div class="text-xs">
-                <span class="font-bold text-orange-900 dark:text-orange-300 block mb-0.5">Kernel Version Mismatch</span>
+                <span class="font-bold text-orange-900 dark:text-orange-300 block mb-0.5">{% trans "Kernel Version Mismatch" %}</span>
                 <p class="text-orange-700 dark:text-orange-400">{{ diagnosis.message }}</p>
             </div>
         </div>
@@ -51,7 +51,7 @@
         <div class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 flex items-start gap-3">
             <i class="fa fa-plug-circle-xmark text-rose-500 mt-0.5 text-base shrink-0"></i>
             <div class="text-xs">
-                <span class="font-bold text-rose-900 dark:text-rose-300 block mb-0.5">Intermediate PE Table Missing</span>
+                <span class="font-bold text-rose-900 dark:text-rose-300 block mb-0.5">{% trans "Intermediate PE Table Missing" %}</span>
                 <p class="text-rose-700 dark:text-rose-400">{{ diagnosis.message }}</p>
             </div>
         </div>
@@ -59,7 +59,7 @@
         <div class="p-3.5 rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/50 flex items-start gap-3">
             <i class="fa fa-circle-question text-purple-500 mt-0.5 text-base shrink-0"></i>
             <div class="text-xs">
-                <span class="font-bold text-purple-900 dark:text-purple-300 block mb-0.5">Custom or Unsupported Kernel</span>
+                <span class="font-bold text-purple-900 dark:text-purple-300 block mb-0.5">{% trans "Custom or Unsupported Kernel" %}</span>
                 <p class="text-purple-700 dark:text-purple-400">{{ diagnosis.message }}</p>
             </div>
         </div>
@@ -68,21 +68,21 @@
         <!-- Diagnostics Metadata Grid -->
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 text-xs">
             <div>
-                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">Platform</span>
+                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">{% trans "Platform" %}</span>
                 <span class="font-medium text-zinc-800 dark:text-zinc-200">{{ dump.operating_system }} ({{ diagnosis.arch }})</span>
             </div>
             <div>
-                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">Distro / Family</span>
+                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">{% trans "Distro / Family" %}</span>
                 <span class="font-medium text-zinc-800 dark:text-zinc-200">{{ diagnosis.distro }}</span>
             </div>
             <div>
-                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">Kernel / Build</span>
+                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">{% trans "Kernel / Build" %}</span>
                 <span class="font-medium text-zinc-800 dark:text-zinc-200 truncate block" title="{{ diagnosis.kernel|default:'N/A' }}">
                     {{ diagnosis.kernel|default:"N/A" }}
                 </span>
             </div>
             <div>
-                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">Status</span>
+                <span class="text-[10px] font-semibold uppercase text-zinc-500 dark:text-zinc-400 block mb-0.5">{% trans "Status" %}</span>
                 <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold
                     {% if diagnosis.symbol_status == 'ok' %}bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300
                     {% elif diagnosis.symbol_status == 'missing' %}bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300
@@ -99,17 +99,17 @@
         <div class="p-4 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border border-blue-200 dark:border-blue-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
             <div class="space-y-1">
                 <h4 class="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
-                    <i class="fa fa-bolt text-amber-500"></i> Automated Remediation Ready
+                    <i class="fa fa-bolt text-amber-500"></i> {% trans "Automated Remediation Ready" %}
                 </h4>
                 <p class="text-[11px] text-blue-700 dark:text-blue-300">
-                    Download upstream debug package, compile DWARF-ISF, and distribute to all workers in 1 click.
+                    {% trans "Download upstream debug package, compile DWARF-ISF, and distribute to all workers in 1 click." %}
                 </p>
             </div>
             <button type="button"
                 id="btn-smart-auto-resolve"
                 data-url="{% url 'api:dump_symbols_auto_resolve' pk=dump.index %}"
                 class="w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0">
-                <i class="fa fa-wand-magic-sparkles"></i> 1-Click Auto-Resolve
+                <i class="fa fa-wand-magic-sparkles"></i> {% trans "1-Click Auto-Resolve" %}
             </button>
         </div>
         {% endif %}
@@ -118,12 +118,12 @@
         <!-- Retry plugins that failed for missing symbols (#1553) -->
         <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <p class="text-[11px] text-amber-800 dark:text-amber-300">
-                {{ retryable_count }} plugin{{ retryable_count|pluralize }} did not run for missing symbols. Retry them once the symbols are in place.
+                {% blocktrans count counter=retryable_count %}{{ counter }} plugin did not run for missing symbols. Retry it once the symbols are in place.{% plural %}{{ counter }} plugins did not run for missing symbols. Retry them once the symbols are in place.{% endblocktrans %}
             </p>
             <button type="button" id="btn-symbols-retry"
                 data-url="{% url 'api:dump_symbols_retry' pk=dump.index %}"
                 class="w-full sm:w-auto px-3 py-1.5 text-xs font-semibold rounded-lg text-amber-800 dark:text-amber-200 bg-white dark:bg-zinc-800 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer inline-flex items-center gap-1.5 shrink-0">
-                <i class="fa fa-rotate-right"></i> Retry Unsatisfied Plugins
+                <i class="fa fa-rotate-right"></i> {% trans "Retry Unsatisfied Plugins" %}
             </button>
         </div>
         {% endif %}
@@ -137,7 +137,7 @@
             <div class="border-t border-zinc-200 dark:border-zinc-700 pt-3">
                 <button type="button" class="flex items-center justify-between w-full text-left text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 mb-2 cursor-pointer" onclick="document.getElementById('manual-symbol-config').classList.toggle('hidden')">
                     <span class="flex items-center gap-1.5">
-                        <i class="fa fa-sliders text-zinc-400"></i> Manual Download / URL Override
+                        <i class="fa fa-sliders text-zinc-400"></i> {% trans "Manual Download / URL Override" %}
                     </span>
                     <i class="fa fa-chevron-down text-[10px]"></i>
                 </button>
@@ -159,9 +159,9 @@
 
             <!-- Footer Action Buttons -->
             <div class="flex items-center justify-end border-t border-zinc-200 dark:border-zinc-700 pt-4 gap-2">
-                <button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">Cancel</button>
+                <button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">{% trans "Cancel" %}</button>
                 <button type="submit" class="py-2 px-4 text-xs font-semibold text-white bg-zinc-800 hover:bg-zinc-900 dark:bg-zinc-700 dark:hover:bg-zinc-600 focus:ring-4 focus:ring-zinc-500/20 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5" id="btn_symbol_add">
-                    <i class="fa fa-cloud-arrow-down"></i> Confirm Manual Download
+                    <i class="fa fa-cloud-arrow-down"></i> {% trans "Confirm Manual Download" %}
                 </button>
             </div>
         </form>
@@ -172,26 +172,26 @@
         <div class="border-t border-zinc-200 dark:border-zinc-700 pt-3">
             <button type="button" class="flex items-center justify-between w-full text-left text-xs font-semibold text-purple-700 dark:text-purple-400 hover:text-purple-900 dark:hover:text-purple-200 mb-2 cursor-pointer" onclick="document.getElementById('dwarf-assistant-form').classList.toggle('hidden')">
                 <span class="flex items-center gap-1.5">
-                    <i class="fa fa-microchip text-purple-500"></i> Build ISF via dwarf2json (debug kernel upload)
+                    <i class="fa fa-microchip text-purple-500"></i> {% trans "Build ISF via dwarf2json (debug kernel upload)" %}
                 </span>
                 <i class="fa fa-chevron-down text-[10px]"></i>
             </button>
             <form method="post" action="{% url 'api:dwarf_generate' %}" id="dwarf-assistant-form" enctype="multipart/form-data" class="hidden space-y-3 pt-1">
                 <input type="hidden" name="dump_index" value="{{ dump.index }}">
                 <p class="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Upload the <code class="font-mono">vmlinux</code> with debug information matching this kernel (from the distribution's <code class="font-mono">-dbg</code> / <code class="font-mono">-dbgsym</code> package), optionally with its <code class="font-mono">System.map</code>. The ISF is built on a worker and used automatically by dumps of this kernel.
+                    {% blocktrans %}Upload the <code class="font-mono">vmlinux</code> with debug information matching this kernel (from the distribution's <code class="font-mono">-dbg</code> / <code class="font-mono">-dbgsym</code> package), optionally with its <code class="font-mono">System.map</code>. The ISF is built on a worker and used automatically by dumps of this kernel.{% endblocktrans %}
                 </p>
                 <div>
-                    <label for="assistant_dwarf_elf" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Debug vmlinux (ELF) *</label>
+                    <label for="assistant_dwarf_elf" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "Debug vmlinux (ELF) *" %}</label>
                     <input type="file" id="assistant_dwarf_elf" name="elf" required class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-purple-50 file:text-purple-700 dark:file:bg-purple-950/50 dark:file:text-purple-300 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">
                 </div>
                 <div>
-                    <label for="assistant_dwarf_map" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">System.map (Optional)</label>
+                    <label for="assistant_dwarf_map" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "System.map (Optional)" %}</label>
                     <input type="file" id="assistant_dwarf_map" name="system_map" class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 file:text-zinc-700 dark:file:bg-zinc-700 dark:file:text-zinc-200 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">
                 </div>
                 <div class="flex justify-end pt-1">
                     <button type="submit" id="btn-assistant-dwarf-generate" class="py-2 px-4 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 focus:ring-4 focus:ring-purple-500/20 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5">
-                        <i class="fa fa-microchip"></i> Generate DWARF ISF
+                        <i class="fa fa-microchip"></i> {% trans "Generate DWARF ISF" %}
                     </button>
                 </div>
             </form>
@@ -203,34 +203,34 @@
         <div class="border-t border-zinc-200 dark:border-zinc-700 pt-3">
             <button type="button" class="flex items-center justify-between w-full text-left text-xs font-semibold text-teal-700 dark:text-teal-400 hover:text-teal-900 dark:hover:text-teal-200 mb-2 cursor-pointer" onclick="document.getElementById('btf-assistant-form').classList.toggle('hidden')">
                 <span class="flex items-center gap-1.5">
-                    <i class="fa fa-bolt text-teal-500"></i> Build ISF via btf2json (BTF / Stripped Kernel)
+                    <i class="fa fa-bolt text-teal-500"></i> {% trans "Build ISF via btf2json (BTF / Stripped Kernel)" %}
                 </span>
                 <i class="fa fa-chevron-down text-[10px]"></i>
             </button>
             <form method="post" action="{% url 'api:btf_generate' %}" id="btf-assistant-form" enctype="multipart/form-data" class="hidden space-y-3 pt-1">
                 <input type="hidden" name="dump_index" value="{{ dump.index }}">
                 <p class="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Upload <code class="font-mono">/sys/kernel/btf/vmlinux</code> or a stripped <code class="font-mono">vmlinux</code> together with <code class="font-mono">System.map</code>. The kernel banner is pre-filled from this dump.
+                    {% blocktrans %}Upload <code class="font-mono">/sys/kernel/btf/vmlinux</code> or a stripped <code class="font-mono">vmlinux</code> together with <code class="font-mono">System.map</code>. The kernel banner is pre-filled from this dump.{% endblocktrans %}
                 </p>
                 <div>
-                    <label for="assistant_btf_file" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">BTF File or Stripped vmlinux *</label>
+                    <label for="assistant_btf_file" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "BTF File or Stripped vmlinux *" %}</label>
                     <input type="file" id="assistant_btf_file" name="btf" required class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 dark:file:bg-teal-950/50 dark:file:text-teal-300 hover:file:bg-teal-100 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">
                 </div>
                 <div>
-                    <label for="assistant_btf_map" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">System.map (Recommended)</label>
+                    <label for="assistant_btf_map" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "System.map (Recommended)" %}</label>
                     <input type="file" id="assistant_btf_map" name="system_map" class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 file:text-zinc-700 dark:file:bg-zinc-700 dark:file:text-zinc-200 hover:file:bg-zinc-200 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">
                 </div>
                 <div>
-                    <label for="assistant_btf_banner" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Linux Banner</label>
-                    <input type="text" id="assistant_btf_banner" name="banner" value="{{ dump.banner|default:'' }}" placeholder="Linux version ..." class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 block w-full p-2.5 shadow-2xs font-mono">
+                    <label for="assistant_btf_banner" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "Linux Banner" %}</label>
+                    <input type="text" id="assistant_btf_banner" name="banner" value="{{ dump.banner|default:'' }}" placeholder="{% trans 'Linux version ...' %}" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 block w-full p-2.5 shadow-2xs font-mono">
                 </div>
                 <div>
-                    <label for="assistant_btf_output" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Output ISF Filename (Optional)</label>
+                    <label for="assistant_btf_output" class="block mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "Output ISF Filename (Optional)" %}</label>
                     <input type="text" id="assistant_btf_output" name="output_name" placeholder="added_btf_{{ dump.index }}.json.xz" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 block w-full p-2.5 shadow-2xs font-mono">
                 </div>
                 <div class="flex justify-end pt-1">
                     <button type="submit" id="btn-assistant-btf-generate" class="py-2 px-4 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 focus:ring-4 focus:ring-teal-500/20 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5">
-                        <i class="fa fa-bolt"></i> Generate BTF ISF
+                        <i class="fa fa-bolt"></i> {% trans "Generate BTF ISF" %}
                     </button>
                 </div>
             </form>
@@ -241,6 +241,22 @@
 
 <script>
 (function() {
+    const SYM_I18N = {
+        retryPluginsTitle: "{% trans 'Retry plugins'|escapejs %}",
+        done: "{% trans 'Done'|escapejs %}",
+        resolvingSymbols: "{% trans 'Resolving Symbols...'|escapejs %}",
+        successTitle: "{% trans 'Success'|escapejs %}",
+        symbolsResolved: "{% trans 'Symbols resolved successfully!'|escapejs %}",
+        autoResolveFailed: "{% trans 'Failed to auto-resolve symbols.'|escapejs %}",
+        errorTitle: "{% trans 'Error'|escapejs %}",
+        dwarfQueuedTitle: "{% trans 'DWARF ISF Generation Queued'|escapejs %}",
+        dwarfQueuedMsg: "{% trans 'dwarf2json task queued.'|escapejs %}",
+        queueingBtf: "{% trans 'Queueing btf2json...'|escapejs %}",
+        btfQueuedTitle: "{% trans 'BTF ISF Generation Queued'|escapejs %}",
+        btfQueuedMsg: "{% trans 'btf2json task queued on Dask worker.'|escapejs %}",
+        btfQueueFailed: "{% trans 'Failed to queue btf2json task.'|escapejs %}"
+    };
+
     const retryBtn = document.getElementById('btn-symbols-retry');
     if (retryBtn) {
         retryBtn.addEventListener('click', async function() {
@@ -250,7 +266,7 @@
                 const res = await fetch(retryBtn.dataset.url, { method: 'POST', headers: { 'X-CSRFToken': csrfToken } });
                 const data = await res.json();
                 if (typeof toast === 'function') {
-                    toast({ title: 'Retry plugins', content: data.message || data.errors || 'Done', type: res.ok ? 'success' : 'error' });
+                    toast({ title: SYM_I18N.retryPluginsTitle, content: data.message || data.errors || SYM_I18N.done, type: res.ok ? 'success' : 'error' });
                 }
             } finally {
                 retryBtn.disabled = false;
@@ -264,7 +280,7 @@
     autoBtn.addEventListener('click', async function() {
         const originalHtml = autoBtn.innerHTML;
         autoBtn.disabled = true;
-        autoBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1.5"></i> Resolving Symbols...';
+        autoBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1.5"></i> ' + SYM_I18N.resolvingSymbols;
 
         try {
             const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? document.querySelector('[name=csrfmiddlewaretoken]').value : '';
@@ -279,7 +295,7 @@
             const data = await res.json();
             if (res.ok) {
                 if (typeof toast === 'function') {
-                    toast({ title: 'Success', content: data.message || 'Symbols resolved successfully!', type: 'success' });
+                    toast({ title: SYM_I18N.successTitle, content: data.message || SYM_I18N.symbolsResolved, type: 'success' });
                 }
                 const modal = document.getElementById('modal-update');
                 if (modal) {
@@ -292,9 +308,9 @@
                     window.location.reload();
                 }
             } else {
-                const err = data.errors || 'Failed to auto-resolve symbols.';
+                const err = data.errors || SYM_I18N.autoResolveFailed;
                 if (typeof toast === 'function') {
-                    toast({ title: 'Error', content: err, type: 'error' });
+                    toast({ title: SYM_I18N.errorTitle, content: err, type: 'error' });
                 } else {
                     alert(err);
                 }
@@ -303,7 +319,7 @@
             }
         } catch (err) {
             if (typeof toast === 'function') {
-                toast({ title: 'Error', content: err.toString(), type: 'error' });
+                toast({ title: SYM_I18N.errorTitle, content: err.toString(), type: 'error' });
             } else {
                 alert(err.toString());
             }
@@ -314,6 +330,16 @@
 })();
 
 (function() {
+    const SYM_I18N = {
+        errorTitle: "{% trans 'Error'|escapejs %}",
+        dwarfQueuedTitle: "{% trans 'DWARF ISF Generation Queued'|escapejs %}",
+        dwarfQueuedMsg: "{% trans 'dwarf2json task queued.'|escapejs %}",
+        queueingBtf: "{% trans 'Queueing btf2json...'|escapejs %}",
+        btfQueuedTitle: "{% trans 'BTF ISF Generation Queued'|escapejs %}",
+        btfQueuedMsg: "{% trans 'btf2json task queued on Dask worker.'|escapejs %}",
+        btfQueueFailed: "{% trans 'Failed to queue btf2json task.'|escapejs %}"
+    };
+
     const dwarfForm = document.getElementById('dwarf-assistant-form');
     if (dwarfForm) {
         dwarfForm.addEventListener('submit', async function(e) {
@@ -325,14 +351,14 @@
                 const res = await fetch(dwarfForm.action, { method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body: new FormData(dwarfForm) });
                 const data = await res.json();
                 if (typeof toast === 'function') {
-                    toast({ title: res.ok ? 'DWARF ISF Generation Queued' : 'Error', content: data.message || data.errors || 'dwarf2json task queued.', type: res.ok ? 'success' : 'error' });
+                    toast({ title: res.ok ? SYM_I18N.dwarfQueuedTitle : SYM_I18N.errorTitle, content: data.message || data.errors || SYM_I18N.dwarfQueuedMsg, type: res.ok ? 'success' : 'error' });
                 }
                 if (res.ok) {
                     const modal = document.getElementById('modal-update');
                     if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
                 }
             } catch (err) {
-                if (typeof toast === 'function') toast({ title: 'Error', content: err.toString(), type: 'error' });
+                if (typeof toast === 'function') toast({ title: SYM_I18N.errorTitle, content: err.toString(), type: 'error' });
             } finally {
                 btn.disabled = false;
             }
@@ -347,7 +373,7 @@
         const btn = document.getElementById('btn-assistant-btf-generate');
         const originalHtml = btn.innerHTML;
         btn.disabled = true;
-        btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1.5"></i> Queueing btf2json...';
+        btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1.5"></i> ' + SYM_I18N.queueingBtf;
 
         try {
             const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? document.querySelector('[name=csrfmiddlewaretoken]').value : '';
@@ -361,7 +387,7 @@
             const data = await res.json();
             if (res.ok) {
                 if (typeof toast === 'function') {
-                    toast({ title: 'BTF ISF Generation Queued', content: data.message || 'btf2json task queued on Dask worker.', type: 'success' });
+                    toast({ title: SYM_I18N.btfQueuedTitle, content: data.message || SYM_I18N.btfQueuedMsg, type: 'success' });
                 }
                 const modal = document.getElementById('modal-update');
                 if (modal) {
@@ -372,9 +398,9 @@
                     updateSidebar();
                 }
             } else {
-                const err = data.errors || 'Failed to queue btf2json task.';
+                const err = data.errors || SYM_I18N.btfQueueFailed;
                 if (typeof toast === 'function') {
-                    toast({ title: 'Error', content: err, type: 'error' });
+                    toast({ title: SYM_I18N.errorTitle, content: err, type: 'error' });
                 } else {
                     alert(err);
                 }
@@ -383,7 +409,7 @@
             }
         } catch (err) {
             if (typeof toast === 'function') {
-                toast({ title: 'Error', content: err.toString(), type: 'error' });
+                toast({ title: SYM_I18N.errorTitle, content: err.toString(), type: 'error' });
             } else {
                 alert(err.toString());
             }

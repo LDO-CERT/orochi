@@ -8,6 +8,15 @@
 (function () {
   "use strict";
 
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+  var interpolate = typeof window.interpolate === "function"
+    ? window.interpolate
+    : function (fmt, obj, named) {
+        if (named) return fmt.replace(/%\(\w+\)s/g, function (m) { return String(obj[m.slice(2, -2)]); });
+        var i = 0;
+        return fmt.replace(/%s/g, function () { return String(obj[i++]); });
+      };
+
   var ICONS = {
     start: "fa-play",
     run_plugins: "fa-puzzle-piece",
@@ -19,13 +28,13 @@
     notify: "fa-bell",
   };
   var OPERATOR_LABELS = {
-    equals: "equals", not_equals: "does not equal", contains: "contains", regex: "matches regex",
-    gt: "greater than", lt: "less than",
+    equals: gettext("equals"), not_equals: gettext("does not equal"), contains: gettext("contains"), regex: gettext("matches regex"),
+    gt: gettext("greater than"), lt: gettext("less than"),
     gte: "≥", lte: "≤", eq: "=", neq: "≠",
   };
   var METRIC_LABELS = {
-    risk_score: "Risk score", triage_high_critical: "High/Critical triage findings",
-    malicious_iocs: "Malicious IOCs", os: "Operating system",
+    risk_score: gettext("Risk score"), triage_high_critical: gettext("High/Critical triage findings"),
+    malicious_iocs: gettext("Malicious IOCs"), os: gettext("Operating system"),
   };
 
   function esc(value) {
@@ -101,16 +110,16 @@
   WorkflowEditor.prototype.summary = function (type, cfg) {
     cfg = cfg || {};
     switch (type) {
-      case "start": return "When the playbook is launched";
+      case "start": return gettext("When the playbook is launched");
       case "run_plugins":
-        var names = (cfg.plugins || []).map(shortName).join(", ") || "choose plugins";
-        return names + (cfg.param_from ? " (" + cfg.param_from + " ← filtered values)" : "");
-      case "has_result": return (cfg.plugin ? shortName(cfg.plugin) : "plugin?") + " has ≥ " + (cfg.min_rows === undefined ? 1 : cfg.min_rows) + " row(s)";
-      case "filter": return (cfg.plugin ? shortName(cfg.plugin) : "plugin?") + ": " + (cfg.field || "column?") + " " + (OPERATOR_LABELS[cfg.operator || "equals"] || cfg.operator) + " " + (cfg.value === undefined ? "" : cfg.value);
-      case "if": return (METRIC_LABELS[cfg.metric] || "metric?") + " " + (OPERATOR_LABELS[cfg.operator || "gte"] || "") + " " + (cfg.value === undefined ? "" : cfg.value);
-      case "triage": return "Re-evaluate triage and risk score";
-      case "enrich_iocs": return "Enrich the dump's indicators";
-      case "notify": return cfg.message || "Notify me";
+        var names = (cfg.plugins || []).map(shortName).join(", ") || gettext("choose plugins");
+        return names + (cfg.param_from ? " " + interpolate(gettext("(%(param)s ← filtered values)"), { param: cfg.param_from }, true) : "");
+      case "has_result": return interpolate(gettext("%(plugin)s has ≥ %(rows)s row(s)"), { plugin: cfg.plugin ? shortName(cfg.plugin) : gettext("plugin?"), rows: cfg.min_rows === undefined ? 1 : cfg.min_rows }, true);
+      case "filter": return (cfg.plugin ? shortName(cfg.plugin) : gettext("plugin?")) + ": " + (cfg.field || gettext("column?")) + " " + (OPERATOR_LABELS[cfg.operator || "equals"] || cfg.operator) + " " + (cfg.value === undefined ? "" : cfg.value);
+      case "if": return (METRIC_LABELS[cfg.metric] || gettext("metric?")) + " " + (OPERATOR_LABELS[cfg.operator || "gte"] || "") + " " + (cfg.value === undefined ? "" : cfg.value);
+      case "triage": return gettext("Re-evaluate triage and risk score");
+      case "enrich_iocs": return gettext("Enrich the dump's indicators");
+      case "notify": return cfg.message || gettext("Notify me");
       default: return "";
     }
   };
@@ -151,7 +160,7 @@
       case "has_result": return { plugin: plugins[0] || "", min_rows: 1 };
       case "filter": return { plugin: plugins[0] || "", field: "PID", operator: "gt", value: "0" };
       case "if": return { metric: "risk_score", operator: "gte", value: 70 };
-      case "notify": return { message: "Workflow step reached" };
+      case "notify": return { message: gettext("Workflow step reached") };
       default: return {};
     }
   };
@@ -219,8 +228,9 @@
   WorkflowEditor.prototype.renderPanel = function () {
     var panel = this.root.querySelector("#wf-panel");
     if (!this.selected) {
-      panel.innerHTML = '<p class="text-xs text-zinc-500 italic">Select a block to configure it. Connect the output of a block ' +
-        "to the input of the next one; conditions have a <b>yes</b> and a <b>no</b> output.</p>";
+      panel.innerHTML = '<p class="text-xs text-zinc-500 italic">' +
+        gettext("Select a block to configure it. Connect the output of a block to the input of the next one; conditions have a <b>yes</b> and a <b>no</b> output.") +
+        "</p>";
       return;
     }
     var node = this.editor.getNodeFromId(this.selected);
@@ -250,35 +260,35 @@
     var cls = 'class="w-full text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"';
 
     if (type === "run_plugins") {
-      html += field("Plugins", '<select multiple size="8" data-cfg="plugins" ' + cls + dis + ">" + pluginOptions(cfg.plugins, true) + "</select>",
-        "Ctrl/Cmd-click to pick several. The next block runs when all of them have finished.");
-      html += field("Parameter from filtered values", '<input data-cfg="param_from" placeholder="e.g. pid" value="' + esc(cfg.param_from || "") + '" ' + cls + dis + ">",
-        "Passes the values kept by an earlier Filter block as this plugin parameter (re-runs the plugins).");
-      html += '<label class="inline-flex items-center gap-2 text-xs"><input type="checkbox" data-cfg="force"' + (cfg.force ? " checked" : "") + dis + "> Re-run completed plugins</label>";
+      html += field(gettext("Plugins"), '<select multiple size="8" data-cfg="plugins" ' + cls + dis + ">" + pluginOptions(cfg.plugins, true) + "</select>",
+        gettext("Ctrl/Cmd-click to pick several. The next block runs when all of them have finished."));
+      html += field(gettext("Parameter from filtered values"), '<input data-cfg="param_from" placeholder="' + esc(gettext("e.g. pid")) + '" value="' + esc(cfg.param_from || "") + '" ' + cls + dis + ">",
+        gettext("Passes the values kept by an earlier Filter block as this plugin parameter (re-runs the plugins)."));
+      html += '<label class="inline-flex items-center gap-2 text-xs"><input type="checkbox" data-cfg="force"' + (cfg.force ? " checked" : "") + dis + "> " + esc(gettext("Re-run completed plugins")) + "</label>";
     } else if (type === "has_result" || type === "filter") {
-      html += field("Plugin", '<select data-cfg="plugin" ' + cls + dis + ">" + pluginOptions(cfg.plugin, false) + "</select>",
-        "If the plugin is still running, the block waits for it.");
+      html += field(gettext("Plugin"), '<select data-cfg="plugin" ' + cls + dis + ">" + pluginOptions(cfg.plugin, false) + "</select>",
+        gettext("If the plugin is still running, the block waits for it."));
       if (type === "has_result") {
-        html += field("Minimum rows", '<input type="number" min="0" data-cfg="min_rows" value="' + esc(cfg.min_rows === undefined ? 1 : cfg.min_rows) + '" ' + cls + dis + ">");
+        html += field(gettext("Minimum rows"), '<input type="number" min="0" data-cfg="min_rows" value="' + esc(cfg.min_rows === undefined ? 1 : cfg.min_rows) + '" ' + cls + dis + ">");
       } else {
-        html += field("Column", '<input data-cfg="field" value="' + esc(cfg.field || "") + '" placeholder="e.g. PID, Process" ' + cls + dis + ">");
-        html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.editorConfig.filter_operators, OPERATOR_LABELS, cfg.operator || "equals") + "</select>");
-        html += field("Value", '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">",
-          "Yes when at least one row matches; its distinct column values (max 20) go to the next blocks.");
+        html += field(gettext("Column"), '<input data-cfg="field" value="' + esc(cfg.field || "") + '" placeholder="' + esc(gettext("e.g. PID, Process")) + '" ' + cls + dis + ">");
+        html += field(gettext("Operator"), "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.editorConfig.filter_operators, OPERATOR_LABELS, cfg.operator || "equals") + "</select>");
+        html += field(gettext("Value"), '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">",
+          gettext("Yes when at least one row matches; its distinct column values (max 20) go to the next blocks."));
       }
     } else if (type === "if") {
-      html += field("Compare", "<select data-cfg=\"metric\" " + cls + dis + ">" + options(this.editorConfig.if_metrics, METRIC_LABELS, cfg.metric) + "</select>");
-      html += field("Operator", "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.editorConfig.if_operators, OPERATOR_LABELS, cfg.operator || "gte") + "</select>");
-      html += field("Value", '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">");
+      html += field(gettext("Compare"), "<select data-cfg=\"metric\" " + cls + dis + ">" + options(this.editorConfig.if_metrics, METRIC_LABELS, cfg.metric) + "</select>");
+      html += field(gettext("Operator"), "<select data-cfg=\"operator\" " + cls + dis + ">" + options(this.editorConfig.if_operators, OPERATOR_LABELS, cfg.operator || "gte") + "</select>");
+      html += field(gettext("Value"), '<input data-cfg="value" value="' + esc(cfg.value === undefined ? "" : cfg.value) + '" ' + cls + dis + ">");
     } else if (type === "notify") {
-      html += field("Message", '<input data-cfg="message" maxlength="300" value="' + esc(cfg.message || "") + '" ' + cls + dis + ">",
-        "Sent to whoever launched the playbook, with the filtered values if any.");
+      html += field(gettext("Message"), '<input data-cfg="message" maxlength="300" value="' + esc(cfg.message || "") + '" ' + cls + dis + ">",
+        gettext("Sent to whoever launched the playbook, with the filtered values if any."));
     } else {
-      html += '<p class="text-xs text-zinc-500">' + esc(this.summary(type, cfg)) + ". No settings.</p>";
+      html += '<p class="text-xs text-zinc-500">' + esc(this.summary(type, cfg)) + ". " + esc(gettext("No settings.")) + "</p>";
     }
     if (this.editable && type !== "start") {
       html += '<button type="button" data-action="delete-node" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600">' +
-        '<i class="fa-solid fa-trash"></i> Remove block</button>';
+        '<i class="fa-solid fa-trash"></i> ' + esc(gettext("Remove block")) + "</button>";
     }
     panel.innerHTML = html + "</div>";
   };
@@ -352,7 +362,7 @@
     var dup = root.querySelector("#wf-duplicate");
     if (dup) dup.addEventListener("click", function () {
       self.editorConfig.playbook_id = null;
-      root.querySelector("#wf-name").value = (root.querySelector("#wf-name").value || "Workflow") + " (copy)";
+      root.querySelector("#wf-name").value = (root.querySelector("#wf-name").value || gettext("Workflow")) + " " + gettext("(copy)");
       self.setEditable(true);
     });
     root.querySelector("#wf-zoom-in").addEventListener("click", function () { self.editor.zoom_in(); });
@@ -404,7 +414,7 @@
     var box = this.root.querySelector("#wf-errors");
     if (!errors || !errors.length) {
       box.className = "text-xs rounded-lg p-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300";
-      box.textContent = ok || "The workflow is valid.";
+      box.textContent = ok || gettext("The workflow is valid.");
       return;
     }
     box.className = "text-xs rounded-lg p-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300";
@@ -436,10 +446,10 @@
       operating_system: this.root.querySelector("#wf-os").value,
       workflow: this.toGraph(),
     }).then(function (res) {
-      self.showErrors(res.json.errors || ["Validation failed."]);
+      self.showErrors(res.json.errors || [gettext("Validation failed.")]);
       return res.ok && res.json.errors && !res.json.errors.length;
     }).catch(function () {
-      self.showErrors(["Validation request failed."]);
+      self.showErrors([gettext("Validation request failed.")]);
       return false;
     });
   };
@@ -448,7 +458,7 @@
     var self = this;
     var root = this.root;
     var name = root.querySelector("#wf-name").value.trim();
-    if (!name) { this.showErrors(["Give the playbook a name."]); return; }
+    if (!name) { this.showErrors([gettext("Give the playbook a name.")]); return; }
     var tags = root.querySelector("#wf-tags").value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
     var body = {
       name: name,
@@ -461,8 +471,8 @@
     var call = id ? this.request("PUT", "/api/playbooks/" + encodeURIComponent(id), body)
       : this.request("POST", "/api/playbooks/", Object.assign({ plugin_names: [], icon: "fa-diagram-project", color: "indigo" }, body));
     call.then(function (res) {
-      if (!res.ok) { self.showErrors([res.json.errors || res.json.detail || "Save failed."]); return; }
-      self.showErrors([], "Saved.");
+      if (!res.ok) { self.showErrors([res.json.errors || res.json.detail || gettext("Save failed.")]); return; }
+      self.showErrors([], gettext("Saved."));
       if (!id && res.json.id) {
         var nextUrl = safeInternalUrl(
           (root.getAttribute("data-editor-url") || "").replace("__ID__", encodeURIComponent(res.json.id)),
@@ -471,7 +481,7 @@
         if (nextUrl) window.location.assign(nextUrl);
       }
     }).catch(function () {
-      self.showErrors(["Save request failed."]);
+      self.showErrors([gettext("Save request failed.")]);
     });
   };
 

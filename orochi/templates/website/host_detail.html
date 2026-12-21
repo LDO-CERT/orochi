@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% load static i18n %}
 
-{% block title %}Host {{ host.name }} — Orochi{% endblock title %}
+{% block title %}{% blocktrans with name=host.name %}Host {{ name }} — Orochi{% endblocktrans %}{% endblock title %}
 
 {% block content %}
 <div class="space-y-6">
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-700">
     <div class="flex items-center gap-3">
-      <a href="{% url 'website:hosts_list' %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="All hosts" aria-label="All hosts"><i class="fa-solid fa-arrow-left"></i></a>
+      <a href="{% url 'website:hosts_list' %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="{% trans 'All hosts' %}" aria-label="{% trans 'All hosts' %}"><i class="fa-solid fa-arrow-left"></i></a>
       <div class="w-11 h-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center text-lg">
         <i class="fas fa-server"></i>
       </div>
       <div>
         <h1 class="text-xl font-bold text-zinc-900 dark:text-white tracking-tight" id="host-name">{{ host.name }}</h1>
         <p class="text-xs text-zinc-500 dark:text-zinc-400">
-          {{ dumps|length }} dump{{ dumps|length|pluralize }} visible &middot; criticality
-          <span class="font-semibold" data-host-criticality>{{ host.get_criticality_display }}</span>
+          {% blocktrans count counter=dumps|length %}{{ counter }} dump visible{% plural %}{{ counter }} dumps visible{% endblocktrans %} &middot; {% trans "criticality" %}
+          <span class="font-semibold" data-host-criticality>{% trans host.get_criticality_display %}</span>
           {% for tag in host.tags %}<span class="ml-1 px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700 text-[10px]">{{ tag }}</span>{% endfor %}
         </p>
         {% if host.description %}<p class="text-xs text-zinc-600 dark:text-zinc-300 mt-1">{{ host.description }}</p>{% endif %}
@@ -31,14 +31,14 @@
           <option value="{{ value }}" {% if value == host.criticality %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
-        <input type="text" name="tags" value="{{ host.tags|join:', ' }}" placeholder="tags, comma separated" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800 w-44">
-        <button type="submit" class="px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save</button>
+        <input type="text" name="tags" value="{{ host.tags|join:', ' }}" placeholder="{% trans 'tags, comma separated' %}" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800 w-44">
+        <button type="submit" class="px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">{% trans "Save" %}</button>
       </form>
       <form method="post">
         {% csrf_token %}
         <input type="hidden" name="action" value="backfill">
-        <button type="submit" class="px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg" title="Compute the diffs between consecutive dumps that are missing">
-          <i class="fas fa-rotate"></i> Compute missing diffs
+        <button type="submit" class="px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700/70 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg" title="{% trans 'Compute the diffs between consecutive dumps that are missing' %}">
+          <i class="fas fa-rotate"></i> {% trans "Compute missing diffs" %}
         </button>
       </form>
     </div>
@@ -47,7 +47,7 @@
 
   {% if chart %}
   <div class="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
-    <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-2">Risk score over time</h2>
+    <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-2">{% trans "Risk score over time" %}</h2>
     <div id="host-risk-chart" class="w-full h-64"></div>
   </div>
   {{ chart|json_script:"host-risk-data" }}
@@ -55,18 +55,18 @@
 
   <div class="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60">
     <div class="flex items-center justify-between mb-3">
-      <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100">Changes between consecutive dumps</h2>
+      <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100">{% trans "Changes between consecutive dumps" %}</h2>
       {% if dumps|length > 1 %}
       <form id="host-diff-form" class="flex items-center gap-2 text-xs" data-diff-url="{% url 'website:temporal_diff' index_a='AAA' index_b='BBB' %}">
-        <span class="text-zinc-500">Compare</span>
+        <span class="text-zinc-500">{% trans "Compare" %}</span>
         <select name="a" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
           {% for d in dumps %}<option value="{{ d.index }}">{{ d.name }}</option>{% endfor %}
         </select>
-        <span class="text-zinc-500">with</span>
+        <span class="text-zinc-500">{% trans "with" %}</span>
         <select name="b" class="text-xs rounded-lg border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
           {% for d in dumps %}<option value="{{ d.index }}" {% if forloop.counter == 2 %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
         </select>
-        <button type="submit" class="px-2.5 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Diff</button>
+        <button type="submit" class="px-2.5 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">{% trans "Diff" %}</button>
       </form>
       {% endif %}
     </div>
@@ -81,41 +81,41 @@
             <span class="font-semibold">{{ diff.dump_after.name }}</span>
             <span class="text-[11px] text-zinc-500 ml-1">{{ diff.created_at|date:"SHORT_DATETIME_FORMAT" }}</span>
           </div>
-          <a href="{% url 'website:temporal_diff' index_a=diff.dump_before.index index_b=diff.dump_after.index %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">Full diff</a>
+          <a href="{% url 'website:temporal_diff' index_a=diff.dump_before.index index_b=diff.dump_after.index %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">{% trans "Full diff" %}</a>
         </div>
         <div class="flex flex-wrap gap-1.5 mt-2 text-[11px]">
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New processes">+{{ diff.summary.new_processes|default:0 }} processes</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="{% trans 'New processes' %}">{% blocktrans with count=diff.summary.new_processes|default:0 %}+{{ count }} processes{% endblocktrans %}</span>
           {# A minus sign only when something was removed: "-0" read as a removal #}
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="Terminated processes">{% if diff.summary.terminated_processes %}-{{ diff.summary.terminated_processes }} processes{% else %}0 terminated{% endif %}</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New injected memory regions">+{{ diff.summary.new_injected|default:0 }} injected regions</span>
-          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="New network connections">+{{ diff.summary.new_connections|default:0 }} connections</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="{% trans 'Terminated processes' %}">{% if diff.summary.terminated_processes %}{% blocktrans with count=diff.summary.terminated_processes %}-{{ count }} processes{% endblocktrans %}{% else %}{% trans "0 terminated" %}{% endif %}</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="{% trans 'New injected memory regions' %}">{% blocktrans with count=diff.summary.new_injected|default:0 %}+{{ count }} injected regions{% endblocktrans %}</span>
+          <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-700" title="{% trans 'New network connections' %}">{% blocktrans with count=diff.summary.new_connections|default:0 %}+{{ count }} connections{% endblocktrans %}</span>
         </div>
         {% if diff.summary.new_process_names or diff.summary.new_connection_endpoints %}
         <p class="text-[11px] text-zinc-600 dark:text-zinc-300 mt-1.5">
-          {% if diff.summary.new_process_names %}New: {{ diff.summary.new_process_names|join:", " }}{% endif %}
-          {% if diff.summary.new_connection_endpoints %}<br>Endpoints: {{ diff.summary.new_connection_endpoints|join:", " }}{% endif %}
+          {% if diff.summary.new_process_names %}{% trans "New:" %} {{ diff.summary.new_process_names|join:", " }}{% endif %}
+          {% if diff.summary.new_connection_endpoints %}<br>{% trans "Endpoints:" %} {{ diff.summary.new_connection_endpoints|join:", " }}{% endif %}
         </p>
         {% endif %}
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-xs text-zinc-500 italic">No diffs yet: they are computed when a dump of this host completes.</p>
+    <p class="text-xs text-zinc-500 italic">{% trans "No diffs yet: they are computed when a dump of this host completes." %}</p>
     {% endif %}
   </div>
 
   <div class="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 overflow-x-auto">
-    <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-3">Dumps</h2>
+    <h2 class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-3">{% trans "Dumps" %}</h2>
     <table class="w-full text-xs" id="host-dumps">
       <thead class="text-left text-zinc-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
-        <tr><th class="py-2">Dump</th><th>Uploaded</th><th>OS</th><th>Status</th><th class="text-right">Risk</th><th class="text-right">High/Critical triage</th><th class="text-right">Malicious IOCs</th><th class="text-right">Baseline</th></tr>
+        <tr><th class="py-2">{% trans "Dump" %}</th><th>{% trans "Uploaded" %}</th><th>{% trans "OS" %}</th><th>{% trans "Status" %}</th><th class="text-right">{% trans "Risk" %}</th><th class="text-right">{% trans "High/Critical triage" %}</th><th class="text-right">{% trans "Malicious IOCs" %}</th><th class="text-right">{% trans "Baseline" %}</th></tr>
       </thead>
       <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700">
         {% for d in dumps %}
         <tr>
           <td class="py-2 font-medium text-zinc-800 dark:text-zinc-100">
             <a class="hover:underline" href="{% url 'website:dump_triage' index=d.index %}">{{ d.name }}</a>
-            {% if host.baseline_dump_id == d.pk %}<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Baseline</span>{% endif %}
+            {% if host.baseline_dump_id == d.pk %}<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">{% trans "Baseline" %}</span>{% endif %}
           </td>
           <td>{{ d.created_at|date:"SHORT_DATETIME_FORMAT" }}</td>
           <td>{{ d.operating_system }}</td>
@@ -126,14 +126,14 @@
           <td class="text-right whitespace-nowrap space-x-1.5">
             {% if host.baseline_dump_id == d.pk %}
               {% if can_edit %}
-              <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="clear_baseline"><button type="submit" class="px-2 py-0.5 rounded-md text-[11px] text-zinc-500 hover:text-rose-600 border border-zinc-200 dark:border-zinc-700 cursor-pointer">Clear</button></form>
+              <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="clear_baseline"><button type="submit" class="px-2 py-0.5 rounded-md text-[11px] text-zinc-500 hover:text-rose-600 border border-zinc-200 dark:border-zinc-700 cursor-pointer">{% trans "Clear" %}</button></form>
               {% endif %}
             {% else %}
               {% if host.baseline_dump %}
-              <a href="{% url 'website:temporal_diff' index_a=host.baseline_dump.index index_b=d.index %}" class="px-2 py-0.5 rounded-md text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">Diff vs Baseline</a>
+              <a href="{% url 'website:temporal_diff' index_a=host.baseline_dump.index index_b=d.index %}" class="px-2 py-0.5 rounded-md text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">{% trans "Diff vs Baseline" %}</a>
               {% endif %}
               {% if can_edit %}
-              <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="set_baseline"><input type="hidden" name="dump" value="{{ d.pk }}"><button type="submit" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 cursor-pointer">Set as Baseline</button></form>
+              <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="set_baseline"><input type="hidden" name="dump" value="{{ d.pk }}"><button type="submit" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 cursor-pointer">{% trans "Set as Baseline" %}</button></form>
               {% endif %}
             {% endif %}
           </td>
@@ -148,7 +148,7 @@
 {% block javascript %}
 {{ block.super }}
 {% if chart %}
-<script src="{% static 'js/plotly/plotly-2.34.0.min.js' %}"></script>
+<script src="{% static 'js/plotly/plotly-4.3.1.min.js' %}"></script>
 {% endif %}
-<script src="{% static 'js/orochi_host_detail.js' %}?v=20261202_1"></script>
+<script src="{% static 'js/orochi_host_detail.js' %}?v=20261218_1"></script>
 {% endblock javascript %}

@@ -1,3 +1,13 @@
+{% load i18n %}
+{% trans "Unable to load hex data." as msg_hex_error %}
+{% trans "Unable to load hex data (HTTP __STATUS__)." as msg_hex_http_error %}
+{% trans "GoTo:" as msg_hex_goto %}
+{% trans "Go" as msg_hex_go %}
+{% trans "Search:" as msg_hex_search %}
+{% trans "pattern..." as msg_hex_pattern %}
+{% trans "Next" as msg_hex_next %}
+{% trans "Clear" as msg_hex_clear %}
+{% trans "Not found!" as msg_hex_notfound %}
 <div class="flex items-center justify-between p-4 md:p-5 border-b border-zinc-200 dark:border-zinc-700">
     <div class="flex items-center gap-3">
         {% if back_to == 'secrets' %}
@@ -7,7 +17,7 @@
                 hx-swap="innerHTML"
                 class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors cursor-pointer shadow-2xs">
             <i class="fa-solid fa-arrow-left"></i>
-            <span>Back to Secrets</span>
+            <span>{% trans "Back to Secrets" %}</span>
         </button>
         {% elif back_to == 'triage' %}
         <button type="button"
@@ -16,16 +26,16 @@
                 hx-swap="innerHTML"
                 class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors cursor-pointer shadow-2xs">
             <i class="fa-solid fa-arrow-left"></i>
-            <span>Back to Triage</span>
+            <span>{% trans "Back to Triage" %}</span>
         </button>
         {% endif %}
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-            <i class="fas fa-file-code text-blue-500"></i> Hex View: <span class="font-mono text-zinc-600 dark:text-zinc-300">{{name}}</span>
+            <i class="fas fa-file-code text-blue-500"></i> {% trans "Hex View:" %} <span class="font-mono text-zinc-600 dark:text-zinc-300">{{name}}</span>
         </h3>
     </div>
     <button type="button" class="hex-close text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer">
         <i class="fas fa-times pointer-events-none"></i>
-        <span class="sr-only pointer-events-none">Close modal</span>
+        <span class="sr-only pointer-events-none">{% trans "Close modal" %}</span>
     </button>
 </div>
 
@@ -38,14 +48,14 @@
             </div>
             <div>
                 <div class="font-bold flex items-center gap-2">
-                    <span>Target Memory Focused</span>
+                    <span>{% trans "Target Memory Focused" %}</span>
                     {% if initial_offset %}
                     <span class="font-mono font-bold text-amber-700 dark:text-amber-300 px-1.5 py-0.2 rounded bg-amber-200/60 dark:bg-amber-900/60 border border-amber-300/60 dark:border-amber-700/60">{{ initial_offset }}</span>
                     {% endif %}
                 </div>
                 {% if initial_search %}
                 <div class="text-[11px] text-amber-700/80 dark:text-amber-300/80 font-mono truncate max-w-lg mt-0.5">
-                    Pattern: "{{ initial_search }}"
+                    {% trans "Pattern:" %} "{{ initial_search }}"
                 </div>
                 {% endif %}
             </div>
@@ -53,7 +63,7 @@
         <div class="flex items-center gap-2">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-200/50 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[11px] font-medium border border-amber-300/50 dark:border-amber-700/50">
                 <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                <span>Highlighted in Hex &amp; ASCII</span>
+                <span>{% trans "Highlighted in Hex & ASCII" %}</span>
             </span>
         </div>
     </div>
@@ -61,16 +71,16 @@
 
     <div id="hex-error-banner" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-800 dark:text-rose-200 shadow-2xs" role="alert">
         <i class="fa-solid fa-triangle-exclamation text-rose-500 text-sm shrink-0"></i>
-        <span id="hex-error-message">Unable to load hex data.</span>
+        <span id="hex-error-message">{% trans "Unable to load hex data." %}</span>
     </div>
 
     <div class="rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden shadow-2xs">
         <table class="w-full text-zinc-800 dark:text-zinc-200" id="hex_example">
             <thead class="bg-zinc-50/80 dark:bg-zinc-800 text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-700">
                 <tr>
-                    <th class="px-4 py-2.5 text-left">Address</th>
-                    <th class="px-4 py-2.5 text-left">Hex</th>
-                    <th class="px-4 py-2.5 text-left">Ascii</th>
+                    <th class="px-4 py-2.5 text-left">{% trans "Address" %}</th>
+                    <th class="px-4 py-2.5 text-left">{% trans "Hex" %}</th>
+                    <th class="px-4 py-2.5 text-left">{% trans "Ascii" %}</th>
                 </tr>
             </thead>
         </table>
@@ -85,7 +95,7 @@
                 hx-target="#orochi-modal-content"
                 hx-swap="innerHTML"
                 class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors cursor-pointer shadow-2xs">
-            <i class="fa-solid fa-arrow-left"></i> Back to Secrets
+            <i class="fa-solid fa-arrow-left"></i> {% trans "Back to Secrets" %}
         </button>
         {% elif back_to == 'triage' %}
         <button type="button"
@@ -93,11 +103,11 @@
                 hx-target="#orochi-modal-content"
                 hx-swap="innerHTML"
                 class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors cursor-pointer shadow-2xs">
-            <i class="fa-solid fa-arrow-left"></i> Back to Triage
+            <i class="fa-solid fa-arrow-left"></i> {% trans "Back to Triage" %}
         </button>
         {% endif %}
     </div>
-    <button type="button" class="hex-close py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer">Close</button>
+    <button type="button" class="hex-close py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer">{% trans "Close" %}</button>
 </div>
 
 <script type="text/javascript">
@@ -167,7 +177,7 @@
         var last = targetOffsetNum !== null ? targetOffsetNum : 0;
 
         function showHexError(msg) {
-            $("#hex-error-message").text(msg || "Unable to load hex data.");
+            $("#hex-error-message").text(msg || "{{ msg_hex_error|escapejs }}");
             $("#hex-error-banner").removeClass("hidden");
             $("#hex_example_processing").hide();
             var $tbody = $("#hex_example tbody");
@@ -175,7 +185,7 @@
                 $tbody.html(
                     '<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-rose-600 dark:text-rose-400"></td></tr>'
                 );
-                $tbody.find("td").text(msg || "Unable to load hex data.");
+                $tbody.find("td").text(msg || "{{ msg_hex_error|escapejs }}");
             }
         }
 
@@ -196,7 +206,7 @@
                     console.warn("Hex DataTables error:", error, code, xhr);
                     var msg = (xhr && xhr.responseJSON && xhr.responseJSON.error)
                         ? xhr.responseJSON.error
-                        : "Unable to load hex data (HTTP " + (xhr ? xhr.status : "error") + ").";
+                        : "{{ msg_hex_http_error|escapejs }}".replace("__STATUS__", (xhr ? xhr.status : "error"));
                     showHexError(msg);
                 }
             },
@@ -263,10 +273,10 @@
 
         // GOTO
         $("div.goto").html(`
-            <label class="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-2 m-0">GoTo:
+            <label class="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-2 m-0">{{ msg_hex_goto|escapejs }}
                 <input type="text" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-28 p-1.5 font-mono shadow-2xs" id="input_goto" placeholder="0x00">
             </label>
-            <button id="btn_goto" class="py-1.5 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 rounded-lg shadow-sm transition-all cursor-pointer">Go</button>
+            <button id="btn_goto" class="py-1.5 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 rounded-lg shadow-sm transition-all cursor-pointer">{{ msg_hex_go|escapejs }}</button>
         `);
         $(document).off('click', '#btn_goto').on('click', '#btn_goto', function () {
             var valStr = $("#input_goto").val().trim();
@@ -283,12 +293,12 @@
 
         // NEXT
         $("div.next").html(`
-            <label class="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-2 m-0">Search:
-                <input type="text" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-44 p-1.5 font-mono shadow-2xs" id="input_next" placeholder="pattern...">
+            <label class="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-2 m-0">{{ msg_hex_search|escapejs }}
+                <input type="text" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-44 p-1.5 font-mono shadow-2xs" id="input_next" placeholder="{{ msg_hex_pattern|escapejs }}">
             </label>
-            <button id="btn_next" class="py-1.5 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 rounded-lg shadow-sm transition-all cursor-pointer">Next</button>
-            <button id="btn_clear" class="py-1.5 px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer">Clear</button>
-            <span class="hidden text-rose-500 text-xs font-medium ml-2" id="notfound">Not found!</span>
+            <button id="btn_next" class="py-1.5 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 rounded-lg shadow-sm transition-all cursor-pointer">{{ msg_hex_next|escapejs }}</button>
+            <button id="btn_clear" class="py-1.5 px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer">{{ msg_hex_clear|escapejs }}</button>
+            <span class="hidden text-rose-500 text-xs font-medium ml-2" id="notfound">{{ msg_hex_notfound|escapejs }}</span>
         `);
         $(document).off('click', '#btn_next').on('click', '#btn_next', function () {
             $("#notfound").addClass('hidden');

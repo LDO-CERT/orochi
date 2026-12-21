@@ -236,6 +236,7 @@ Upload, inspect, update, and delete memory captures, as well as triage findings 
 | `DELETE`       | `/api/dumps/{index}/purge`                                  | Delete a recycled dump for good with its files and results                                                          | Analyst / Admin who can see it |
 | `GET`          | `/api/dumps/{pks}/plugins`                                  | List plugins, permissions, result state (`result`, `result_display`) and stored `row_count`                         | Dump Viewer                    |
 | `GET`          | `/api/dumps/{index}/plugin/{plugin_name}/runs`              | Runs of the plugin on the dump: user, times, versions, symbols, parameters, row hash, archived rows                 | Dump Viewer                    |
+| `GET`          | `/api/dumps/{index}/plugin/{plugin_name}/rows`              | Paginated stored output rows of a plugin result (`limit`, `offset`, `search`)                                       | Dump Viewer                    |
 | `GET`/`DELETE` | `/api/dumps/{index}/plugin/{plugin_name}/runs/{n}/snapshot` | Download / delete the archived rows of a run                                                                        | Dump Viewer / Non-ReadOnly     |
 | `GET`          | `/api/dumps/{index}/integrity`                              | Integrity checks of the dump (as received, image, verifications)                                                    | Dump Viewer                    |
 | `POST`         | `/api/dumps/{index}/verify`                                 | Re-hash the dump in the background and record the check                                                             | Non-ReadOnly                   |
@@ -1251,7 +1252,32 @@ hunt = c.wait_for_hunt(c.start_hunt("text", "powershell -enc")["id"])
 c.triage_bulk(dump["index"], "promote", finding_ids=[12], case_id=1)
 ```
 
-The CLI exposes the same operations (`orochi-cli --help`: `upload`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `export-report`); see [clients/python/README.md](../clients/python/README.md).
+Since client 0.3.0 it also lists dumps and cases (`list_dumps`, `list_cases`, `create_case`), uploads with folder, host and archive password, runs single plugins (`get_plugin_parameters`, `run_plugin`) and manages the task queue (`list_tasks`, `prioritize_task`, `retry_task`, `cancel_task`):
+
+```python
+c.run_plugin(dump["index"], "windows.pslist.PsList", parameters={"pid": [4, 8]}, priority=20)
+c.wait_for_plugin(dump["index"], "windows.pslist.PsList")
+```
+
+Since client 0.4.0 it also covers investigation results, case work, evidence custody, symbols, administration, exports, paginated plugin rows and CTF: plugin rows (`get_plugin_rows`), IOCs (`get_dump_iocs`, `scan_dump_iocs`, `enrich_dump_ioc`, `enrich_dump_iocs`), network report (`get_dump_network`), process tree (`get_dump_process_tree`), super-timeline (`get_dump_timeline`), global search (`search`), temporal diff (`diff_dumps`), case notes (`list_case_notes`, `create_case_note`, `update_case_note`, `delete_case_note`), case timeline (`get_case_timeline`, `create_case_timeline_event`, `delete_case_timeline_event`), finding promotion (`promote_finding`), forensic graph (`get_case_graph`, `build_case_graph`), integrity checks (`list_integrity_checks`, `verify_dump_integrity`), plugin run history/snapshots (`list_plugin_runs`, `download_plugin_run_snapshot`, `delete_plugin_run_snapshot`), symbol resolution (`diagnose_dump_symbols`, `auto_resolve_dump_symbols`, `retry_dump_symbols`), recycle bin (`list_recycle_bin`, `delete_dump`, `restore_dump`, `purge_dump`), detection rules (`list_detection_rules`, `validate_detection_rule`, `create_detection_rule`, `update_detection_rule`, `delete_detection_rule`, `hunt_detection_rule`), plugin administration (`install_plugin`, `upload_plugin`, `set_plugin_enabled`, `sync_plugins`), exports (`export_dump_misp`, `export_case_thehive`, `forward_case_siem`) and CTF (`list_ctf_objectives`, `create_ctf_objective`, `set_ctf_objective_category`, `delete_ctf_objective`, `list_ctf_categories`, `create_ctf_category`, `rename_ctf_category`, `delete_ctf_category`, `export_ctf_scenario`, `import_ctf_scenario`, `get_ctf_leaderboard`):
+
+```python
+rows = c.get_plugin_rows(dump["index"], "windows.pslist.PsList", limit=50, offset=0)
+iocs = c.get_dump_iocs(dump["index"], is_malicious=True)
+tree = c.get_dump_process_tree(dump["index"])
+hits = c.search("mimikatz", scope="results", limit=20)
+diff = c.diff_dumps(dump_t1["index"], dump_t2["index"])
+c.promote_finding("triage", finding_id, case_id=1, severity="High")
+graph = c.build_case_graph(1)
+checks = c.list_integrity_checks(dump["index"])
+diag = c.diagnose_dump_symbols(dump["index"])
+rule = c.create_detection_rule("PS Watch", engine="text", definition="powershell -enc")
+c.export_dump_misp(dump["index"], export_all_iocs=True)
+```
+
+The client also covers authentication & tokens (`login`, `logout`, `change_password`, `request_password_reset`, `reset_password`, `list_tokens`, `create_token`, `revoke_token`), user administration (`me`, `list_users`, `create_user`, `update_user_role`, `delete_user`), bookmarks (`list_bookmarks`, `get_bookmark`, `create_bookmark`, `update_bookmark`, `delete_bookmark`, `star_bookmark`), folders/hosts/watchlists CRUD (`create_folder`, `delete_folder`, `create_host`, `delete_host`, `get_watchlist`, `update_watchlist`, `delete_watchlist`, `retro_run_watchlist`), dump annotations/secrets/narrative/sandbox/symbols reload (`list_value_annotations`, `create_value_annotation`, `delete_value_annotation`, `get_dump_secrets`, `scan_dump_secrets`, `get_dump_narrative`, `generate_dump_narrative`, `submit_dump_sandbox`, `reload_dump_symbols`), case deletion & Cortex analysis (`delete_case`, `analyze_case_cortex`), task cluster ops (`bulk_kill_tasks`, `prune_tasks`, `restart_workers`), and admin/utils inspection (`get_admin_settings`, `get_dask_status`, `get_changelog`).
+
+The CLI exposes the same operations (`orochi-cli --help`: `upload`, `dumps`, `cases list|create|delete|notes|note-add|note-update|note-delete|timeline|timeline-add|timeline-delete|graph|graph-build|promote|cortex-analyze`, `plugin list|params|run|runs|rows|snapshot-download|snapshot-delete|install|upload|enable|disable|sync`, `task list|summary|show|prioritize|retry|cancel|bulk-kill|prune|restart-workers`, `status`, `playbook list|run|run-status`, `triage show|bulk`, `hunt start|list|status|hits|cancel`, `pack export|import`, `iocs list|scan|enrich|enrich-all`, `network`, `process-tree`, `timeline`, `search`, `diff`, `integrity checks|verify`, `symbols diagnosis|auto-resolve|retry|reload`, `secrets list|scan`, `narrative get|generate`, `annotations list|add|delete`, `recycle-bin list|delete|restore|purge`, `rules list|validate|create|update|delete|hunt`, `watchlists list|get|create|delete|hits|retro-run`, `bookmarks list|get|create|update|delete|star`, `folders list|create|delete`, `hosts list|create|delete|timeline`, `auth tokens|token-create|token-revoke|change-password|request-password-reset|reset-password`, `users me|list|create|delete|set-role`, `admin settings|dask-status|changelog`, `export misp|thehive|siem`, `ctf objectives|objective-create|objective-category|objective-delete|categories|category-create|category-rename|category-delete|scenario-export|scenario-import|leaderboard`, `export-report`); see [clients/python/README.md](../clients/python/README.md) and the example notebook [examples/orochi_client.ipynb](../examples/orochi_client.ipynb).
 
 ## Python Integration Example
 

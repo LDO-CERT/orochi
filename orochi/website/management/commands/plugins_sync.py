@@ -1,6 +1,6 @@
 import time
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from orochi.backends.dask_client import wait_for_scheduler
 from orochi.website.models import TaskLog
@@ -36,8 +36,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Task enqueued! ID: {task_result.id}"))
         # This process may exit right away: make sure the scheduler received the task
         if not wait_for_scheduler(task_result.id):
-            self.stderr.write(self.style.ERROR("The Dask scheduler did not receive the task."))
-            return
+            raise CommandError("The Dask scheduler did not receive the task.")
 
         if not wait:
             return
@@ -58,10 +57,9 @@ class Command(BaseCommand):
                     )
                     return
                 elif task_log.status == "Failed":
-                    self.stderr.write(self.style.ERROR(f"Task failed: {task_log.error or 'Unknown error'}"))
-                    return
+                    raise CommandError(f"Task failed: {task_log.error or 'Unknown error'}")
             except TaskLog.DoesNotExist:
                 pass
             time.sleep(1)
 
-        self.stderr.write(self.style.WARNING(f"Timed out after {timeout} seconds waiting for task {task_result.id}"))
+        raise CommandError(f"Timed out after {timeout} seconds waiting for task {task_result.id}")

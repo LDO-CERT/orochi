@@ -1,4 +1,4 @@
-{% load widget_tweaks %}
+{% load i18n widget_tweaks %}
 
 {% if success %}
 <div class="p-6 text-center space-y-4">
@@ -6,20 +6,20 @@
         <i class="fa-solid fa-check"></i>
     </div>
     <div class="space-y-1">
-        <h3 class="text-base font-bold text-zinc-900 dark:text-white">Promoted to Case Finding</h3>
+        <h3 class="text-base font-bold text-zinc-900 dark:text-white">{% trans "Promoted to Case Finding" %}</h3>
         <p class="text-xs text-zinc-500 dark:text-zinc-400">
-            Successfully created new evidence and finding in case <span class="font-semibold text-zinc-800 dark:text-zinc-200">{{ case.name }}</span>.
+            {% blocktrans with cname=case.name %}Successfully created new evidence and finding in case <span class="font-semibold text-zinc-800 dark:text-zinc-200">{{ cname }}</span>.{% endblocktrans %}
         </p>
     </div>
     <div class="flex items-center justify-center gap-3 pt-2">
         <a href="{% url 'website:case_detail' case.pk %}"
            class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-2xs">
-            <i class="fa-solid fa-arrow-up-right-from-square"></i> Open Case
+            <i class="fa-solid fa-arrow-up-right-from-square"></i> {% trans "Open Case" %}
         </a>
         <button type="button"
                 onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')"
                 class="px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors cursor-pointer">
-            Close
+            {% trans "Close" %}
         </button>
     </div>
 </div>
@@ -36,15 +36,15 @@
                 <i class="fa-solid fa-briefcase"></i>
             </div>
             <div>
-                <h3 class="text-base font-bold text-zinc-900 dark:text-white">Promote to Case Finding</h3>
+                <h3 class="text-base font-bold text-zinc-900 dark:text-white">{% trans "Promote to Case Finding" %}</h3>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Target: <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ title }}</span>
+                    {% trans "Target:" %} <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ title }}</span>
                 </p>
             </div>
         </div>
         <button type="button"
                 onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')"
-                class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors">
+                class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors" aria-label="{% trans 'Close modal' %}">
             <i class="fa-solid fa-xmark text-sm"></i>
         </button>
     </div>
@@ -60,20 +60,20 @@
         <!-- Target Case -->
         <div>
             <label class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                Target Case <span class="text-rose-500">*</span>
+                {% trans "Target Case" %} <span class="text-rose-500">*</span>
             </label>
             {% if cases %}
             <div class="space-y-2">
                 <select name="case_id" id="promote-case-select" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs">
-                    <option value="">-- Select Existing Case --</option>
+                    <option value="">-- {% trans "Select Existing Case" %} --</option>
                     {% for c in cases %}
                     <option value="{{ c.pk }}">{{ c.name }}{% if c.is_ctf %} [CTF]{% endif %}</option>
                     {% endfor %}
                 </select>
-                <div class="text-[11px] text-zinc-400 text-center font-medium">-- OR create a new case --</div>
+                <div class="text-[11px] text-zinc-400 text-center font-medium">-- {% trans "OR create a new case" %} --</div>
             </div>
             {% endif %}
-            <input type="text" name="new_case_name" placeholder="Enter new case name..."
+            <input type="text" name="new_case_name" placeholder="{% trans 'Enter new case name...' %}"
                    class="mt-1 bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs">
         </div>
 
@@ -81,20 +81,20 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
                 <label class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                    Severity <span class="text-rose-500">*</span>
+                    {% trans "Severity" %} <span class="text-rose-500">*</span>
                 </label>
                 <select name="severity" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs">
-                    <option value="Critical" {% if severity == 'Critical' %}selected{% endif %}>Critical</option>
-                    <option value="High" {% if severity == 'High' %}selected{% endif %}>High</option>
-                    <option value="Medium" {% if severity == 'Medium' %}selected{% endif %}>Medium</option>
-                    <option value="Low" {% if severity == 'Low' %}selected{% endif %}>Low</option>
+                    <option value="Critical" {% if severity == 'Critical' %}selected{% endif %}>{% trans "Critical" %}</option>
+                    <option value="High" {% if severity == 'High' %}selected{% endif %}>{% trans "High" %}</option>
+                    <option value="Medium" {% if severity == 'Medium' %}selected{% endif %}>{% trans "Medium" %}</option>
+                    <option value="Low" {% if severity == 'Low' %}selected{% endif %}>{% trans "Low" %}</option>
                 </select>
             </div>
             <div>
                 <label class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                    MITRE ATT&CK Technique
+                    {% trans "MITRE ATT&CK Technique" %}
                 </label>
-                <input type="text" name="mitre_technique" value="{{ mitre_technique }}" placeholder="e.g. T1055 or T1552"
+                <input type="text" name="mitre_technique" value="{{ mitre_technique }}" placeholder="{% trans 'e.g. T1055 or T1552' %}"
                        class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs">
             </div>
         </div>
@@ -102,16 +102,16 @@
         <!-- Tags -->
         <div>
             <label class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                Tags (comma separated)
+                {% trans "Tags (comma separated)" %}
             </label>
-            <input type="text" name="tags" value="{{ tags }}" placeholder="e.g. secret, aws, memory"
+            <input type="text" name="tags" value="{{ tags }}" placeholder="{% trans 'e.g. secret, aws, memory' %}"
                    class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs">
         </div>
 
         <!-- Finding Notes / Description -->
         <div>
             <label class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                Finding Note & Evidence
+                {% trans "Finding Note & Evidence" %}
             </label>
             <textarea name="note" rows="5"
                       class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs font-mono rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs">{{ note }}</textarea>
@@ -123,11 +123,11 @@
         <button type="button"
                 onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')"
                 class="px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors cursor-pointer">
-            Cancel
+            {% trans "Cancel" %}
         </button>
         <button type="submit"
                 class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors shadow-2xs cursor-pointer">
-            <i class="fa-solid fa-plus"></i> Create Finding
+            <i class="fa-solid fa-plus"></i> {% trans "Create Finding" %}
         </button>
     </div>
 </form>

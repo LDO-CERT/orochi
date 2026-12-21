@@ -1,9 +1,11 @@
+{% load i18n %}
+{% get_current_language as LANGUAGE_CODE %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ LANGUAGE_CODE }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Orochi Report - {{ case.name }}</title>
+  <title>{% blocktrans with name=case.name %}Orochi Report - {{ name }}{% endblocktrans %}</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css">
   <style>
     @media print {
@@ -155,43 +157,43 @@
   <div class="container">
     <div class="header">
       <div>
-        <h1>OROCHI INCIDENT REPORT</h1>
+        <h1>{% trans "OROCHI INCIDENT REPORT" %}</h1>
         <div class="subtitle">{{ case.name }}</div>
       </div>
       <div class="no-print">
         <button class="btn-print" onclick="window.print()">
-          <i class="fa-solid fa-print"></i> Print / Save PDF
+          <i class="fa-solid fa-print"></i> {% trans "Print / Save PDF" %}
         </button>
       </div>
     </div>
 
     <div class="meta-grid">
       <div class="meta-item">
-        <div class="meta-label">Status</div>
+        <div class="meta-label">{% trans "Status" %}</div>
         <div class="meta-value">{{ case.status }}</div>
       </div>
       <div class="meta-item">
-        <div class="meta-label">Lead Investigator</div>
+        <div class="meta-label">{% trans "Lead Investigator" %}</div>
         <div class="meta-value">{{ case.user.username }}</div>
       </div>
       <div class="meta-item">
-        <div class="meta-label">Created At</div>
+        <div class="meta-label">{% trans "Created At" %}</div>
         <div class="meta-value">{{ case.created_at|date:"Y-m-d H:i" }}</div>
       </div>
       <div class="meta-item">
-        <div class="meta-label">Total Findings</div>
+        <div class="meta-label">{% trans "Total Findings" %}</div>
         <div class="meta-value">{{ findings|length }}</div>
       </div>
     </div>
 
     {% if case.description %}
-    <h2><i class="fa-solid fa-align-left text-blue-600"></i> Case Description</h2>
+    <h2><i class="fa-solid fa-align-left text-blue-600"></i> {% trans "Case Description" %}</h2>
     <p>{{ case.description }}</p>
     {% endif %}
 
     {% if ai_summary %}
     <div class="ai-box">
-      <h3><i class="fa-solid fa-wand-magic-sparkles"></i> AI Executive Summary</h3>
+      <h3><i class="fa-solid fa-wand-magic-sparkles"></i> {% trans "AI Executive Summary" %}</h3>
       {% if ai_summary_html %}
         {{ ai_summary_html|safe }}
       {% else %}
@@ -200,14 +202,14 @@
     </div>
     {% endif %}
 
-    <h2><i class="fa-solid fa-microchip text-blue-600"></i> Evidence Attached ({{ evidences|length }})</h2>
+    <h2><i class="fa-solid fa-microchip text-blue-600"></i> {% blocktrans with count=evidences|length %}Evidence Attached ({{ count }}){% endblocktrans %}</h2>
     {% if evidences %}
     <table>
       <thead>
         <tr>
-          <th>Evidence Name</th>
-          <th>Memory Dump</th>
-          <th>Description</th>
+          <th>{% trans "Evidence Name" %}</th>
+          <th>{% trans "Memory Dump" %}</th>
+          <th>{% trans "Description" %}</th>
         </tr>
       </thead>
       <tbody>
@@ -221,17 +223,17 @@
       </tbody>
     </table>
     {% else %}
-    <p style="color: #64748b;">No evidence items attached to this case.</p>
+    <p style="color: #64748b;">{% trans "No evidence items attached to this case." %}</p>
     {% endif %}
 
-    <h2><i class="fa-solid fa-shield-virus text-blue-600"></i> Forensic Findings ({{ findings|length }})</h2>
+    <h2><i class="fa-solid fa-shield-virus text-blue-600"></i> {% blocktrans with count=findings|length %}Forensic Findings ({{ count }}){% endblocktrans %}</h2>
     {% if findings %}
     <table>
       <thead>
         <tr>
-          <th style="width: 120px;">Severity</th>
+          <th style="width: 120px;">{% trans "Severity" %}</th>
           <th style="width: 160px;">MITRE ATT&CK</th>
-          <th>Note / Evidence</th>
+          <th>{% trans "Note / Evidence" %}</th>
         </tr>
       </thead>
       <tbody>
@@ -247,17 +249,17 @@
       </tbody>
     </table>
     {% else %}
-    <p style="color: #64748b;">No findings recorded for this case.</p>
+    <p style="color: #64748b;">{% trans "No findings recorded for this case." %}</p>
     {% endif %}
 
-    <h2><i class="fa-solid fa-clock-rotate-left text-blue-600"></i> Unified Incident Timeline ({{ timeline_events|length }})</h2>
+    <h2><i class="fa-solid fa-clock-rotate-left text-blue-600"></i> {% blocktrans with count=timeline_events|length %}Unified Incident Timeline ({{ count }}){% endblocktrans %}</h2>
     {% if timeline_events %}
     <table>
       <thead>
         <tr>
-          <th style="width: 180px;">Timestamp</th>
-          <th style="width: 180px;">Event Type</th>
-          <th>Description</th>
+          <th style="width: 180px;">{% trans "Timestamp" %}</th>
+          <th style="width: 180px;">{% trans "Event Type" %}</th>
+          <th>{% trans "Description" %}</th>
         </tr>
       </thead>
       <tbody>
@@ -271,7 +273,7 @@
       </tbody>
     </table>
     {% else %}
-    <p style="color: #64748b;">No timeline events recorded.</p>
+    <p style="color: #64748b;">{% trans "No timeline events recorded." %}</p>
     {% endif %}
   </div>
 </body>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static i18n %}
 
-{% block title %}{{ run.playbook_name|default:run.playbook_id }} on {{ run.dump.name }} — Workflow run — Orochi{% endblock title %}
+{% block title %}{% blocktrans with pb=run.playbook_name|default:run.playbook_id dump_name=run.dump.name %}{{ pb }} on {{ dump_name }} — Workflow run — Orochi{% endblocktrans %}{% endblock title %}
 
 {% block css %}
 {{ block.super }}
@@ -38,25 +38,25 @@
 <div id="workflow-run" class="space-y-4" data-poll-url="{% url 'website:workflow_run' pk=run.pk %}?format=json">
   <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-700">
     <div class="flex items-center gap-3">
-      <a href="{% url 'website:dump_playbooks' run.dump.index %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="Back to the dump's playbooks"><i class="fa-solid fa-arrow-left"></i></a>
+      <a href="{% url 'website:dump_playbooks' run.dump.index %}" class="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-800" title="{% trans "Back to the dump's playbooks" %}"><i class="fa-solid fa-arrow-left"></i></a>
       <div>
-        <h1 class="text-lg font-bold text-zinc-900 dark:text-white">{{ run.playbook_name|default:run.playbook_id }} <span class="text-zinc-400 font-normal">on</span> {{ run.dump.name }}</h1>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">Run #{{ run.pk }} started {{ run.created_at|date:"Y-m-d H:i" }}{% if run.user %} by {{ run.user.username }}{% endif %}. The graph is the snapshot taken at launch; it refreshes every 3 seconds while the run is running.</p>
+        <h1 class="text-lg font-bold text-zinc-900 dark:text-white">{{ run.playbook_name|default:run.playbook_id }} <span class="text-zinc-400 font-normal">{% trans "on" %}</span> {{ run.dump.name }}</h1>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">{% blocktrans with pk=run.pk started=run.created_at|date:"Y-m-d H:i" %}Run #{{ pk }} started {{ started }}{% endblocktrans %}{% if run.user %} {% blocktrans with username=run.user.username %}by {{ username }}{% endblocktrans %}{% endif %}. {% trans "The graph is the snapshot taken at launch; it refreshes every 3 seconds while the run is running." %}</p>
       </div>
     </div>
     <div class="flex items-center gap-2 text-xs">
-      <span class="font-semibold">Status</span>
+      <span class="font-semibold">{% trans "Status" %}</span>
       <span id="wf-run-status" class="px-2 py-0.5 rounded-full font-semibold bg-zinc-100 dark:bg-zinc-800">{{ run.get_status_display }}</span>
-      <span class="text-zinc-500">Steps <span id="wf-run-steps">{{ run.steps }}</span></span>
+      <span class="text-zinc-500">{% trans "Steps" %} <span id="wf-run-steps">{{ run.steps }}</span></span>
     </div>
   </div>
 
   <div class="flex flex-wrap gap-3 text-[11px] text-zinc-500">
-    <span><i class="fa-solid fa-square text-emerald-500"></i> done / yes</span>
-    <span><i class="fa-solid fa-square text-amber-500"></i> no branch</span>
-    <span><i class="fa-solid fa-square text-blue-500"></i> waiting for plugins</span>
-    <span><i class="fa-solid fa-square text-rose-500"></i> error / aborted</span>
-    <span><i class="fa-solid fa-square text-zinc-300"></i> not reached</span>
+    <span><i class="fa-solid fa-square text-emerald-500"></i> {% trans "done / yes" %}</span>
+    <span><i class="fa-solid fa-square text-amber-500"></i> {% trans "no branch" %}</span>
+    <span><i class="fa-solid fa-square text-blue-500"></i> {% trans "waiting for plugins" %}</span>
+    <span><i class="fa-solid fa-square text-rose-500"></i> {% trans "error / aborted" %}</span>
+    <span><i class="fa-solid fa-square text-zinc-300"></i> {% trans "not reached" %}</span>
   </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-3">
@@ -64,16 +64,16 @@
       <div id="drawflow"></div>
     </div>
     <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 p-3 space-y-3">
-      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Execution log</p>
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{% trans "Execution log" %}</p>
       <ol id="wf-run-log" class="space-y-1.5 text-xs">
         {% for entry in run.node_log %}
         <li><span class="font-mono">{{ entry.node }}</span> &rarr; <b>{{ entry.outcome }}</b>{% if entry.detail %} <span class="text-zinc-500">{{ entry.detail }}</span>{% endif %}</li>
         {% empty %}
-        <li class="text-zinc-500 italic">No block has run yet.</li>
+        <li class="text-zinc-500 italic">{% trans "No block has run yet." %}</li>
         {% endfor %}
       </ol>
       {% if other_runs %}
-      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pt-2">Earlier runs</p>
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pt-2">{% trans "Earlier runs" %}</p>
       <ul class="space-y-1 text-xs">
         {% for other in other_runs %}
         <li><a class="text-indigo-600 dark:text-indigo-400 hover:underline" href="{% url 'website:workflow_run' pk=other.pk %}">#{{ other.pk }} · {{ other.created_at|date:"Y-m-d H:i" }} · {{ other.get_status_display }}</a></li>

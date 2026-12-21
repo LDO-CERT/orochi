@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static custom_tags %}
+{% load static i18n custom_tags %}
 
 {% block modal %}
 <div id="modal-update" tabindex="-1" aria-hidden="true" class="hidden overflow-y-auto overflow-x-hidden fixed top-0 right-0 left-0 z-50 justify-center items-center w-full md:inset-0 h-[calc(100%-1rem)] max-h-full bg-zinc-900/60 backdrop-blur-sm transition-opacity">
@@ -12,24 +12,24 @@
 
 {% block sidebar %}
 <div class="flex items-center justify-between pb-3 mb-2 border-b border-zinc-200 dark:border-zinc-700">
-  <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-400">Navigation</span>
+  <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-400">{% trans "Navigation" %}</span>
   <button type="button" data-drawer-hide="sidemenu" aria-controls="sidemenu" class="text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-white rounded-lg text-sm w-7 h-7 inline-flex items-center justify-center transition-colors cursor-pointer">
     <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
       <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6"/>
     </svg>
-    <span class="sr-only">Close menu</span>
+    <span class="sr-only">{% trans "Close menu" %}</span>
   </button>
 </div>
 
 <!-- Sidebar tabs: the workbench (dumps + plugins, which depend on the selected dumps) and the cases -->
-<div class="grid grid-cols-2 gap-1 p-1 mb-2 rounded-xl bg-zinc-100 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700" role="tablist" aria-label="Sidebar sections">
+<div class="grid grid-cols-2 gap-1 p-1 mb-2 rounded-xl bg-zinc-100 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700" role="tablist" aria-label="{% trans 'Sidebar sections' %}">
   <button type="button" role="tab" data-sidebar-tab="workbench" aria-controls="sidebar-panel-workbench"
           class="sidebar-tab inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer">
-    <i class="fas fa-microscope text-blue-500"></i> Workbench
+    <i class="fas fa-microscope text-blue-500"></i> {% trans "Workbench" %}
   </button>
   <button type="button" role="tab" data-sidebar-tab="cases" aria-controls="sidebar-panel-cases"
           class="sidebar-tab inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer">
-    <i class="fas fa-briefcase text-purple-500"></i> Cases
+    <i class="fas fa-briefcase text-purple-500"></i> {% trans "Cases" %}
     <span class="px-1.5 rounded-full text-[10px] bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300">{{ cases|length }}</span>
   </button>
 </div>
@@ -39,17 +39,17 @@
   <div>
     <div class="flex items-center justify-between mb-2">
       <span class="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-        <i class="fas fa-briefcase text-purple-500"></i> Cases
+        <i class="fas fa-briefcase text-purple-500"></i> {% trans "Cases" %}
       </span>
       {% if not request.user|has_group:"ReadOnly" %}
       <div class="flex items-center gap-1.5">
-      <button id="new-case" type="button" title="New Case" class="text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
+      <button id="new-case" type="button" title="{% trans 'New Case' %}" class="text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
         hx-get="{% url 'website:case_create' %}"
         hx-target="#orochi-modal-content" hx-swap="innerHTML"
         data-action="openModal">
         <i class="fa-solid fa-plus text-[10px]"></i>
       </button>
-      <button id="import-case" type="button" title="Import Case Bundle (.orochi.zip)" class="text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
+      <button id="import-case" type="button" title="{% trans 'Import Case Bundle (.orochi.zip)' %}" class="text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
         hx-get="{% url 'website:case_import' %}"
         hx-target="#orochi-modal-content" hx-swap="innerHTML"
         data-action="openModal">
@@ -70,25 +70,25 @@
   <div>
     <div class="flex items-center justify-between mb-2">
       <span class="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-        <i class="fas fa-database text-blue-500"></i> Dumps
+        <i class="fas fa-database text-blue-500"></i> {% trans "Dumps" %}
       </span>
       {% if not request.user|has_group:"ReadOnly" %}
       <div class="flex items-center gap-1.5">
         {% if request.user|has_role:"Analyst" %}
-        <button id="new-index" type="button" title="New Dump" class="text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
+        <button id="new-index" type="button" title="{% trans 'New Dump' %}" class="text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
           hx-get="{% url 'website:index_create' %}"
           hx-target="#orochi-modal-content" hx-swap="innerHTML"
           data-action="openModal">
           <i class="fa-solid fa-plus text-[10px]"></i>
         </button>
         {% endif %}
-        <button id="new-folder" type="button" title="New Folder" class="text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
+        <button id="new-folder" type="button" title="{% trans 'New Folder' %}" class="text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
           hx-get="{% url 'website:folder_create' %}"
           hx-target="#orochi-modal-content" hx-swap="innerHTML"
           data-action="openModal">
           <i class="fa-solid fa-folder-plus text-[10px]"></i>
         </button>
-        <button id="recycle-bin-button" type="button" title="Recycle Bin" class="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
+        <button id="recycle-bin-button" type="button" title="{% trans 'Recycle Bin' %}" class="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 rounded-lg text-xs w-6 h-6 flex items-center justify-center transition-colors cursor-pointer"
           hx-get="{% url 'website:recycle_bin' %}"
           hx-target="#orochi-modal-content" hx-swap="innerHTML"
           data-action="openModal">
@@ -102,7 +102,7 @@
       <div class="absolute inset-y-0 start-0 flex items-center ps-2.5 pointer-events-none text-zinc-400 text-xs">
         <i class="fas fa-search"></i>
       </div>
-      <input type="text" id="filter_dump" name="filter_dump" class="bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full ps-8 p-2 placeholder-zinc-400 transition-all" placeholder="Filter dumps...">
+      <input type="text" id="filter_dump" name="filter_dump" class="bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full ps-8 p-2 placeholder-zinc-400 transition-all" placeholder="{% trans 'Filter dumps...' %}">
     </div>
 
     <div>
@@ -116,7 +116,7 @@
   <div>
     <div class="flex items-center justify-between mb-2">
       <span class="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-        <i class="fas fa-dice-d20 text-emerald-500"></i> Plugins
+        <i class="fas fa-dice-d20 text-emerald-500"></i> {% trans "Plugins" %}
       </span>
     </div>
 
@@ -124,7 +124,7 @@
       <div class="absolute inset-y-0 start-0 flex items-center ps-2.5 pointer-events-none text-zinc-400 text-xs">
         <i class="fas fa-search"></i>
       </div>
-      <input type="text" id="filter_plugin" name="filter_plugin" class="bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full ps-8 p-2 placeholder-zinc-400 transition-all" placeholder="Filter plugins...">
+      <input type="text" id="filter_plugin" name="filter_plugin" class="bg-zinc-50 dark:bg-zinc-700/50 border border-zinc-200 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full ps-8 p-2 placeholder-zinc-400 transition-all" placeholder="{% trans 'Filter plugins...' %}">
     </div>
 
     <div id="plugin_info">

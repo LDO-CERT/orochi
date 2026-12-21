@@ -6,6 +6,17 @@
 (function () {
   "use strict";
 
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+  var interpolate =
+    typeof window.interpolate === "function"
+      ? window.interpolate
+      : function (fmt, obj, named) {
+          if (!named) return fmt;
+          return fmt.replace(/%\(([^)]+)\)s/g, function (_, k) {
+            return obj[k];
+          });
+        };
+
   function readWorkbenchConfig() {
     var el = document.getElementById("orochi-workbench-config");
     var ds = (el && el.dataset) || {};
@@ -139,7 +150,7 @@
         $("#main_stage").html(tmpl.innerHTML);
         if (window.selectedIndexes && window.selectedIndexes.length > 0) {
           $("#step_dump").addClass("border-blue-300 dark:border-blue-700 bg-blue-50/40 dark:bg-blue-950/20");
-          $("#step_dump .step-badge").removeClass("hidden").html('<i class="fas fa-check text-blue-600 dark:text-blue-400"></i> Done');
+          $("#step_dump .step-badge").removeClass("hidden").html('<i class="fas fa-check text-blue-600 dark:text-blue-400"></i> ' + escapeHtmlCell(gettext("Done")));
           $("#step_plugin").addClass("ring-2 ring-emerald-500/40 border-emerald-300 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/20 animate-pulse");
           if (window.selectedIndexes.length === 2) {
             var $selectedDumps = $(".dump_container").filter(function () {
@@ -154,10 +165,10 @@
                 '<div id="temporal_diff_banner" class="mb-4 p-3.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 flex items-center justify-between gap-3 shadow-2xs">' +
                   '<div class="flex items-center gap-2.5 text-xs text-indigo-900 dark:text-indigo-200">' +
                     '<i class="fas fa-clock-rotate-left text-indigo-600 dark:text-indigo-400 text-sm"></i>' +
-                    "<span><strong>2 Dumps Selected (Host: " + escapeHtmlCell(host1) + "):</strong> Inspect chronological changes (processes, injected code, network) with <strong>Temporal Diff</strong>.</span>" +
+                    "<span>" + interpolate(gettext("<strong>2 Dumps Selected (Host: %(host)s):</strong> Inspect chronological changes (processes, injected code, network) with <strong>Temporal Diff</strong>."), { host: escapeHtmlCell(host1) }, true) + "</span>" +
                   "</div>" +
                   '<a href="/temporal_diff/' + encodeURIComponent(window.selectedIndexes[0]) + "/" + encodeURIComponent(window.selectedIndexes[1]) + '/" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs shrink-0">' +
-                    '<i class="fas fa-timeline"></i> Open Temporal Diff' +
+                    '<i class="fas fa-timeline"></i> ' + escapeHtmlCell(gettext("Open Temporal Diff")) +
                   "</a>" +
                 "</div>"
               );
@@ -265,23 +276,23 @@
       var xhr = evt.detail.xhr;
       if (kind === "verify-integrity") {
         toast({
-          title: "Integrity check",
-          content: parseXhrMessage(xhr, ok ? "Integrity check finished." : "Integrity check failed."),
+          title: gettext("Integrity check"),
+          content: parseXhrMessage(xhr, ok ? gettext("Integrity check finished.") : gettext("Integrity check failed.")),
           type: ok ? "info" : "error",
         });
       } else if (kind === "reload-symbols") {
         if (ok) {
-          toast({ title: "Operation successful!", content: parseXhrMessage(xhr, "Symbols reloaded."), type: "success" });
+          toast({ title: gettext("Operation successful!"), content: parseXhrMessage(xhr, gettext("Symbols reloaded.")), type: "success" });
           window.selectedPlugin = null;
           if (typeof window.updateSidebar === "function") window.updateSidebar();
         } else {
-          toast({ title: "Operation error!", content: parseXhrMessage(xhr, "Error reloading symbols."), type: "error" });
+          toast({ title: gettext("Operation error!"), content: parseXhrMessage(xhr, gettext("Error reloading symbols.")), type: "error" });
         }
       } else if (kind === "retry-dump") {
         if (ok) {
-          toast({ title: "Retry", content: "Dump processing restarted.", type: "success" });
+          toast({ title: gettext("Retry"), content: gettext("Dump processing restarted."), type: "success" });
         } else {
-          toast({ title: "Operation error!", content: parseXhrMessage(xhr, "Retry failed."), type: "error" });
+          toast({ title: gettext("Operation error!"), content: parseXhrMessage(xhr, gettext("Retry failed.")), type: "error" });
         }
       }
     });
@@ -298,11 +309,11 @@
         target.innerHTML =
           '<div class="p-8 text-center">' +
             '<i class="fas fa-cog fa-spin fa-3x text-zinc-500 dark:text-zinc-400 mb-4"></i>' +
-            '<h4 class="text-xl font-bold text-zinc-900 dark:text-white mb-2">Processing Dump...</h4>' +
-            '<p class="text-zinc-500 dark:text-zinc-400">The dump information is currently being processed. Please wait a moment and try again.</p>' +
+            '<h4 class="text-xl font-bold text-zinc-900 dark:text-white mb-2">' + escapeHtmlCell(gettext("Processing Dump...")) + "</h4>" +
+            '<p class="text-zinc-500 dark:text-zinc-400">' + escapeHtmlCell(gettext("The dump information is currently being processed. Please wait a moment and try again.")) + "</p>" +
           "</div>" +
           '<div class="p-6 border-t border-zinc-300 dark:border-zinc-600 flex justify-end">' +
-            '<button type="button" data-action="closeModal" class="px-5 py-2.5 text-sm font-medium text-zinc-900 dark:text-white bg-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-600 rounded-lg transition-colors">Close</button>' +
+            '<button type="button" data-action="closeModal" class="px-5 py-2.5 text-sm font-medium text-zinc-900 dark:text-white bg-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-600 rounded-lg transition-colors">' + escapeHtmlCell(gettext("Close")) + "</button>" +
           "</div>";
       }
     });
@@ -408,12 +419,12 @@
         },
         success: function (data) {
           var el = document.createElement("orochi-json-modal");
-          el.data = { title: "VirusTotal Report", data: data };
+          el.data = { title: gettext("VirusTotal Report"), data: data };
           $("#orochi-modal-content").empty().append(el);
         },
         error: function (data) {
           var el = document.createElement("orochi-json-modal");
-          el.data = { title: "VirusTotal Report", data: data.responseJSON };
+          el.data = { title: gettext("VirusTotal Report"), data: data.responseJSON };
           $("#orochi-modal-content").empty().append(el);
         },
       });
@@ -433,12 +444,12 @@
         },
         success: function (data) {
           var el = document.createElement("orochi-json-modal");
-          el.data = { title: "Maxmind Report", data: data };
+          el.data = { title: gettext("MaxMind Report"), data: data };
           $("#orochi-modal-content").empty().append(el);
         },
         error: function (data) {
           var el = document.createElement("orochi-json-modal");
-          el.data = { title: "Maxmind Report", data: data.responseJSON };
+          el.data = { title: gettext("MaxMind Report"), data: data.responseJSON };
           $("#orochi-modal-content").empty().append(el);
         },
       });
@@ -488,8 +499,8 @@
         .fail(function () {
           renderEmptyStage();
           toast({
-            title: "Plugin results!",
-            content: "Error showing plugin results.",
+            title: gettext("Plugin results!"),
+            content: gettext("Error showing plugin results."),
             type: "error",
           });
         });
@@ -553,7 +564,8 @@
               var rawPid = String(data).trim();
               var singleDump = window.selectedIndexes && window.selectedIndexes.length === 1 ? window.selectedIndexes[0] : "";
               if (singleDump && /^\d+$/.test(rawPid) && parseInt(rawPid, 10) > 0) {
-                return '<button type="button" data-action="openProcessDossier" data-dump="' + escapeHtmlCell(singleDump) + '" data-pid="' + parseInt(rawPid, 10) + '" class="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 transition cursor-pointer" title="Open Process 360° Dossier (PID ' + escapeHtmlCell(rawPid) + ')"><i class="fa-solid fa-address-card text-[9px]"></i><span>' + escapeHtmlCell(rawPid) + "</span></button>";
+                var dossierTitle = escapeHtmlCell(interpolate(gettext("Open Process 360° Dossier (PID %(pid)s)"), { pid: rawPid }, true));
+                return '<button type="button" data-action="openProcessDossier" data-dump="' + escapeHtmlCell(singleDump) + '" data-pid="' + parseInt(rawPid, 10) + '" class="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 transition cursor-pointer" title="' + dossierTitle + '"><i class="fa-solid fa-address-card text-[9px]"></i><span>' + escapeHtmlCell(rawPid) + "</span></button>";
               }
               return '<span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-700/60 text-zinc-800 dark:text-zinc-200">' + escapeHtmlCell(data) + "</span>";
             },
@@ -608,31 +620,31 @@
           {
             text: '<i class="fa-solid fa-file-csv text-emerald-600 dark:text-emerald-400 mr-1.5"></i>CSV',
             className: "dt-btn-export dt-btn-csv",
-            titleAttr: "Export all rows to CSV",
+            titleAttr: gettext("Export all rows to CSV"),
             action: function (e, dt) { triggerServerExport("csv", dt); },
           },
           {
             text: '<i class="fa-solid fa-file-excel text-emerald-700 dark:text-emerald-400 mr-1.5"></i>Excel',
             className: "dt-btn-export dt-btn-excel",
-            titleAttr: "Export all rows to Excel (XLSX)",
+            titleAttr: gettext("Export all rows to Excel (XLSX)"),
             action: function (e, dt) { triggerServerExport("xlsx", dt); },
           },
           {
             text: '<i class="fa-solid fa-code text-amber-600 dark:text-amber-400 mr-1.5"></i>JSON',
             className: "dt-btn-export dt-btn-json",
-            titleAttr: "Export all rows to JSON",
+            titleAttr: gettext("Export all rows to JSON"),
             action: function (e, dt) { triggerServerExport("json", dt); },
           },
           {
             text: '<i class="fa-solid fa-file-code text-blue-600 dark:text-blue-400 mr-1.5"></i>XML',
             className: "dt-btn-export dt-btn-xml",
-            titleAttr: "Export all rows to XML",
+            titleAttr: gettext("Export all rows to XML"),
             action: function (e, dt) { triggerServerExport("xml", dt); },
           },
           {
-            text: '<i class="fa-solid fa-clock-rotate-left text-purple-600 dark:text-purple-400 mr-1.5"></i>History',
+            text: '<i class="fa-solid fa-clock-rotate-left text-purple-600 dark:text-purple-400 mr-1.5"></i>' + escapeHtmlCell(gettext("History")),
             className: "dt-btn-export dt-btn-history",
-            titleAttr: "Previous runs of this plugin: who, when, versions, archived rows",
+            titleAttr: gettext("Previous runs of this plugin: who, when, versions, archived rows"),
             action: function () {
               var params = new URLSearchParams();
               (window.selectedIndexes || []).forEach(function (idx) { params.append("indexes[]", idx); });
@@ -646,13 +658,13 @@
         ],
         language: {
           search: "",
-          searchPlaceholder: "Search records...",
-          lengthMenu: "Show _MENU_ entries",
-          info: "Showing _START_ to _END_ of _TOTAL_ entries",
-          infoEmpty: "Showing 0 to 0 of 0 entries",
-          infoFiltered: "(filtered from _MAX_ total entries)",
-          emptyTable: '<div class="flex flex-col items-center justify-center py-8 text-center"><div class="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 dark:text-zinc-500 mb-2.5"><i class="fas fa-database text-lg"></i></div><p class="text-sm font-semibold text-zinc-700 dark:text-zinc-200 mb-0.5">No data available in table</p><p class="text-xs text-zinc-400 dark:text-zinc-500">Run a plugin or adjust your filters to view results.</p></div>',
-          zeroRecords: '<div class="flex flex-col items-center justify-center py-8 text-center"><div class="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 dark:text-zinc-500 mb-2.5"><i class="fas fa-filter-circle-xmark text-lg"></i></div><p class="text-sm font-semibold text-zinc-700 dark:text-zinc-200 mb-0.5">No matching records found</p><p class="text-xs text-zinc-400 dark:text-zinc-500">Try refining your search query.</p></div>',
+          searchPlaceholder: gettext("Search records..."),
+          lengthMenu: gettext("Show _MENU_ entries"),
+          info: gettext("Showing _START_ to _END_ of _TOTAL_ entries"),
+          infoEmpty: gettext("Showing 0 to 0 of 0 entries"),
+          infoFiltered: gettext("(filtered from _MAX_ total entries)"),
+          emptyTable: '<div class="flex flex-col items-center justify-center py-8 text-center"><div class="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 dark:text-zinc-500 mb-2.5"><i class="fas fa-database text-lg"></i></div><p class="text-sm font-semibold text-zinc-700 dark:text-zinc-200 mb-0.5">' + escapeHtmlCell(gettext("No data available in table")) + '</p><p class="text-xs text-zinc-400 dark:text-zinc-500">' + escapeHtmlCell(gettext("Run a plugin or adjust your filters to view results.")) + "</p></div>",
+          zeroRecords: '<div class="flex flex-col items-center justify-center py-8 text-center"><div class="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 dark:text-zinc-500 mb-2.5"><i class="fas fa-filter-circle-xmark text-lg"></i></div><p class="text-sm font-semibold text-zinc-700 dark:text-zinc-200 mb-0.5">' + escapeHtmlCell(gettext("No matching records found")) + '</p><p class="text-xs text-zinc-400 dark:text-zinc-500">' + escapeHtmlCell(gettext("Try refining your search query.")) + "</p></div>",
           paginate: {
             first: '<i class="fas fa-angles-left text-[11px]"></i>',
             previous: '<i class="fas fa-chevron-left text-[11px]"></i>',
@@ -675,7 +687,7 @@
                 var input = document.createElement("input");
                 input.id = title;
                 input.className = "headFilter";
-                input.placeholder = "Filter " + title + "...";
+                input.placeholder = interpolate(gettext("Filter %(column)s..."), { column: title }, true);
                 footerCell.replaceChildren(input);
 
                 input.addEventListener("keyup", function () {
@@ -747,7 +759,7 @@
       if (pluginLower.includes("ldrmodules")) {
         var $wrapper = $("#example_wrapper");
         if ($wrapper.length && !$("#btn-ldrmodules-unlinked").length) {
-          var $btn = $('<button type="button" id="btn-ldrmodules-unlinked" data-active="false" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition cursor-pointer"><i class="fa-solid fa-link-slash text-[10px]"></i><span>Unlinked Only</span></button>');
+          var $btn = $('<button type="button" id="btn-ldrmodules-unlinked" data-active="false" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition cursor-pointer"><i class="fa-solid fa-link-slash text-[10px]"></i><span>' + escapeHtmlCell(gettext("Unlinked Only")) + "</span></button>");
           $btn.on("click", function () {
             var active = $(this).attr("data-active") === "true";
             if (active) {
@@ -778,7 +790,7 @@
       });
       syncDumpVisuals();
       if ($(".dump_container").length === 0) {
-        $("#index-list").html('<div class="alert alert-primary mt-3" role="alert">No dumps!</div>');
+        $("#index-list").html('<div class="alert alert-primary mt-3" role="alert">' + escapeHtmlCell(gettext("No dumps!")) + "</div>");
       } else if (indexes.length > 0) {
         var url = cfg.dumpsPluginsUrl.replace(/111111111122222222223333333333444444/, indexes.join(","));
         $.ajax({
@@ -867,21 +879,21 @@
 
           if (isSameHost) {
             $("#temporal-diff-dump").prop("disabled", false);
-            $("#temporal-diff-dump").attr("title", 'Temporal diff for host "' + host1 + '" (T1 vs T2)');
+            $("#temporal-diff-dump").attr("title", interpolate(gettext('Temporal diff for host "%(host)s" (T1 vs T2)'), { host: host1 }, true));
           } else {
             $("#temporal-diff-dump").prop("disabled", true);
             if (!host1 && !host2) {
-              $("#temporal-diff-dump").attr("title", "Temporal diff disabled: dumps have no host assigned");
+              $("#temporal-diff-dump").attr("title", gettext("Temporal diff disabled: dumps have no host assigned"));
             } else if (!host1 || !host2) {
-              $("#temporal-diff-dump").attr("title", "Temporal diff disabled: dumps are not from the same host (one dump has no host)");
+              $("#temporal-diff-dump").attr("title", gettext("Temporal diff disabled: dumps are not from the same host (one dump has no host)"));
             } else {
-              $("#temporal-diff-dump").attr("title", 'Temporal diff disabled: dumps are from different hosts ("' + host1 + '" vs "' + host2 + '")');
+              $("#temporal-diff-dump").attr("title", interpolate(gettext('Temporal diff disabled: dumps are from different hosts ("%(host1)s" vs "%(host2)s")'), { host1: host1, host2: host2 }, true));
             }
           }
         } else {
           $("#diff-dump").prop("disabled", true);
           $("#temporal-diff-dump").prop("disabled", true);
-          $("#temporal-diff-dump").attr("title", "Temporal diff requires exactly 2 dumps from the same host");
+          $("#temporal-diff-dump").attr("title", gettext("Temporal diff requires exactly 2 dumps from the same host"));
         }
         $("#btn-resubmit").prop("disabled", indexes.length === 0);
       }, 50);
@@ -935,11 +947,11 @@
         success: function (data) {
           var m = document.getElementById("modal-update");
           if (m) { m.classList.add("hidden"); m.classList.remove("flex"); }
-          toast({ title: "Plugin resubmit!", content: data.message, type: "success" });
+          toast({ title: gettext("Plugin resubmit!"), content: data.message, type: "success" });
           updateMainStage();
         },
         error: function () {
-          toast({ title: "Plugin resubmit!", content: "Error during submission.", type: "error" });
+          toast({ title: gettext("Plugin resubmit!"), content: gettext("Error during submission."), type: "error" });
         },
       });
     });
@@ -1043,7 +1055,7 @@
           refresh_sidebar();
         },
         error: function () {
-          toast({ title: "Index creation error!", content: "Error during submission.", type: "error" });
+          toast({ title: gettext("Index creation error!"), content: gettext("Error during submission."), type: "error" });
           var m = document.getElementById("modal-update");
           if (m) { m.classList.add("hidden"); m.classList.remove("flex"); }
         },
@@ -1074,19 +1086,19 @@
         type: form.attr("method"),
         dataType: "json",
         beforeSend: function () {
-          $(".button-loader").addClass("disabled").html('<i class="fas fa-spinner"></i> Loading...');
+          $(".button-loader").addClass("disabled").html('<i class="fas fa-spinner"></i> ' + escapeHtmlCell(gettext("Loading...")));
         },
         success: function (data) {
           var m = document.getElementById("modal-update");
           if (m) { m.classList.add("hidden"); m.classList.remove("flex"); }
           window.selectedPlugin = null;
           update_sidebar();
-          toast({ title: "Symbol download", content: data.message, type: "success" });
+          toast({ title: gettext("Symbol download"), content: data.message, type: "success" });
         },
         error: function (data) {
           closeOrochiModal();
-          var errMsg = (data.responseJSON && (data.responseJSON.errors || data.responseJSON.detail || data.responseJSON.message)) || "Symbol download failed.";
-          toast({ title: "Symbol download", content: errMsg, type: "error" });
+          var errMsg = (data.responseJSON && (data.responseJSON.errors || data.responseJSON.detail || data.responseJSON.message)) || gettext("Symbol download failed.");
+          toast({ title: gettext("Symbol download"), content: errMsg, type: "error" });
         },
       });
     });
@@ -1132,11 +1144,11 @@
           var m = document.getElementById("modal-update");
           if (m) { m.classList.add("hidden"); m.classList.remove("flex"); }
           refresh_sidebar();
-          toast({ title: "Index updated!", content: "Index updated successfully!", type: "success" });
+          toast({ title: gettext("Index updated!"), content: gettext("Index updated successfully!"), type: "success" });
         },
         error: function () {
           closeOrochiModal();
-          toast({ title: "Index update!", content: "Error in index update!", type: "error" });
+          toast({ title: gettext("Index update!"), content: gettext("Error in index update!"), type: "error" });
         },
       });
     });
@@ -1145,11 +1157,12 @@
     $(document).on("click", ".remove-index", function () {
       var index = $(this).data("index");
       Swal.fire({
-        title: "Delete this dump?",
-        text: "It is moved to the recycle bin with its files and results, and can be restored until it is purged.",
+        title: gettext("Delete this dump?"),
+        text: gettext("It is moved to the recycle bin with its files and results, and can be restored until it is purged."),
         icon: "warning",
         showCancelButton: true,
-        confirmButtonText: "Move to recycle bin",
+        confirmButtonText: gettext("Move to recycle bin"),
+        cancelButtonText: gettext("Cancel"),
       }).then(function (result) {
         if (result.isConfirmed) {
           $.ajaxSetup({ headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() } });
@@ -1161,11 +1174,11 @@
               window.selectedIndexes = window.selectedIndexes.filter(function (item) { return item !== index; });
               window.selectedPlugin = null;
               refresh_sidebar();
-              toast({ title: "Index delete!", content: data.message, type: "success" });
+              toast({ title: gettext("Index delete!"), content: data.message, type: "success" });
             },
             error: function (data) {
-              var errMsg = (data.responseJSON && (data.responseJSON.errors || data.responseJSON.detail || data.responseJSON.message)) || "Failed to delete index.";
-              toast({ title: "Index delete!", content: errMsg, type: "error" });
+              var errMsg = (data.responseJSON && (data.responseJSON.errors || data.responseJSON.detail || data.responseJSON.message)) || gettext("Failed to delete index.");
+              toast({ title: gettext("Index delete!"), content: errMsg, type: "error" });
             },
           });
         }
@@ -1199,10 +1212,11 @@
     $(document).on("click", ".misp_export", function () {
       var btn = $(this);
       Swal.fire({
-        title: "Are you sure??",
+        title: gettext("Are you sure?"),
         icon: "warning",
         showCancelButton: true,
-        confirmButtonText: "Yes, export it!",
+        confirmButtonText: gettext("Yes, export it!"),
+        cancelButtonText: gettext("Cancel"),
       }).then(function (result) {
         if (result.isConfirmed) {
           $.ajax({
@@ -1215,11 +1229,11 @@
             },
             dataType: "json",
             success: function (data) {
-              toast({ title: "MISP Export!", content: data.message || "Export completed successfully.", type: "success" });
+              toast({ title: gettext("MISP Export!"), content: data.message || gettext("Export completed successfully."), type: "success" });
             },
             error: function (data) {
-              var errMsg = (data.responseJSON && (data.responseJSON.detail || data.responseJSON.message || data.responseJSON.errors)) || "MISP export failed.";
-              toast({ title: "MISP Export!", content: errMsg, type: "error" });
+              var errMsg = (data.responseJSON && (data.responseJSON.detail || data.responseJSON.message || data.responseJSON.errors)) || gettext("MISP export failed.");
+              toast({ title: gettext("MISP Export!"), content: errMsg, type: "error" });
             },
           });
         }

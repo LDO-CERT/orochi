@@ -1,4 +1,4 @@
-{% load humanize %}
+{% load i18n humanize %}
 <script>
     // The run table needs room for the tools/symbols and archive columns
     (function() {
@@ -12,14 +12,14 @@
 <div class="flex items-center justify-between p-4 md:p-5 border-b border-zinc-200 dark:border-zinc-700">
     <div>
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-            <i class="fa-solid fa-clock-rotate-left text-purple-600 dark:text-purple-400"></i> Run History
+            <i class="fa-solid fa-clock-rotate-left text-purple-600 dark:text-purple-400"></i> {% trans "Run History" %}
         </h3>
         <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Plugin <span class="font-mono font-medium text-zinc-700 dark:text-zinc-300">{{ plugin.name }}</span>: every run, who started it, with which tools and symbols. Rows replaced by a later run are kept as an archive.
+            {% blocktrans with pname=plugin.name %}Plugin <span class="font-mono font-medium text-zinc-700 dark:text-zinc-300">{{ pname }}</span>: every run, who started it, with which tools and symbols. Rows replaced by a later run are kept as an archive.{% endblocktrans %}
         </p>
     </div>
     <button type="button" data-modal-dismiss="modal-update" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer">
-        <i class="fas fa-times"></i><span class="sr-only">Close modal</span>
+        <i class="fas fa-times"></i><span class="sr-only">{% trans "Close modal" %}</span>
     </button>
 </div>
 
@@ -28,28 +28,28 @@
     <section>
         <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2 flex items-center gap-1.5">
             <i class="fa-solid fa-database text-blue-500"></i> {{ result.dump.name }}
-            <span class="font-normal normal-case text-zinc-400">— current: {{ result.get_result_display }}</span>
+            <span class="font-normal normal-case text-zinc-400">— {% trans "current:" %} {{ result.get_result_display }}</span>
         </h4>
         {% if runs %}
         <div class="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-700">
             <table class="w-full text-left text-xs text-zinc-700 dark:text-zinc-300">
                 <thead class="bg-zinc-50 dark:bg-zinc-800/80 text-[10px] uppercase tracking-wider text-zinc-500">
                     <tr>
-                        <th class="px-3 py-2">Run</th><th class="px-3 py-2">Started</th><th class="px-3 py-2">By</th>
-                        <th class="px-3 py-2">Status</th><th class="px-3 py-2">Rows</th><th class="px-3 py-2">Tools &amp; symbols</th>
-                        <th class="px-3 py-2 text-right">Archived rows</th>
+                        <th class="px-3 py-2">{% trans "Run" %}</th><th class="px-3 py-2">{% trans "Started" %}</th><th class="px-3 py-2">{% trans "By" %}</th>
+                        <th class="px-3 py-2">{% trans "Status" %}</th><th class="px-3 py-2">{% trans "Rows" %}</th><th class="px-3 py-2">{% trans "Tools & symbols" %}</th>
+                        <th class="px-3 py-2 text-right">{% trans "Archived rows" %}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700/60">
                     {% for run in runs %}
                     <tr class="result-run" data-run="{{ run.number }}">
-                        <td class="px-3 py-2 font-semibold">#{{ run.number }}{% if forloop.first and not run.has_snapshot %} <span class="text-[10px] font-normal text-emerald-600">current</span>{% endif %}
+                        <td class="px-3 py-2 font-semibold">#{{ run.number }}{% if forloop.first and not run.has_snapshot %} <span class="text-[10px] font-normal text-emerald-600">{% trans "current" %}</span>{% endif %}
                             <div class="text-[10px] font-normal text-zinc-400">{{ run.reason }}</div></td>
                         <td class="px-3 py-2 whitespace-nowrap">{{ run.started_at|default:run.finished_at|date:"Y-m-d H:i:s" }}
                             {% if run.started_at and run.finished_at %}<div class="text-[10px] text-zinc-400">{{ run.started_at|timesince:run.finished_at }}</div>{% endif %}</td>
-                        <td class="px-3 py-2">{{ run.user.username|default:"system" }}</td>
+                        <td class="px-3 py-2">{{ run.user.username|default:_("system") }}</td>
                         <td class="px-3 py-2">{{ run.get_status_display }}</td>
-                        <td class="px-3 py-2 font-mono" title="SHA-256 of the rows: {{ run.rows_sha256|default:'—' }}">{{ run.row_count|intcomma }}
+                        <td class="px-3 py-2 font-mono" title="{% blocktrans with sha=run.rows_sha256|default:'—' %}SHA-256 of the rows: {{ sha }}{% endblocktrans %}">{{ run.row_count|intcomma }}
                             {% if run.rows_sha256 %}<div class="text-[10px] text-zinc-400">{{ run.rows_sha256|slice:":12" }}…</div>{% endif %}</td>
                         <td class="px-3 py-2 text-[11px]">
                             {% if run.volatility_version %}Volatility {{ run.volatility_version }}{% endif %}{% if run.plugin_version %} · plugin {{ run.plugin_version }}{% endif %}
@@ -59,17 +59,18 @@
                         <td class="px-3 py-2 text-right whitespace-nowrap">
                             {% if run.has_snapshot %}
                             <a href="{% url 'website:result_run_snapshot' run.pk %}" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 hover:bg-purple-100" title="{{ run.snapshot_size|filesizeformat }} · sha256 {{ run.snapshot_sha256 }}">
-                                <i class="fa-solid fa-download text-[10px]"></i> Download
+                                <i class="fa-solid fa-download text-[10px]"></i> {% trans "Download" %}
                             </a>
                             {% if not readonly %}
+                            {% blocktrans with num=run.number asvar confirm_delete_run %}Delete the archived rows of run #{{ num }}? The run record stays.{% endblocktrans %}
                             <button type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                                     hx-post="{% url 'website:result_run_snapshot_delete' run.pk %}" hx-target="#orochi-modal-content" hx-swap="innerHTML"
-                                    hx-confirm="Delete the archived rows of run #{{ run.number }}? The run record stays." hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+                                    hx-confirm="{{ confirm_delete_run }}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
                                 <i class="fa-solid fa-trash-can text-[10px]"></i>
                             </button>
                             {% endif %}
                             {% elif run.snapshot_deleted_at %}
-                            <span class="text-[10px] text-zinc-400" title="Deleted {{ run.snapshot_deleted_at|date:'Y-m-d H:i' }}">deleted by {{ run.snapshot_deleted_by.username|default:"?" }}</span>
+                            <span class="text-[10px] text-zinc-400" title="{% blocktrans with deleted_date=run.snapshot_deleted_at|date:'Y-m-d H:i' %}Deleted {{ deleted_date }}{% endblocktrans %}">{% blocktrans with username=run.snapshot_deleted_by.username|default:'?' %}deleted by {{ username }}{% endblocktrans %}</span>
                             {% else %}
                             <span class="text-[10px] text-zinc-400">—</span>
                             {% endif %}
@@ -80,14 +81,14 @@
             </table>
         </div>
         {% else %}
-        <p class="text-xs text-zinc-500 italic">No run recorded yet: runs are tracked from the next execution of this plugin.</p>
+        <p class="text-xs text-zinc-500 italic">{% trans "No run recorded yet: runs are tracked from the next execution of this plugin." %}</p>
         {% endif %}
         {% if orphans %}
         <div class="orphaned-annotations mt-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/30 p-3">
-            <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 mb-1.5"><i class="fa-solid fa-comment-slash"></i> Annotations without a current row ({{ orphans|length }})</p>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 mb-1.5"><i class="fa-solid fa-comment-slash"></i> {% blocktrans with count=orphans|length %}Annotations without a current row ({{ count }}){% endblocktrans %}</p>
             <ul class="space-y-1.5 text-xs text-zinc-700 dark:text-zinc-300">
                 {% for anno in orphans %}
-                <li><span class="font-semibold">{{ anno.get_status_display }}</span> · {{ anno.user.username }} · {{ anno.created_at|date:"Y-m-d H:i" }}{% if not anno.orphaned %} <span class="text-[10px] text-blue-600">waiting for the run to finish</span>{% endif %}
+                <li><span class="font-semibold">{{ anno.get_status_display }}</span> · {{ anno.user.username }} · {{ anno.created_at|date:"Y-m-d H:i" }}{% if not anno.orphaned %} <span class="text-[10px] text-blue-600">{% trans "waiting for the run to finish" %}</span>{% endif %}
                     <div>{{ anno.comment }}</div>
                     {% if anno.row %}<div class="font-mono text-[10px] text-zinc-500 truncate" title="{{ anno.row }}">{{ anno.row }}</div>{% endif %}</li>
                 {% endfor %}
@@ -96,10 +97,10 @@
         {% endif %}
     </section>
     {% empty %}
-    <p class="text-xs text-zinc-500 italic">Select a dump and a plugin first.</p>
+    <p class="text-xs text-zinc-500 italic">{% trans "Select a dump and a plugin first." %}</p>
     {% endfor %}
 </div>
 
 <div class="flex items-center justify-end p-4 md:p-5 border-t border-zinc-200 dark:border-zinc-700">
-    <button type="button" data-modal-dismiss="modal-update" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Close</button>
+    <button type="button" data-modal-dismiss="modal-update" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">{% trans "Close" %}</button>
 </div>

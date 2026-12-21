@@ -1,4 +1,4 @@
-{% load custom_tags %}
+{% load i18n custom_tags %}
 {% if dumps %}
 {% with organized=dumps|organize_dumps %}
 <ul class="space-y-1" id="index-list">
@@ -22,16 +22,16 @@
                 <div class="flex items-center gap-1.5 min-w-0">
                     <i class="fas fa-chevron-down text-[9px] text-zinc-400 group-hover/host:text-zinc-600 dark:group-hover/host:text-zinc-200 host-caret transition-transform duration-200"></i>
                     <i class="fas fa-server text-blue-500 text-[11px] shrink-0"></i>
-                    <a href="{% url 'website:host_by_name' %}?name={{ host.name|urlencode }}" class="font-semibold truncate max-w-[110px] hover:underline" title="Open host {{ host.name }}">{{ host.name }}</a>
-                    <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-medium shrink-0" title="{{ host.count }} dump{{ host.count|pluralize }}">
+                    <a href="{% url 'website:host_by_name' %}?name={{ host.name|urlencode }}" class="font-semibold truncate max-w-[110px] hover:underline" title="{% blocktrans with name=host.name %}Open host {{ name }}{% endblocktrans %}">{{ host.name }}</a>
+                    <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-medium shrink-0" title="{% blocktrans count counter=host.count %}{{ counter }} dump{% plural %}{{ counter }} dumps{% endblocktrans %}">
                         {{ host.count }}
                     </span>
                 </div>
                 {% if host.can_diff %}
                 <a href="{% url 'website:temporal_diff' index_a=host.t1_index index_b=host.t2_index %}"
-                   title="Compare T1 vs T2 timeline for {{ host.name }}"
+                   title="{% blocktrans with name=host.name %}Compare T1 vs T2 timeline for {{ name }}{% endblocktrans %}"
                    class="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded px-1.5 py-0.5 flex items-center gap-1 transition-colors shrink-0">
-                    <i class="fas fa-clock-rotate-left text-[9px]"></i> Diff
+                    <i class="fas fa-clock-rotate-left text-[9px]"></i> {% trans "Diff" %}
                 </a>
                 {% endif %}
             </div>
@@ -56,7 +56,7 @@
 {% else %}
 <ul class="space-y-1" id="index-list">
     <div class="p-3 text-xs text-zinc-500 dark:text-zinc-400 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 text-center" role="alert" id="no_index">
-        No memory dumps available.
+        {% trans "No memory dumps available." %}
     </div>
 </ul>
 {% endif %}

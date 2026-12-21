@@ -1,4 +1,4 @@
-{% load custom_tags %}
+{% load custom_tags i18n %}
 <div id="case_detail_view" data-case-id="{{ case.pk }}" class="w-full" hx-get="{% url 'website:case_detail' case.pk %}" hx-trigger="refreshCaseDetail from:body" hx-swap="outerHTML">
   <!-- Case Header -->
   <div class="flex flex-col gap-4 mb-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
@@ -13,8 +13,8 @@
                   id="case-status-btn"
                   onclick="const m = document.getElementById('case-status-menu'); if(m) { m.classList.toggle('hidden'); }"
                   class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold transition-all shadow-2xs border {% if case.status == 'Open' %}bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60 dark:hover:bg-emerald-900/60{% elif case.status == 'In Progress' %}bg-amber-50 text-amber-700 border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 dark:hover:bg-amber-900/60{% else %}bg-zinc-100 text-zinc-600 border-zinc-200 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:border-zinc-600 dark:hover:bg-zinc-600{% endif %}"
-                  title="Click to change status">
-            <span>{{ case.status }}</span>
+                  title="{% trans 'Click to change status' %}">
+            <span>{% if case.status == 'Open' %}{% trans "Open" %}{% elif case.status == 'In Progress' %}{% trans "In Progress" %}{% elif case.status == 'Closed' %}{% trans "Closed" %}{% else %}{{ case.status }}{% endif %}</span>
             {% if not request.user|has_group:"ReadOnly" %}
             <i class="fa-solid fa-chevron-down text-[10px] opacity-70"></i>
             {% endif %}
@@ -28,21 +28,21 @@
                       hx-vals='{"status": "Open"}'
                       hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                       class="flex items-center w-full px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/60 rounded-lg transition-colors cursor-pointer gap-2 {% if case.status == 'Open' %}font-bold text-emerald-600 dark:text-emerald-400{% endif %}">
-                <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Open
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span> {% trans "Open" %}
               </button>
               <button type="button"
                       hx-post="{% url 'website:case_change_status' case.pk %}"
                       hx-vals='{"status": "In Progress"}'
                       hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                       class="flex items-center w-full px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/60 rounded-lg transition-colors cursor-pointer gap-2 {% if case.status == 'In Progress' %}font-bold text-amber-600 dark:text-amber-400{% endif %}">
-                <span class="w-2 h-2 rounded-full bg-amber-500"></span> In Progress
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span> {% trans "In Progress" %}
               </button>
               <button type="button"
                       hx-post="{% url 'website:case_change_status' case.pk %}"
                       hx-vals='{"status": "Closed"}'
                       hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                       class="flex items-center w-full px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700/60 rounded-lg transition-colors cursor-pointer gap-2 {% if case.status == 'Closed' %}font-bold text-zinc-500 dark:text-zinc-400{% endif %}">
-                <span class="w-2 h-2 rounded-full bg-zinc-400"></span> Closed
+                <span class="w-2 h-2 rounded-full bg-zinc-400"></span> {% trans "Closed" %}
               </button>
             </div>
           </div>
@@ -50,7 +50,7 @@
         </div>
 
         {% if case.is_ctf %}
-        <span class="bg-purple-50 text-purple-700 border border-purple-200/80 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/60 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1"><i class="fa-solid fa-flag text-[10px]"></i> CTF MODE</span>
+        <span class="bg-purple-50 text-purple-700 border border-purple-200/80 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/60 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1"><i class="fa-solid fa-flag text-[10px]"></i> {% trans "CTF MODE" %}</span>
         {% endif %}
       </div>
       <div class="flex items-center gap-4 text-xs text-zinc-500 dark:text-zinc-400 flex-wrap">
@@ -58,11 +58,11 @@
         {% if case.folder %}
         <span><i class="fas fa-folder mr-1 text-amber-500"></i> {{ case.folder.name }}</span>
         {% endif %}
-        <span><i class="fas fa-user-shield mr-1 text-blue-500"></i> {{ case.user.username }} (Owner)</span>
+        <span><i class="fas fa-user-shield mr-1 text-blue-500"></i> {{ case.user.username }} ({% trans "Owner" %})</span>
         {% if case.collaborators.all %}
         <span class="flex items-center gap-1.5 flex-wrap">
           <i class="fas fa-users text-purple-500"></i>
-          <span>Collaborators:</span>
+          <span>{% trans "Collaborators:" %}</span>
           {% for collab in case.collaborators.all %}
           <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60">{{ collab.username }}</span>
           {% endfor %}
@@ -70,18 +70,18 @@
         {% else %}
         <span class="flex items-center gap-1 text-zinc-400">
           <i class="fas fa-users text-zinc-400"></i>
-          <span>No collaborators</span>
+          <span>{% trans "No collaborators" %}</span>
         </span>
         {% endif %}
       </div>
     </div>
-    <div class="flex items-center flex-wrap gap-2 pt-4 border-t border-zinc-100 dark:border-zinc-700/60" role="toolbar" aria-label="Case actions">
+    <div class="flex items-center flex-wrap gap-2 pt-4 border-t border-zinc-100 dark:border-zinc-700/60" role="toolbar" aria-label="{% trans 'Case actions' %}">
       <!-- Back to Workbench Action -->
       <button type="button"
               id="btn_close_case"
               onclick="deselectCase()"
               class="text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white bg-zinc-100 dark:bg-zinc-700/60 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Close case view and return to workbench">
+              title="{% trans 'Close case view and return to workbench' %}">
         <i class="fa-solid fa-arrow-left"></i> Workbench
       </button>
 
@@ -93,8 +93,8 @@
               hx-vals='{"status": "Closed"}'
               hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
               class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Close this case">
-        <i class="fa-solid fa-lock text-zinc-400"></i> Close Case
+              title="{% trans 'Close this case' %}">
+        <i class="fa-solid fa-lock text-zinc-400"></i> {% trans "Close Case" %}
       </button>
       {% else %}
       <button type="button"
@@ -102,8 +102,8 @@
               hx-vals='{"status": "Open"}'
               hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
               class="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Reopen this case">
-        <i class="fa-solid fa-lock-open text-emerald-500"></i> Reopen Case
+              title="{% trans 'Reopen this case' %}">
+        <i class="fa-solid fa-lock-open text-emerald-500"></i> {% trans "Reopen Case" %}
       </button>
       {% endif %}
 
@@ -112,33 +112,33 @@
               hx-get="{% url 'website:evidence_create' %}?case={{ case.pk }}"
               hx-target="#orochi-modal-content" hx-swap="innerHTML"
               onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
-        <i class="fa-solid fa-file-circle-plus"></i> New Evidence
+        <i class="fa-solid fa-file-circle-plus"></i> {% trans "New Evidence" %}
       </button>
 
       <!-- Secondary Actions -->
       <button type="button" class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer" onclick="window.openReportModal && window.openReportModal()">
-        <i class="fa-solid fa-wand-magic-sparkles text-purple-500"></i> Report
+        <i class="fa-solid fa-wand-magic-sparkles text-purple-500"></i> {% trans "Report" %}
       </button>
       <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
          href="{% url 'website:case_export' case.pk %}"
          target="_blank">
-        <i class="fa-solid fa-file-export text-emerald-500"></i> Export
+        <i class="fa-solid fa-file-export text-emerald-500"></i> {% trans "Export" %}
       </a>
       {% if navigator_domains|length > 1 %}
       {% for domain in navigator_domains %}
       <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
          href="{% url 'website:case_mitre_export' case.pk %}?domain={{ domain }}"
          target="_blank"
-         title="Download MITRE ATT&CK Navigator Layer JSON ({{ domain }})">
-        <i class="fa-solid fa-shield-halved text-indigo-500"></i> Layer ({% if domain == 'ics-attack' %}ICS{% else %}Enterprise{% endif %})
+         title="{% blocktrans with domain=domain %}Download MITRE ATT&CK Navigator Layer JSON ({{ domain }}){% endblocktrans %}">
+        <i class="fa-solid fa-shield-halved text-indigo-500"></i> {% trans "Layer" %} ({% if domain == 'ics-attack' %}ICS{% else %}Enterprise{% endif %})
       </a>
       {% endfor %}
       {% else %}
       <a class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 border border-zinc-200 dark:border-zinc-700 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5"
          href="{% url 'website:case_mitre_export' case.pk %}"
          target="_blank"
-         title="Download MITRE ATT&CK Navigator Layer JSON">
-        <i class="fa-solid fa-shield-halved text-indigo-500"></i> Layer
+         title="{% trans 'Download MITRE ATT&CK Navigator Layer JSON' %}">
+        <i class="fa-solid fa-shield-halved text-indigo-500"></i> {% trans "Layer" %}
       </a>
       {% endif %}
       {% if SERVICE_THEHIVE in configured_integrations %}
@@ -146,7 +146,7 @@
               data-integration-url="/api/cases/{{ case.pk }}/export/thehive"
               data-integration-label="TheHive"
               onclick="orochiCaseIntegration(this)"
-              title="Create a TheHive case with findings as tasks and IOCs as observables">
+              title="{% trans 'Create a TheHive case with findings as tasks and IOCs as observables' %}">
         <i class="fa-solid fa-bug text-amber-500"></i> TheHive
       </button>
       {% endif %}
@@ -155,7 +155,7 @@
               data-integration-url="/api/cases/{{ case.pk }}/siem/forward"
               data-integration-label="SIEM"
               onclick="orochiCaseIntegration(this)"
-              title="Send findings and IOCs of this case to the SIEM">
+              title="{% trans 'Send findings and IOCs of this case to the SIEM' %}">
         <i class="fa-solid fa-satellite-dish text-sky-500"></i> SIEM
       </button>
       {% endif %}
@@ -163,17 +163,17 @@
               hx-get="{% url 'website:case_edit' %}?pk={{ case.pk }}"
               hx-target="#orochi-modal-content" hx-swap="innerHTML"
               onclick="document.getElementById('modal-update').classList.remove('hidden'); document.getElementById('modal-update').classList.add('flex')">
-        <i class="fa-solid fa-pen-to-square text-zinc-400"></i> Edit
+        <i class="fa-solid fa-pen-to-square text-zinc-400"></i> {% trans "Edit" %}
       </button>
 
       <!-- Destructive Action -->
       {% if case.user == request.user or request.user.is_superuser %}
       <button class="ml-auto text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 font-medium rounded-lg text-xs px-3 py-1.5 whitespace-nowrap transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               hx-post="{% url 'website:case_delete' case.pk %}"
-              hx-confirm="Are you sure you want to delete this case? All associated evidences will be deleted."
+              hx-confirm="{% trans 'Are you sure you want to delete this case? All associated evidences will be deleted.' %}"
               hx-target="#main_stage"
               hx-swap="innerHTML">
-        <i class="fa-solid fa-trash text-xs"></i> Delete
+        <i class="fa-solid fa-trash text-xs"></i> {% trans "Delete" %}
       </button>
       {% endif %}
       {% endif %}
@@ -183,7 +183,7 @@
   <!-- Description -->
   {% if case.description %}
   <div class="mb-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
-    <h3 class="text-sm font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">Description</h3>
+    <h3 class="text-sm font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">{% trans "Description" %}</h3>
     <p class="text-sm text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">{{ case.description }}</p>
   </div>
   {% endif %}
@@ -192,7 +192,7 @@
   <!-- CTF exercise (#1542) -->
   <div hx-get="{% url 'ctf:case_ctf' case.pk %}" hx-trigger="load" hx-swap="outerHTML"
        class="mb-6 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 text-sm text-zinc-500 dark:text-zinc-400">
-    <i class="fa-solid fa-spinner fa-spin mr-1"></i> Loading CTF challenge...
+    <i class="fa-solid fa-spinner fa-spin mr-1"></i> {% trans "Loading CTF challenge..." %}
   </div>
   {% endif %}
 
@@ -201,16 +201,17 @@
     <div class="bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-          <i class="fas fa-magnifying-glass text-blue-500"></i> Evidence
+          <i class="fas fa-magnifying-glass text-blue-500"></i> {% trans "Evidence" %}
         </h3>
         <span class="text-xs font-semibold bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 px-2 py-0.5 rounded-full">{{ evidences|length }}</span>
       </div>
       {% if evidences %}
+      {% trans "Untitled Evidence" as t_untitled_ev %}
       <ul class="space-y-3">
         {% for evidence in evidences %}
         <li class="flex items-start justify-between p-4 bg-zinc-50 dark:bg-zinc-700/40 rounded-xl border border-zinc-200 dark:border-zinc-700/80 transition-colors">
           <div class="flex-1 min-w-0 pr-4">
-            <span class="font-semibold text-sm text-zinc-900 dark:text-white block">{{ evidence.name|default:"Untitled Evidence" }}</span>
+            <span class="font-semibold text-sm text-zinc-900 dark:text-white block">{{ evidence.name|default:t_untitled_ev }}</span>
             <div class="flex flex-wrap gap-1.5 mt-1.5 mb-1.5">
             {% if evidence.plugin %}
               <span class="bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px] font-medium px-2 py-0.5 rounded dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/60">
@@ -261,16 +262,16 @@
               {% if not evidence.findings.all %}
               {% if not request.user|has_group:"ReadOnly" %}
               <button class="text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 font-medium rounded-lg text-xs px-2.5 py-1.5 transition-colors border border-zinc-300 dark:border-zinc-600 shadow-sm cursor-pointer"
-                      title="Promote to Finding"
+                      title="{% trans 'Promote to Finding' %}"
                       hx-get="{% url 'website:finding_create' evidence.pk %}"
                       hx-target="#orochi-modal-content" hx-swap="innerHTML"
                       onclick="window.openOrochiModal && window.openOrochiModal('max-w-2xl')">
-                <i class="fa-solid fa-arrow-up-right-dots mr-1 text-purple-500"></i> Promote to Finding
+                <i class="fa-solid fa-arrow-up-right-dots mr-1 text-purple-500"></i> {% trans "Promote to Finding" %}
               </button>
               {% endif %}
               {% else %}
               <span class="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                <i class="fa-solid fa-check"></i> Promoted to Finding
+                <i class="fa-solid fa-check"></i> {% trans "Promoted to Finding" %}
               </span>
               {% endif %}
             </div>
@@ -281,9 +282,9 @@
             <div class="flex gap-2 mt-1">
               <button class="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                       hx-post="{% url 'website:evidence_delete' evidence.pk %}"
-                      hx-confirm="Are you sure you want to delete this evidence?"
+                      hx-confirm="{% trans 'Are you sure you want to delete this evidence?' %}"
                       hx-swap="none"
-                      title="Delete Evidence">
+                      title="{% trans 'Delete Evidence' %}">
                 <i class="fa-solid fa-trash text-xs"></i>
               </button>
             </div>
@@ -293,7 +294,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">No evidence attached to this case.</p>
+      <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">{% trans "No evidence attached to this case." %}</p>
       {% endif %}
     </div>
 
@@ -302,28 +303,29 @@
       <div class="bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
         <div class="flex items-center justify-between mb-4">
           <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-            <i class="fas fa-flag text-amber-500"></i> Findings
+            <i class="fas fa-flag text-amber-500"></i> {% trans "Findings" %}
           </h3>
           <span class="text-xs font-semibold bg-zinc-100 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 px-2 py-0.5 rounded-full">{{ findings|length }}</span>
         </div>
         {% if findings %}
+        {% trans "Finding" as t_finding_default %}
         <ul class="space-y-3">
           {% for finding in findings %}
           <li class="flex items-start justify-between p-4 bg-zinc-50 dark:bg-zinc-700/40 rounded-xl border border-zinc-200 dark:border-zinc-700/80 transition-colors">
             <div class="flex-1 min-w-0 pr-4">
               <div class="flex items-center gap-2 mb-1 flex-wrap">
                 <span class="font-semibold text-sm text-zinc-900 dark:text-white">
-                  {% if finding.evidence %}{{ finding.evidence.name|default:"Finding" }}{% else %}Manual Finding{% endif %}
+                  {% if finding.evidence %}{{ finding.evidence.name|default:t_finding_default }}{% else %}{% trans "Manual Finding" %}{% endif %}
                 </span>
 
                 {% if finding.severity == 'Low' %}
-                  <span class="bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60">Low</span>
+                  <span class="bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60">{% trans "Low" %}</span>
                 {% elif finding.severity == 'Medium' %}
-                  <span class="bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">Medium</span>
+                  <span class="bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">{% trans "Medium" %}</span>
                 {% elif finding.severity == 'High' %}
-                  <span class="bg-orange-50 text-orange-700 border border-orange-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800/60">High</span>
+                  <span class="bg-orange-50 text-orange-700 border border-orange-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800/60">{% trans "High" %}</span>
                 {% elif finding.severity == 'Critical' %}
-                  <span class="bg-rose-50 text-rose-700 border border-rose-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60">Critical</span>
+                  <span class="bg-rose-50 text-rose-700 border border-rose-200/80 text-[10px] font-semibold px-2 py-0.5 rounded-full dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60">{% trans "Critical" %}</span>
                 {% endif %}
               </div>
 
@@ -352,7 +354,7 @@
                 </button>
                 <button class="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                         hx-post="{% url 'website:finding_delete' finding.pk %}"
-                        hx-confirm="Are you sure you want to delete this finding?"
+                        hx-confirm="{% trans 'Are you sure you want to delete this finding?' %}"
                         hx-swap="none">
                   <i class="fa-solid fa-trash text-xs"></i>
                 </button>
@@ -363,14 +365,14 @@
           {% endfor %}
         </ul>
         {% else %}
-        <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">No findings reported yet.</p>
+        <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">{% trans "No findings reported yet." %}</p>
         {% endif %}
       </div>
 
       <!-- Related Dumps -->
       <div class="bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm">
         <h3 class="text-base font-bold text-zinc-900 dark:text-white mb-4 flex items-center gap-2">
-          <i class="fas fa-folder-open text-amber-500"></i> Related Dumps in Folder
+          <i class="fas fa-folder-open text-amber-500"></i> {% trans "Related Dumps in Folder" %}
         </h3>
         {% if related_dumps %}
         <ul class="space-y-2.5">
@@ -379,7 +381,7 @@
             <div class="w-3 h-3 rounded-full mr-3 shrink-0 shadow-sm" style="background-color: {{ dump.color }};"></div>
             <div class="flex-1 min-w-0">
               <span class="font-medium text-xs text-zinc-900 dark:text-white block truncate">{{ dump.name }}</span>
-              <span class="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">OS: {{ dump.operating_system }}{% if dump.size %} | Size: {{ dump.size|filesizeformat }}{% endif %}</span>
+              <span class="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">{% trans "OS:" %} {{ dump.operating_system }}{% if dump.size %} | {% trans "Size:" %} {{ dump.size|filesizeformat }}{% endif %}</span>
             </div>
           </li>
           {% endfor %}
@@ -387,9 +389,9 @@
         {% else %}
         <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">
           {% if case.folder %}
-          No memory dumps in this folder.
+          {% trans "No memory dumps in this folder." %}
           {% else %}
-          This case is not associated with any folder.
+          {% trans "This case is not associated with any folder." %}
           {% endif %}
         </p>
         {% endif %}
@@ -403,36 +405,36 @@
     <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
       <div class="flex items-center gap-3 flex-wrap">
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-          <i class="fa-solid fa-shield-halved text-indigo-600 dark:text-indigo-400"></i> MITRE ATT&CK Coverage Matrix
+          <i class="fa-solid fa-shield-halved text-indigo-600 dark:text-indigo-400"></i> {% trans "MITRE ATT&CK Coverage Matrix" %}
         </h3>
         {% if attack_coverage.unique_techniques_count %}
         <span class="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
-          <i class="fa-solid fa-crosshairs text-[10px]"></i> {{ attack_coverage.unique_techniques_count }} Technique{{ attack_coverage.unique_techniques_count|pluralize }}
+          <i class="fa-solid fa-crosshairs text-[10px]"></i> {% blocktrans count counter=attack_coverage.unique_techniques_count %}{{ counter }} Technique{% plural %}{{ counter }} Techniques{% endblocktrans %}
         </span>
-        <span class="bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-600 text-xs font-semibold px-2.5 py-0.5 rounded-full" title="Tactic Coverage across MITRE ATT&CK Enterprise">
-          {{ attack_coverage.tactics_covered_count }}/{{ attack_coverage.tactics_total_count }} Tactics ({{ attack_coverage.coverage_percentage }}%)
+        <span class="bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-600 text-xs font-semibold px-2.5 py-0.5 rounded-full" title="{% trans 'Tactic Coverage across MITRE ATT&CK Enterprise' %}">
+          {% blocktrans with covered=attack_coverage.tactics_covered_count total=attack_coverage.tactics_total_count %}{{ covered }}/{{ total }} Tactics{% endblocktrans %} ({{ attack_coverage.coverage_percentage }}%)
         </span>
 
         <!-- Severity Chips -->
         <div class="flex items-center gap-1.5 flex-wrap">
           {% if attack_coverage.severity_counts.Critical %}
           <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60">
-            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> {{ attack_coverage.severity_counts.Critical }} Critical
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> {{ attack_coverage.severity_counts.Critical }} {% trans "Critical" %}
           </span>
           {% endif %}
           {% if attack_coverage.severity_counts.High %}
           <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-200 dark:border-orange-900/60">
-            <span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span> {{ attack_coverage.severity_counts.High }} High
+            <span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span> {{ attack_coverage.severity_counts.High }} {% trans "High" %}
           </span>
           {% endif %}
           {% if attack_coverage.severity_counts.Medium %}
           <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-900/60">
-            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> {{ attack_coverage.severity_counts.Medium }} Medium
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> {{ attack_coverage.severity_counts.Medium }} {% trans "Medium" %}
           </span>
           {% endif %}
           {% if attack_coverage.severity_counts.Low %}
           <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/60">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> {{ attack_coverage.severity_counts.Low }} Low
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> {{ attack_coverage.severity_counts.Low }} {% trans "Low" %}
           </span>
           {% endif %}
         </div>
@@ -445,20 +447,20 @@
         <div class="inline-flex p-0.5 bg-zinc-100 dark:bg-zinc-700/70 rounded-lg border border-zinc-200 dark:border-zinc-600 text-xs">
           <button type="button" id="btn_mitre_matrix_view"
                   class="px-2.5 py-1 rounded-md font-medium text-xs transition-colors flex items-center gap-1.5 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-2xs cursor-pointer"
-                  title="Switch to Kill-Chain Matrix View">
-            <i class="fa-solid fa-table-cells text-indigo-600 dark:text-indigo-400"></i> Matrix
+                  title="{% trans 'Switch to Kill-Chain Matrix View' %}">
+            <i class="fa-solid fa-table-cells text-indigo-600 dark:text-indigo-400"></i> {% trans "Matrix" %}
           </button>
           <button type="button" id="btn_mitre_cards_view"
                   class="px-2.5 py-1 rounded-md font-medium text-xs transition-colors flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
-                  title="Switch to Grouped Cards View">
-            <i class="fa-solid fa-grip"></i> Cards
+                  title="{% trans 'Switch to Grouped Cards View' %}">
+            <i class="fa-solid fa-grip"></i> {% trans "Cards" %}
           </button>
         </div>
 
         <!-- Fullscreen / Expand Button -->
         <button type="button" id="btn_mitre_expand"
                 class="p-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-zinc-100 dark:bg-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-lg border border-zinc-200 dark:border-zinc-600 transition-colors cursor-pointer"
-                title="Toggle Full Width Matrix View">
+                title="{% trans 'Toggle Full Width Matrix View' %}">
           <i class="fa-solid fa-expand"></i>
         </button>
         {% endif %}
@@ -468,21 +470,21 @@
         {% for domain in navigator_domains %}
         <a href="{% url 'website:case_mitre_export' case.pk %}?domain={{ domain }}"
            class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
-           title="Download Layer JSON to open in ATT&CK Navigator">
-          <i class="fa-solid fa-download mr-1.5"></i> {% if domain == 'ics-attack' %}ICS{% else %}Enterprise{% endif %} Layer (JSON)
+           title="{% trans 'Download Layer JSON to open in ATT&CK Navigator' %}">
+          <i class="fa-solid fa-download mr-1.5"></i> {% if domain == 'ics-attack' %}{% trans "ICS Layer (JSON)" %}{% else %}{% trans "Enterprise Layer (JSON)" %}{% endif %}
         </a>
         {% endfor %}
         {% else %}
         <a href="{% url 'website:case_mitre_export' case.pk %}"
            class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
-           title="Download Layer JSON to open in ATT&CK Navigator">
-          <i class="fa-solid fa-download mr-1.5"></i> Navigator Layer (JSON)
+           title="{% trans 'Download Layer JSON to open in ATT&CK Navigator' %}">
+          <i class="fa-solid fa-download mr-1.5"></i> {% trans "Navigator Layer (JSON)" %}
         </a>
         {% endif %}
         <a href="https://mitre-attack.github.io/attack-navigator/" target="_blank" rel="noopener noreferrer"
            class="inline-flex items-center px-3 py-1.5 text-xs font-medium text-zinc-700 bg-zinc-100 rounded-lg hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600 transition-colors border border-zinc-300 dark:border-zinc-600"
-           title="Open official MITRE ATT&CK Navigator web application">
-          <i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i> Open Navigator
+           title="{% trans 'Open official MITRE ATT&CK Navigator web application' %}">
+          <i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i> {% trans "Open Navigator" %}
         </a>
       </div>
     </div>
@@ -492,9 +494,9 @@
     <div class="mb-4">
       <div class="flex items-center justify-between mb-1.5">
         <span class="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-1">
-          <i class="fa-solid fa-arrow-right-arrow-left text-[10px] text-indigo-500"></i> Cyber Kill Chain Pipeline
+          <i class="fa-solid fa-arrow-right-arrow-left text-[10px] text-indigo-500"></i> {% trans "Cyber Kill Chain Pipeline" %}
         </span>
-        <span class="text-[10px] text-zinc-400 dark:text-zinc-500">Click a tactic to jump</span>
+        <span class="text-[10px] text-zinc-400 dark:text-zinc-500">{% trans "Click a tactic to jump" %}</span>
       </div>
       <div class="flex items-center gap-1 overflow-x-auto pb-1.5 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-600">
         {% for col in attack_coverage.matrix_columns %}
@@ -514,7 +516,7 @@
                 {% else %}
                   bg-zinc-100/70 border-zinc-200 dark:bg-zinc-800 dark:border-zinc-700/80 text-zinc-400 dark:text-zinc-500 hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60
                 {% endif %}"
-                title="{{ col.name }} ({{ col.tactic_id }}): {{ col.detected_count }} detected">
+                title="{% blocktrans with name=col.name tactic_id=col.tactic_id count=col.detected_count %}{{ name }} ({{ tactic_id }}): {{ count }} detected{% endblocktrans %}">
           <span class="text-[10px] font-bold leading-tight truncate w-full block">{{ col.short_name }}</span>
           <span class="text-[9px] font-semibold flex items-center gap-1">
             {% if col.has_detections %}
@@ -543,30 +545,30 @@
         </div>
         <input type="text" id="mitre_search_input"
                class="bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 block w-full ps-8 p-1.5 placeholder-zinc-400 transition-all"
-               placeholder="Filter techniques by ID or name (e.g. T1055, powershell)...">
+               placeholder="{% trans 'Filter techniques by ID or name (e.g. T1055, powershell)...' %}">
       </div>
 
       <!-- Severity Filter Pills -->
       <div class="flex items-center gap-1">
-        <span class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mr-1">Severity:</span>
-        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-semibold rounded-md bg-indigo-600 text-white cursor-pointer" data-severity="all">All</button>
-        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer" data-severity="Critical">Critical</button>
-        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/40 cursor-pointer" data-severity="High">High</button>
-        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer" data-severity="Medium">Medium</button>
-        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer" data-severity="Low">Low</button>
+        <span class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mr-1">{% trans "Severity:" %}</span>
+        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-semibold rounded-md bg-indigo-600 text-white cursor-pointer" data-severity="all">{% trans "All" %}</button>
+        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer" data-severity="Critical">{% trans "Critical" %}</button>
+        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/40 cursor-pointer" data-severity="High">{% trans "High" %}</button>
+        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer" data-severity="Medium">{% trans "Medium" %}</button>
+        <button type="button" class="mitre-sev-filter px-2 py-0.5 text-[11px] font-medium rounded-md text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer" data-severity="Low">{% trans "Low" %}</button>
       </div>
 
       <!-- Matrix Scope Switcher (Covered vs Full Matrix) -->
       <div id="mitre_scope_controls" class="inline-flex p-0.5 bg-zinc-200/80 dark:bg-zinc-700 rounded-lg text-xs">
         <button type="button" id="btn_scope_covered"
                 class="px-2.5 py-1 rounded-md font-medium text-[11px] transition-colors bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-2xs cursor-pointer"
-                title="Show only detected techniques per column">
-          Covered Only
+                title="{% trans 'Show only detected techniques per column' %}">
+          {% trans "Covered Only" %}
         </button>
         <button type="button" id="btn_scope_full"
                 class="px-2.5 py-1 rounded-md font-medium text-[11px] transition-colors text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
-                title="Display full Enterprise ATT&CK matrix heatmap">
-          Full ATT&CK Matrix
+                title="{% trans 'Display full Enterprise ATT&CK matrix heatmap' %}">
+          {% trans "Full ATT&CK Matrix" %}
         </button>
       </div>
     </div>
@@ -642,27 +644,27 @@
                         {{ tech.id }} <i class="fa-solid fa-arrow-up-right-from-square text-[8px] opacity-70"></i>
                       </a>
                       {% if tech.max_severity == 'Critical' %}
-                        <span class="bg-rose-100 text-rose-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-rose-900/70 dark:text-rose-200">Critical</span>
+                        <span class="bg-rose-100 text-rose-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-rose-900/70 dark:text-rose-200">{% trans "Critical" %}</span>
                       {% elif tech.max_severity == 'High' %}
-                        <span class="bg-orange-100 text-orange-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-orange-900/70 dark:text-orange-200">High</span>
+                        <span class="bg-orange-100 text-orange-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-orange-900/70 dark:text-orange-200">{% trans "High" %}</span>
                       {% elif tech.max_severity == 'Medium' %}
-                        <span class="bg-amber-100 text-amber-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-amber-900/70 dark:text-amber-200">Medium</span>
+                        <span class="bg-amber-100 text-amber-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-amber-900/70 dark:text-amber-200">{% trans "Medium" %}</span>
                       {% else %}
-                        <span class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-emerald-900/70 dark:text-emerald-200">Low</span>
+                        <span class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-emerald-900/70 dark:text-emerald-200">{% trans "Low" %}</span>
                       {% endif %}
                     </div>
                     <div class="text-xs text-zinc-800 dark:text-zinc-200 font-medium line-clamp-2" title="{{ tech.name }}">{{ tech.name }}</div>
                     <div class="text-[10px] text-zinc-500 dark:text-zinc-400 mt-1.5 flex items-center justify-between">
                       <span class="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400">
-                        <i class="fa-solid fa-list-check text-[9px]"></i> {{ tech.count }} finding{{ tech.count|pluralize }}
+                        <i class="fa-solid fa-list-check text-[9px]"></i> {% blocktrans count counter=tech.count %}{{ counter }} finding{% plural %}{{ counter }} findings{% endblocktrans %}
                       </span>
-                      <span class="text-[9px] text-zinc-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Inspect &rarr;</span>
+                      <span class="text-[9px] text-zinc-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">{% trans "Inspect" %} &rarr;</span>
                     </div>
                   </div>
                   {% endfor %}
                 {% else %}
                   <div class="py-8 px-2 text-center rounded-lg border border-dashed border-zinc-200 dark:border-zinc-700/60 bg-zinc-50/50 dark:bg-zinc-800/40">
-                    <span class="text-[11px] text-zinc-400 dark:text-zinc-500 italic">No detections</span>
+                    <span class="text-[11px] text-zinc-400 dark:text-zinc-500 italic">{% trans "No detections" %}</span>
                   </div>
                 {% endif %}
               </div>
@@ -715,7 +717,7 @@
                     <div class="flex items-center justify-between gap-1">
                       <a href="{{ tech.url }}" target="_blank" rel="noopener noreferrer"
                          class="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline"
-                         title="Open {{ tech.id }} in MITRE ATT&CK">
+                         title="{% blocktrans with tech_id=tech.id %}Open {{ tech_id }} in MITRE ATT&CK{% endblocktrans %}">
                         {{ tech.id }}
                       </a>
                       <span class="text-[10px] text-zinc-600 dark:text-zinc-400 truncate flex-1 ml-1" title="{{ tech.name }}">{{ tech.name }}</span>
@@ -756,19 +758,19 @@
                   {{ tech.id }} <i class="fa-solid fa-arrow-up-right-from-square text-[9px] opacity-70"></i>
                 </a>
                 {% if tech.max_severity == 'Critical' %}
-                  <span class="bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-rose-950/60 dark:text-rose-300">Critical</span>
+                  <span class="bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-rose-950/60 dark:text-rose-300">{% trans "Critical" %}</span>
                 {% elif tech.max_severity == 'High' %}
-                  <span class="bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-orange-950/60 dark:text-orange-300">High</span>
+                  <span class="bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-orange-950/60 dark:text-orange-300">{% trans "High" %}</span>
                 {% elif tech.max_severity == 'Medium' %}
-                  <span class="bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-amber-950/60 dark:text-amber-300">Medium</span>
+                  <span class="bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-amber-950/60 dark:text-amber-300">{% trans "Medium" %}</span>
                 {% else %}
-                  <span class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-emerald-950/60 dark:text-emerald-300">Low</span>
+                  <span class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-1.5 py-0.2 rounded dark:bg-emerald-950/60 dark:text-emerald-300">{% trans "Low" %}</span>
                 {% endif %}
               </div>
               <div class="text-xs text-zinc-800 dark:text-zinc-200 font-medium truncate" title="{{ tech.name }}">{{ tech.name }}</div>
               <div class="text-[10px] text-zinc-500 dark:text-zinc-400 mt-1 flex items-center justify-between">
-                <span>{{ tech.count }} finding{{ tech.count|pluralize }}</span>
-                <span class="text-indigo-600 dark:text-indigo-400">Inspect &rarr;</span>
+                <span>{% blocktrans count counter=tech.count %}{{ counter }} finding{% plural %}{{ counter }} findings{% endblocktrans %}</span>
+                <span class="text-indigo-600 dark:text-indigo-400">{% trans "Inspect" %} &rarr;</span>
               </div>
             </div>
             {% endfor %}
@@ -795,7 +797,7 @@
           <div class="flex items-center gap-2">
             <a id="modal_tech_url" href="#" target="_blank" rel="noopener noreferrer"
                class="px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 bg-white dark:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-600 transition-colors inline-flex items-center gap-1.5 shadow-2xs">
-              <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i> ATT&CK Reference
+              <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i> {% trans "ATT&CK Reference" %}
             </a>
             <button type="button" id="btn_close_mitre_modal"
                     class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer">
@@ -807,7 +809,7 @@
         <!-- Modal Body: Findings List -->
         <div class="p-5 overflow-y-auto space-y-3 flex-1">
           <div class="flex items-center justify-between text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1">
-            <span>Associated Case Findings (<span id="modal_findings_count">0</span>)</span>
+            <span>{% blocktrans %}Associated Case Findings (<span id="modal_findings_count">0</span>){% endblocktrans %}</span>
           </div>
           <div id="modal_findings_list" class="space-y-3">
             <!-- Dynamic finding items rendered via JS -->
@@ -818,13 +820,19 @@
         <div class="p-4 border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 flex justify-end">
           <button type="button" id="btn_close_mitre_modal_footer"
                   class="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 bg-white dark:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-600 transition-colors cursor-pointer">
-            Close
+            {% trans "Close" %}
           </button>
         </div>
       </div>
     </div>
 
     <!-- 4. Interactive Matrix Controller Script -->
+    {% trans "Critical" as t_sev_critical %}
+    {% trans "High" as t_sev_high %}
+    {% trans "Medium" as t_sev_medium %}
+    {% trans "Low" as t_sev_low %}
+    {% trans "Finding" as t_finding_label %}
+    {% trans "No notes attached to this finding." as t_no_finding_notes %}
     <script>
       (function() {
         const root = document.getElementById('mitre_attack_section');
@@ -1020,6 +1028,15 @@
           if (modalUrl) modalUrl.href = card.dataset.url || '#';
           if (modalCount) modalCount.textContent = findings.length;
 
+          const sevLabels = {
+            Critical: "{{ t_sev_critical|escapejs }}",
+            High: "{{ t_sev_high|escapejs }}",
+            Medium: "{{ t_sev_medium|escapejs }}",
+            Low: "{{ t_sev_low|escapejs }}"
+          };
+          const findingLabel = "{{ t_finding_label|escapejs }}";
+          const noFindingNotesLabel = "{{ t_no_finding_notes|escapejs }}";
+
           const sev = card.dataset.severity || 'Low';
           if (modalSev) {
             let sevClass = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300';
@@ -1027,7 +1044,7 @@
             else if (sev === 'High') sevClass = 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300';
             else if (sev === 'Medium') sevClass = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300';
             modalSev.className = 'text-xs font-bold px-2 py-0.5 rounded-full border ' + sevClass;
-            modalSev.textContent = sev;
+            modalSev.textContent = sevLabels[sev] || sev;
           }
 
           if (modalList) {
@@ -1043,18 +1060,20 @@
               else if (f.severity === 'High') fSevClass = 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300';
               else if (f.severity === 'Medium') fSevClass = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300';
 
+              const fSevKey = f.severity || 'Medium';
+              const fSevText = sevLabels[fSevKey] || fSevKey;
               return `
                 <div class="p-3 bg-zinc-50 dark:bg-zinc-700/40 rounded-xl border border-zinc-200 dark:border-zinc-700">
                   <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
                     <div class="flex items-center gap-2">
-                      <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${fSevClass}">${escHtml(f.severity || 'Medium')}</span>
-                      <span class="text-xs font-semibold text-zinc-900 dark:text-white">Finding #${escHtml(f.id)}</span>
+                      <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${fSevClass}">${escHtml(fSevText)}</span>
+                      <span class="text-xs font-semibold text-zinc-900 dark:text-white">${escHtml(findingLabel)} #${escHtml(f.id)}</span>
                       ${f.evidence_plugin ? `<span class="bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200/80 text-[10px] font-medium px-1.5 py-0.2 rounded"><i class="fa-solid fa-puzzle-piece mr-1"></i>${escHtml(f.evidence_plugin)}</span>` : ''}
                       ${f.evidence_name ? `<span class="text-xs text-zinc-500 dark:text-zinc-400 font-medium truncate max-w-[150px]">${escHtml(f.evidence_name)}</span>` : ''}
                     </div>
                     <span class="text-[10px] text-zinc-400 dark:text-zinc-500">${escHtml(f.created_at || '')}</span>
                   </div>
-                  <p class="text-xs text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">${escHtml(f.note || 'No notes attached to this finding.')}</p>
+                  <p class="text-xs text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">${escHtml(f.note || noFindingNotesLabel)}</p>
                 </div>
               `;
             }).join('');
@@ -1069,8 +1088,8 @@
       <div class="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-xl mx-auto mb-2 border border-indigo-100 dark:border-indigo-900/50">
         <i class="fa-solid fa-shield-halved"></i>
       </div>
-      <h4 class="text-sm font-bold text-zinc-800 dark:text-zinc-200 mb-1">No MITRE ATT&CK Techniques Tagged</h4>
-      <p class="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">Tag findings with MITRE ATT&CK technique IDs (e.g. <span class="font-mono text-indigo-600 dark:text-indigo-400">T1055</span>, <span class="font-mono text-indigo-600 dark:text-indigo-400">T1059.001</span>) when adding or editing findings to populate the Enterprise ATT&CK coverage matrix.</p>
+      <h4 class="text-sm font-bold text-zinc-800 dark:text-zinc-200 mb-1">{% trans "No MITRE ATT&CK Techniques Tagged" %}</h4>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">{% blocktrans %}Tag findings with MITRE ATT&CK technique IDs (e.g. <span class="font-mono text-indigo-600 dark:text-indigo-400">T1055</span>, <span class="font-mono text-indigo-600 dark:text-indigo-400">T1059.001</span>) when adding or editing findings to populate the Enterprise ATT&CK coverage matrix.{% endblocktrans %}</p>
     </div>
     {% endif %}
   </div>
@@ -1079,10 +1098,10 @@
   <div class="mt-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-        <i class="fas fa-timeline text-blue-500"></i> Investigation Timeline
+        <i class="fas fa-timeline text-blue-500"></i> {% trans "Investigation Timeline" %}
       </h3>
       <span class="text-[11px] text-zinc-500 dark:text-zinc-400">
-        Forensic Artefact &amp; Manual Events separated from Analyst Activity
+        {% trans "Forensic Artefact &amp; Manual Events separated from Analyst Activity" %}
       </span>
     </div>
 
@@ -1091,11 +1110,11 @@
     <form method="POST" action="{% url 'website:case_detail' case.pk %}" class="grid grid-cols-1 md:grid-cols-12 gap-2.5 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700">
       {% csrf_token %}
       <input type="hidden" name="action" value="add_timeline_event">
-      <input type="datetime-local" name="timestamp" step="1" class="md:col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100" title="Event timestamp (UTC)">
-      <input type="text" name="event_type" value="Manual Entry" placeholder="Event type" class="md:col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100">
-      <input type="text" name="description" required placeholder="Describe forensic event..." class="md:col-span-4 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100">
+      <input type="datetime-local" name="timestamp" step="1" class="md:col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100" title="{% trans 'Event timestamp (UTC)' %}">
+      <input type="text" name="event_type" value="{% trans 'Manual Entry' %}" placeholder="{% trans 'Event type' %}" class="md:col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100">
+      <input type="text" name="description" required placeholder="{% trans 'Describe forensic event...' %}" class="md:col-span-4 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100">
       <button type="submit" class="md:col-span-2 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
-        <i class="fa-solid fa-plus mr-1"></i> Add Event
+        <i class="fa-solid fa-plus mr-1"></i> {% trans "Add Event" %}
       </button>
     </form>
     {% endif %}
@@ -1103,7 +1122,7 @@
     <!-- Forensic Artefact & Manual Timeline -->
     <div>
       <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-3">
-        Forensic Artefact &amp; Manual Time
+        {% trans "Forensic Artefact &amp; Manual Time" %}
       </h4>
       {% if forensic_timeline %}
       <div class="max-h-[32rem] overflow-y-auto pr-2" id="forensic-timeline">
@@ -1115,7 +1134,7 @@
             <span class="absolute flex items-center justify-center w-6 h-6 bg-amber-100 rounded-full -left-3 ring-4 ring-white dark:ring-zinc-800 dark:bg-amber-900/60 text-amber-600 dark:text-amber-400">
               <i class="fa-solid fa-pen text-xs"></i>
             </span>
-            <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }} <span class="text-[10px] font-normal text-amber-600 dark:text-amber-400">(Manual{% if event.author %}, {{ event.author }}{% endif %})</span></h5>
+            <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }} <span class="text-[10px] font-normal text-amber-600 dark:text-amber-400">({% trans "Manual" %}{% if event.author %}, {{ event.author }}{% endif %})</span></h5>
             {% else %}
             <span class="absolute flex items-center justify-center w-6 h-6 bg-emerald-100 rounded-full -left-3 ring-4 ring-white dark:ring-zinc-800 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400">
               <i class="fa-solid fa-microchip text-xs"></i>
@@ -1130,7 +1149,7 @@
             {% csrf_token %}
             <input type="hidden" name="action" value="delete_timeline_event">
             <input type="hidden" name="event_id" value="{{ event.pk }}">
-            <button type="submit" class="text-xs text-rose-500 hover:text-rose-700 cursor-pointer" title="Delete manual event">
+            <button type="submit" class="text-xs text-rose-500 hover:text-rose-700 cursor-pointer" title="{% trans 'Delete manual event' %}">
               <i class="fa-solid fa-trash"></i>
             </button>
           </form>
@@ -1140,14 +1159,14 @@
       </div>
       </div>
       {% else %}
-      <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">No forensic artefact or manual timeline events yet.</p>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">{% trans "No forensic artefact or manual timeline events yet." %}</p>
       {% endif %}
     </div>
 
     <!-- Analyst Activity Log -->
     <div class="pt-3 border-t border-zinc-200/70 dark:border-zinc-700/70">
       <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-3">
-        Analyst Activity Log
+        {% trans "Analyst Activity Log" %}
       </h4>
       {% if activity_timeline %}
       <div class="relative border-l border-zinc-200 dark:border-zinc-700 ml-3">
@@ -1162,14 +1181,14 @@
             <i class="fa-solid fa-clock text-xs"></i>
             {% endif %}
           </span>
-          <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{{ event.event_type }}</h5>
+          <h5 class="text-xs font-semibold text-zinc-900 dark:text-white">{% if event.event_type == 'Finding Created' %}{% trans "Finding Created" %}{% elif event.event_type == 'Evidence Added' %}{% trans "Evidence Added" %}{% else %}{{ event.event_type }}{% endif %}</h5>
           <time class="block mb-1 text-[11px] text-zinc-400 dark:text-zinc-500">{{ event.timestamp|date:"M d, Y H:i:s" }}</time>
           <p class="text-xs text-zinc-600 dark:text-zinc-300">{{ event.description }}</p>
         </div>
         {% endfor %}
       </div>
       {% else %}
-      <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">No analyst activity events recorded.</p>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">{% trans "No analyst activity events recorded." %}</p>
       {% endif %}
     </div>
   </div>
@@ -1181,20 +1200,20 @@
         <!-- Modal header -->
         <div class="flex items-center justify-between p-4 md:p-5 border-b rounded-t dark:border-zinc-700">
           <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-            <i class="fa-solid fa-wand-magic-sparkles text-purple-500"></i> Generate Report
+            <i class="fa-solid fa-wand-magic-sparkles text-purple-500"></i> {% trans "Generate Report" %}
           </h3>
           <button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center dark:hover:bg-zinc-700 dark:hover:text-white transition-colors cursor-pointer" onclick="window.closeReportModal && window.closeReportModal()">
             <i class="fa-solid fa-times"></i>
-            <span class="sr-only">Close modal</span>
+            <span class="sr-only">{% trans "Close modal" %}</span>
           </button>
         </div>
         <!-- Modal body -->
         <form id="case-report-form" class="p-4 md:p-5 space-y-4" action="{% url 'website:case_report' case.pk %}" method="post">
           {% csrf_token %}
           <div>
-            <label for="template" class="block mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Report Template</label>
+            <label for="template" class="block mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">{% trans "Report Template" %}</label>
             <select name="template_id" id="template" class="bg-white border border-zinc-300 text-zinc-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-zinc-700 dark:border-zinc-600 dark:text-white shadow-sm" required>
-              <option value="" disabled selected>Select a template</option>
+              <option value="" disabled selected>{% trans "Select a template" %}</option>
               {% for template in report_templates %}
               <option value="{{ template.pk }}">{{ template.name }}</option>
               {% endfor %}
@@ -1204,12 +1223,12 @@
              <label class="inline-flex items-center cursor-pointer">
               <input type="checkbox" name="use_ai" value="true" class="sr-only peer" checked>
               <div class="relative w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-              <span class="ms-3 text-sm font-medium text-zinc-700 dark:text-zinc-300">Use AI (Ollama) if configured</span>
+              <span class="ms-3 text-sm font-medium text-zinc-700 dark:text-zinc-300">{% trans "Use AI (Ollama) if configured" %}</span>
             </label>
           </div>
           <div class="pt-2">
             <button type="submit" id="case-report-submit" class="w-full inline-flex justify-center items-center bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-500/20 font-medium rounded-lg text-sm px-5 py-2.5 text-center text-white transition-all shadow-sm cursor-pointer disabled:opacity-50">
-              <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> Generate
+              <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> {% trans "Generate" %}
             </button>
           </div>
         </form>
@@ -1217,6 +1236,7 @@
     </div>
   </div>
 
+  {% trans "Report Generation Error" as t_report_err %}
   <script>
     (function() {
       const reportModal = document.getElementById('modal-report');
@@ -1280,7 +1300,7 @@
             window.closeReportModal();
           } catch (err) {
             if (typeof toast === 'function') {
-              toast({ title: 'Report Generation Error', content: String(err), type: 'error' });
+              toast({ title: '{{ t_report_err|escapejs }}', content: String(err), type: 'error' });
             }
           } finally {
             if (submitBtn) submitBtn.disabled = false;
@@ -1299,9 +1319,15 @@
   </script>
 </div>
 
+{% trans "export completed" as t_export_ok %}
+{% trans "export failed" as t_export_fail %}
+{% trans "Case data sent successfully." as t_case_sent %}
 <script>
   window.orochiCaseIntegration = async function (button) {
     const label = button.dataset.integrationLabel;
+    const exportOkLabel = "{{ t_export_ok|escapejs }}";
+    const exportFailLabel = "{{ t_export_fail|escapejs }}";
+    const caseSentLabel = "{{ t_case_sent|escapejs }}";
     button.disabled = true;
     try {
       const resp = await fetch(button.dataset.integrationUrl, {
@@ -1312,12 +1338,12 @@
       const body = await resp.json().catch(() => ({}));
       const ok = resp.ok;
       toast({
-        title: ok ? `${label} export completed` : `${label} export failed`,
-        content: ok ? "Case data sent successfully." : (body.errors || `HTTP ${resp.status}`),
+        title: ok ? `${label} ${exportOkLabel}` : `${label} ${exportFailLabel}`,
+        content: ok ? caseSentLabel : (body.errors || `HTTP ${resp.status}`),
         type: ok ? "success" : "error",
       });
     } catch (err) {
-      toast({ title: `${label} export failed`, content: String(err), type: "error" });
+      toast({ title: `${label} ${exportFailLabel}`, content: String(err), type: "error" });
     } finally {
       button.disabled = false;
     }

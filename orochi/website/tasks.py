@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 from glob import glob
 from pathlib import Path
@@ -44,21 +45,46 @@ def _send_task_notification(user, title, message, event_type="task", kind="task"
         logger.warning(f"Failed to send notification to user {user}: {exc}")
 
 
-@task(queue_name="default")
-def sync_volatility_plugins():
-    """
-    Logic extracted from the management command.
-    """
-    start_time = time.time()
-    logger.info("Starting sync_volatility_plugins")
-    plugins = Plugin.objects.all()
-    installed_plugins = {x.name for x in plugins}
+_PLUGINS_SYNC_ADVISORY_LOCK_ID = 741852963
+_plugins_sync_thread_lock = threading.Lock()
 
-    _ = contexts.Context()
-    _ = framework.import_files(volatility3.plugins, True)
-    available_plugins = {x: y for x, y in framework.list_plugins().items() if not x.startswith("volatility3.cli.")}
 
-    # Disable obsolete plugins
+@contextlib.contextmanager
+def _acquire_plugins_sync_lock():
+    """Acquire a non-blocking cross-process (PostgreSQL advisory) and in-process lock."""
+    from django.db import connection
+
+    if not _plugins_sync_thread_lock.acquire(blocking=False):
+        yield False
+        return
+
+    pg_locked = False
+    try:
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_try_advisory_lock(%s)", [_PLUGINS_SYNC_ADVISORY_LOCK_ID])
+                pg_locked = bool(cursor.fetchone()[0])
+            if not pg_locked:
+                yield False
+                return
+        yield True
+    finally:
+        if pg_locked:
+            with contextlib.suppress(Exception), connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(%s)", [_PLUGINS_SYNC_ADVISORY_LOCK_ID])
+        _plugins_sync_thread_lock.release()
+
+
+def _infer_plugin_os(plugin_name: str) -> str:
+    """Infer target OS label from a Volatility plugin name prefix."""
+    for prefix, os_name in (("linux", "Linux"), ("windows", "Windows"), ("mac", "Mac")):
+        if plugin_name.startswith(prefix):
+            return os_name
+    return "Other"
+
+
+def _disable_obsolete_plugins(plugins, available_plugins) -> int:
+    """Mark installed plugins no longer present in Volatility as disabled."""
     obsolete_plugins = []
     for plugin in plugins:
         if plugin.name not in available_plugins:
@@ -67,61 +93,93 @@ def sync_volatility_plugins():
             obsolete_plugins.append(plugin)
     if obsolete_plugins:
         Plugin.objects.bulk_update(obsolete_plugins, ["disabled"])
+    return len(obsolete_plugins)
 
-    # Create/Update plugins
+
+def _upsert_available_plugins(plugins_by_name, available_plugins) -> tuple[int, int]:
+    """Create new plugins/results idempotently and backfill missing comments."""
     new_plugins_count = 0
     new_results_count = 0
     for plugin_name, plugin_class in available_plugins.items():
-        if plugin_name not in installed_plugins:
-            logger.info(f"Installing new plugin: {plugin_name}")
-            new_plugins_count += 1
-            operating_system = "Other"
-            if plugin_name.startswith("linux"):
-                operating_system = "Linux"
-            elif plugin_name.startswith("windows"):
-                operating_system = "Windows"
-            elif plugin_name.startswith("mac"):
-                operating_system = "Mac"
-
-            plugin = Plugin.objects.create(
+        plugin = plugins_by_name.get(plugin_name)
+        if plugin is None:
+            operating_system = _infer_plugin_os(plugin_name)
+            plugin, created = Plugin.objects.get_or_create(
                 name=plugin_name,
-                operating_system=operating_system,
-                comment=plugin_class.__doc__,
+                defaults={
+                    "operating_system": operating_system,
+                    "comment": plugin_class.__doc__,
+                },
             )
+            plugins_by_name[plugin_name] = plugin
+            if created:
+                logger.info(f"Installing new plugin: {plugin_name}")
+                new_plugins_count += 1
+                dumps = Dump.objects.filter(operating_system__in=[operating_system, "Other"])
+                if new_results := [
+                    Result(dump=dump, plugin=plugin, result=RESULT_STATUS_NOT_STARTED) for dump in dumps
+                ]:
+                    Result.objects.bulk_create(new_results, ignore_conflicts=True)
+                    new_results_count += len(new_results)
+        elif not plugin.comment:
+            plugin.comment = plugin_class.__doc__
+            plugin.save(update_fields=["comment"])
+    return new_plugins_count, new_results_count
 
-            dumps = Dump.objects.filter(operating_system__in=[operating_system, "Other"])
-            if new_results := [Result(dump=dump, plugin=plugin, result=RESULT_STATUS_NOT_STARTED) for dump in dumps]:
-                Result.objects.bulk_create(new_results)
-                new_results_count += len(new_results)
-        else:
-            plugin = Plugin.objects.get(name=plugin_name)
-            if not plugin.comment:
-                plugin.comment = plugin_class.__doc__
-                plugin.save()
 
-    # Add new plugins to users
+def _assign_missing_user_plugins() -> int:
+    """Ensure every user has a UserPlugin row for every installed plugin."""
     all_plugins = list(Plugin.objects.all())
     existing_user_plugins = set(UserPlugin.objects.values_list("user_id", "plugin_id"))
-    new_user_plugins = []
-    for user in get_user_model().objects.all():
-        new_user_plugins.extend(
-            UserPlugin(user=user, plugin=plugin)
-            for plugin in all_plugins
-            if (user.id, plugin.id) not in existing_user_plugins
-        )
+    new_user_plugins = [
+        UserPlugin(user=user, plugin=plugin)
+        for user in get_user_model().objects.all()
+        for plugin in all_plugins
+        if (user.id, plugin.id) not in existing_user_plugins
+    ]
     if new_user_plugins:
         UserPlugin.objects.bulk_create(new_user_plugins, ignore_conflicts=True)
+    return len(new_user_plugins)
 
-    duration = time.time() - start_time
-    summary = (
-        f"Plugins sync completed in {duration:.2f}s: "
-        f"Disabled {len(obsolete_plugins)} obsolete, "
-        f"Installed {new_plugins_count} new plugins, "
-        f"Added {new_results_count} results, "
-        f"Added {len(new_user_plugins)} user plugins."
-    )
-    logger.info(summary)
-    return summary
+
+@task(queue_name="default")
+def sync_volatility_plugins():
+    """
+    Synchronize the Volatility plugin catalogue with the database.
+
+    Uses a non-blocking PostgreSQL advisory lock (plus an in-process thread lock)
+    and idempotent ``get_or_create`` / ``ignore_conflicts=True`` writes so
+    overlapping sync runs never fail with duplicate-key errors.
+    """
+    start_time = time.time()
+    logger.info("Starting sync_volatility_plugins")
+    with _acquire_plugins_sync_lock() as acquired:
+        if not acquired:
+            summary = "Plugins sync joined an in-progress sync; skipping duplicate run."
+            logger.info(summary)
+            return summary
+
+        plugins = list(Plugin.objects.all())
+        plugins_by_name = {x.name: x for x in plugins}
+
+        _ = contexts.Context()
+        _ = framework.import_files(volatility3.plugins, True)
+        available_plugins = {x: y for x, y in framework.list_plugins().items() if not x.startswith("volatility3.cli.")}
+
+        disabled_count = _disable_obsolete_plugins(plugins, available_plugins)
+        new_plugins_count, new_results_count = _upsert_available_plugins(plugins_by_name, available_plugins)
+        new_user_plugins_count = _assign_missing_user_plugins()
+
+        duration = time.time() - start_time
+        summary = (
+            f"Plugins sync completed in {duration:.2f}s: "
+            f"Disabled {disabled_count} obsolete, "
+            f"Installed {new_plugins_count} new plugins, "
+            f"Added {new_results_count} results, "
+            f"Added {new_user_plugins_count} user plugins."
+        )
+        logger.info(summary)
+        return summary
 
 
 @task(queue_name="default")
@@ -218,7 +276,7 @@ def sync_volatility_symbols():
             # Private temporary file: no fixed /tmp name shared between processes
             with tempfile.NamedTemporaryFile(suffix=".zip") as tmp_zip:
                 digest = hashlib.md5(usedforsecurity=False)
-                with requests.get(url, proxies=proxies, stream=True, timeout=120) as r:
+                with contextlib.closing(requests.get(url, proxies=proxies, stream=True, timeout=120)) as r:
                     r.raise_for_status()
                     for chunk in r.iter_content(chunk_size=1024 * 1024):
                         digest.update(chunk)
@@ -652,7 +710,6 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
     start_time = time.time()
     logger.info(f"Starting run_playbook_task: dump_pk={dump_pk}, playbook_id={playbook_id}, user_pk={user_pk}")
 
-    from orochi.website.models import Dump
     from orochi.website.playbooks import get_playbook, launch_plugins, resolve_playbook_plugins
 
     User = get_user_model()
@@ -753,8 +810,6 @@ def hub_task_lock_key(kind: str, dump_pk: int | str) -> str:
 
 def is_hub_task_running(kind: str, dump_pk: int | str) -> bool:
     """Return True if an async hub scan of ``kind`` is currently locked for ``dump_pk``."""
-    from django.core.cache import cache
-
     return bool(cache.get(hub_task_lock_key(kind, dump_pk)))
 
 
@@ -771,8 +826,6 @@ def enqueue_hub_task(kind: str, task_obj, dump: Dump, user_pk: int | str | None 
     Returns ``(enqueued_async, already_running)``. When ``DummyBackend`` is active (tests), runs synchronously
     so callers/tests observe immediate results without a worker.
     """
-    from django.core.cache import cache
-
     lock_key = hub_task_lock_key(kind, dump.pk)
     if not cache.add(lock_key, "1", timeout=600):
         return False, True
@@ -795,8 +848,6 @@ def enqueue_hub_task(kind: str, task_obj, dump: Dump, user_pk: int | str | None 
 @task(queue_name="default")
 def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = None):
     """Run behavioral triage evaluation for a dump asynchronously and notify the user (D3)."""
-    from django.core.cache import cache
-
     lock_key = hub_task_lock_key("triage", dump_pk)
     try:
         dump = Dump.objects.get(pk=dump_pk)
@@ -819,8 +870,6 @@ def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = No
 @task(queue_name="default")
 def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None):
     """Run secrets & credential scanning for a dump asynchronously and notify the user (D3)."""
-    from django.core.cache import cache
-
     from orochi.website.secrets_scanner import scan_dump_for_secrets
 
     lock_key = hub_task_lock_key("secrets", dump_pk)
@@ -886,8 +935,6 @@ def deliver_webhook_task(url: str, payload: dict, service_pk: int | None = None,
 @task(queue_name="default")
 def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
     """Enrich all unenriched IOCs of a dump asynchronously and notify the user (D3)."""
-    from django.core.cache import cache
-
     from orochi.website.ioc import enrich_ioc
 
     lock_key = hub_task_lock_key("iocs", dump_pk)
@@ -957,7 +1004,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
     Extracts process lineage, network sockets, and injections across all dumps in a case.
     """
     from orochi.website.case_timeline import parse_forensic_timestamp, save_registry_nodes
-    from orochi.website.models import Case, Dump, ForensicEdge, ForensicNode, Result, Value
+    from orochi.website.models import Case, ForensicEdge, ForensicNode, Value
 
     case = Case.objects.get(pk=int(case_pk))
     dump_ids = set(case.evidences.filter(dump__isnull=False).values_list("dump_id", flat=True))

@@ -1,5 +1,27 @@
 ## Changelog
 <details open>
+  <summary><b>OROCHI 2.8.6</b></summary>
+
+  ### Python Client & CLI (#1710)
+  * **`orochi-client` `0.4.0` & `orochi-cli` full API coverage**: added auth/token/password management (`login`/`logout`, `change_password`, password reset, personal API tokens), user administration (`me`, `list`/`create`/`delete`/`set-role`), bookmarks, folders, hosts, watchlists (`get`/`update`/`delete`/`retro-run`), row annotations, secrets & AI narratives, sandbox submission, task cluster maintenance (`bulk-kill`/`prune`/`restart-workers`), admin settings/Dask status, investigation commands (`iocs`, `network`, `process-tree`, `timeline`, global search, temporal dump `diff`), case collaboration (`notes`, `timeline`, `graph`, `promote_finding`, `delete`, Cortex analysis), evidence integrity & recovery (`verify`, `snapshots`, `symbols`, `recycle bin` with explicit confirmation), unified detection rules (`CRUD`/`validate`/`hunt`), plugin administration (`install`/`upload`/`enable`/`disable`/`sync`), MISP/TheHive/SIEM exports, and CTF management (categories, objectives, scenario import/export, leaderboard).
+  * **Paginated plugin rows endpoint**: added `GET /api/dumps/{pk}/plugin/{plugin_name}/rows` (and client/CLI integration) to stream large Volatility result tables without loading all rows at once.
+  * **Notebooks & CI**: added `examples/orochi_client.ipynb`, updated existing notebooks (`examples/dump.ipynb`, `examples/rule.ipynb`, `examples/custom_rule.ipynb`), and added `Check orochi-client packaging` plus client checks in CI.
+
+  ### Interface & Localization (#1711)
+  * **Complete bilingual EN / IT web interface & JavaScript localization**: added Django `LocaleMiddleware` language configuration (`en`, `it`), `JavaScriptCatalog` (`/jsi18n/`), dynamic `<html lang>`, CSP-safe `EN`/`IT` switcher in both the authenticated user menu and login top bar, Docker/CI `compilemessages` integration, and full Italian translation (`django` + `djangojs` catalogs) across global navigation chrome, Hosts pages, Workbench shell/sidebar/core modals, global Command Palette (`Ctrl+K`), analysis triage banners, row actions, run history/diff, value annotations, promote-to-finding, viewers (`Hex Viewer`, `JSON Viewer`, `Plugin Delta`, `Sandbox`/`Cortex`), Cases/Evidence/Findings (Case Bundle Import, MITRE ATT&CK Coverage Matrix, Case Timeline, HTML Incident Report), Dump Investigation views (`Triage`, `Suppression Rules`, `Secrets & Credentials`, `AI Narrative`, `Auto-Triage`, `Process 360°`, `Process Tree`, `Network Graph`, `IOC Hub`, `IOC Pivot`, `Timeline`, `Temporal Diff`), Search & Automation hubs (`Vector Global Search`, `Retro-Hunt`, `Watchlists`, `Detection Rules Hub`, `Playbooks`, and `Workflow Editor`/`Run`), Operations, Audit Trail, Symbols management, User pages (`Plugins`, `Bookmarks`, `YARA Rules & Hunt Sandbox`, `API Tokens`, `Notifications`), CTF workspaces/scoreboard, error pages (`400`/`403`/`404`/`500`), Account Management, and Admin action confirmations.
+
+  ### Reliability & Bug Fixes (#1672, #1712, #1713)
+  * **Release automation (`#1672`)**: `create-github-release` in `.github/workflows/release.yml` now waits for any concurrent required status checks on the target commit (for example `tests / test` from `push-dev.yml`) before creating the release tag, avoiding the HTTP 422 race seen on `v.2.8.5`. Documented the issue-closure traceability policy in `docs/Release-Guide.md`.
+  * **Concurrent plugin catalogue sync (`#1712`)**: `sync_volatility_plugins` now uses a non-blocking PostgreSQL advisory lock (plus an in-process thread lock) and idempotent `get_or_create` / `ignore_conflicts=True` writes, returning an explicit message when joining an in-progress sync instead of failing with duplicate-key errors. `manage.py plugins_sync` now exits nonzero (`CommandError`) if scheduling fails, the task fails, or `--wait` times out.
+  * **Network socket CSV export filter (`#1713`)**: the CSV export button in the Network Connection Graph & Geo-Map visualizer now exports only the currently filtered (visible) sockets, includes protocol and state in table search matching, shows an explicit empty-filter state row, and disables CSV export when zero sockets match.
+
+  ### Dependencies (#1715)
+  * **Security & low-risk Python/frontend updates**: bumped `django-allauth[mfa]` (`65.23.2`), `regipy[full]` (`6.6.0`), `django-widget-tweaks` (`1.7.0`), `pycryptodome` (`4.8.0`), `redis` (`8.2.1`), `django-tailwind-cli` (`>=4.11.0`), `django-import-export` (`4.4.8`), `regex` (`>=2026.12.19`), `mypy` (`2.5.0`), `ruff` (`0.17.8`), plus transitive `cryptography` (`51.0.1`), `pyopenssl` (`26.5.1`), `fido2` (`2.3.0`), `asgiref` (`3.14.0`), `nbconvert` (`7.18.0` / `turbohtml` `1.17.5`), and vendored `marked` (`18.4.2`) and `sweetalert2` (`11.26.28`).
+  * **Major frontend upgrades & DataTables Select migration**: upgraded vendored `jquery` (`4.1.0`, renamed to `js/jquery.min.js`), `datatables.net` (`3.1.8`), `datatables.net-buttons` (`4.1.4`, removing the empty `buttons.html5.min.js` stub), `datatables.net-select` (`4.1.1`), and `plotly.js-dist-min` (`4.3.1`). Replaced the incompatible `jquery-datatables-checkboxes` plugin with native `DataTable.render.select()` and `select: { style: 'multi', selector: 'td:first-child' }` in `orochi_rules.js` and `user_plugins.html`.
+
+</details>
+
+<details>
   <summary><b>OROCHI 2.8.5</b></summary>
 
   ### Workers (#1687)

@@ -1,15 +1,16 @@
+{% load i18n %}
 <div class="flex items-center justify-between p-4 md:p-5 border-b border-zinc-200 dark:border-zinc-700">
     <div>
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-            <i class="fa-solid fa-comment-dots text-blue-600 dark:text-blue-400"></i> Row Annotations & Triage Notes
+            <i class="fa-solid fa-comment-dots text-blue-600 dark:text-blue-400"></i> {% trans "Row Annotations & Triage Notes" %}
         </h3>
         <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Plugin: <span class="font-medium text-zinc-700 dark:text-zinc-300">{{ plugin.name }}</span> &bull; Dump: <span class="font-medium text-zinc-700 dark:text-zinc-300">{{ dump.name }}</span>
+            {% trans "Plugin:" %} <span class="font-medium text-zinc-700 dark:text-zinc-300">{{ plugin.name }}</span> &bull; {% trans "Dump:" %} <span class="font-medium text-zinc-700 dark:text-zinc-300">{{ dump.name }}</span>
         </p>
     </div>
     <button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">
         <i class="fas fa-times"></i>
-        <span class="sr-only">Close modal</span>
+        <span class="sr-only">{% trans "Close modal" %}</span>
     </button>
 </div>
 
@@ -18,7 +19,7 @@
     <!-- Row Data Context -->
     <div class="p-3 bg-zinc-50 dark:bg-zinc-800/60 rounded-xl border border-zinc-200 dark:border-zinc-700/60 text-xs">
         <div class="font-semibold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1.5">
-            <i class="fa-solid fa-database text-zinc-400"></i> Row Context:
+            <i class="fa-solid fa-database text-zinc-400"></i> {% trans "Row Context:" %}
         </div>
         <div class="text-zinc-600 dark:text-zinc-300 font-mono text-[11px] break-all bg-white dark:bg-zinc-900/60 p-2 rounded-lg border border-zinc-200/60 dark:border-zinc-700/40">
             {{ row_summary }}
@@ -28,7 +29,7 @@
     <!-- Existing Annotations List -->
     <div>
         <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">
-            History & Comments ({{ annotations|length }} thread{{ annotations|length|pluralize }})
+            {% blocktrans count counter=annotations|length %}History & Comments ({{ counter }} thread){% plural %}History & Comments ({{ counter }} threads){% endblocktrans %}
         </h4>
 
         {% if annotations %}
@@ -46,7 +47,7 @@
                     {% if anno.user == request.user or request.user.is_superuser %}
                     <form hx-post="{% url 'website:delete_value_annotation' anno.pk %}" hx-target="#orochi-modal-content" hx-swap="innerHTML" class="inline">
                         {% csrf_token %}
-                        <button type="submit" class="text-zinc-400 hover:text-rose-500 text-xs transition cursor-pointer" title="Delete note">
+                        <button type="submit" class="text-zinc-400 hover:text-rose-500 text-xs transition cursor-pointer" title="{% trans 'Delete note' %}">
                             <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </form>
@@ -69,7 +70,7 @@
                             {% if reply.user == request.user or request.user.is_superuser %}
                             <form hx-post="{% url 'website:delete_value_annotation' reply.pk %}" hx-target="#orochi-modal-content" hx-swap="innerHTML" class="inline">
                                 {% csrf_token %}
-                                <button type="submit" class="text-zinc-400 hover:text-rose-500 text-[11px] transition cursor-pointer" title="Delete reply"><i class="fa-solid fa-trash-can"></i></button>
+                                <button type="submit" class="text-zinc-400 hover:text-rose-500 text-[11px] transition cursor-pointer" title="{% trans 'Delete reply' %}"><i class="fa-solid fa-trash-can"></i></button>
                             </form>
                             {% endif %}
                         </div>
@@ -83,14 +84,14 @@
                 {% if not readonly %}
                 <details class="mt-2 group">
                     <summary class="list-none text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer inline-flex items-center gap-1">
-                        <i class="fa-solid fa-reply text-[10px]"></i> Reply
+                        <i class="fa-solid fa-reply text-[10px]"></i> {% trans "Reply" %}
                     </summary>
                     <form hx-post="{% url 'website:value_annotations' value.pk %}" hx-target="#orochi-modal-content" hx-swap="innerHTML" class="mt-2 flex items-start gap-2">
                         {% csrf_token %}
                         <input type="hidden" name="parent_id" value="{{ anno.pk }}">
                         <input type="hidden" name="status" value="comment">
-                        <textarea name="comment" rows="2" required placeholder="Reply to {{ anno.user.username }}..." class="flex-1 bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 p-2"></textarea>
-                        <button type="submit" class="py-1.5 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer">Send</button>
+                        <textarea name="comment" rows="2" required placeholder="{% blocktrans with username=anno.user.username %}Reply to {{ username }}...{% endblocktrans %}" class="flex-1 bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 p-2"></textarea>
+                        <button type="submit" class="py-1.5 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer">{% trans "Send" %}</button>
                     </form>
                 </details>
                 {% endif %}
@@ -100,7 +101,7 @@
         {% else %}
         <div class="py-6 px-4 text-center rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700 text-zinc-400 dark:text-zinc-500 text-xs">
             <i class="fa-regular fa-comment-dots text-xl mb-1.5 opacity-50 block"></i>
-            No annotations or comments on this row yet. Add the first triage assessment below.
+            {% trans "No annotations or comments on this row yet. Add the first triage assessment below." %}
         </div>
         {% endif %}
     </div>
@@ -111,7 +112,7 @@
         {% csrf_token %}
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-                <label for="annotation_status" class="block mb-1 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">Triage Assessment</label>
+                <label for="annotation_status" class="block mb-1 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">{% trans "Triage Assessment" %}</label>
                 <select id="annotation_status" name="status" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2 shadow-2xs cursor-pointer">
                     {% for val, label in status_choices %}
                     <option value="{{ val }}" {% if val == 'false_positive' %}selected{% endif %}>{{ label }}</option>
@@ -121,14 +122,14 @@
         </div>
 
         <div>
-            <label for="annotation_comment" class="block mb-1 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">Comment / Note</label>
-            <textarea id="annotation_comment" name="comment" rows="3" required placeholder="e.g. Checked this PID — confirmed false positive. Legitimate internal updater binary." class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs"></textarea>
+            <label for="annotation_comment" class="block mb-1 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">{% trans "Comment / Note" %}</label>
+            <textarea id="annotation_comment" name="comment" rows="3" required placeholder="{% trans 'e.g. Checked this PID — confirmed false positive. Legitimate internal updater binary.' %}" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block w-full p-2.5 shadow-2xs"></textarea>
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex'); if(typeof $('#example').DataTable === 'function') { $('#example').DataTable().ajax.reload(null, false); }" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-xs cursor-pointer">Done</button>
+            <button type="button" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex'); if(typeof $('#example').DataTable === 'function') { $('#example').DataTable().ajax.reload(null, false); }" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-xs cursor-pointer">{% trans "Done" %}</button>
             <button type="submit" class="py-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 rounded-lg shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5">
-                <i class="fa-solid fa-plus"></i> Add Note
+                <i class="fa-solid fa-plus"></i> {% trans "Add Note" %}
             </button>
         </div>
     </form>

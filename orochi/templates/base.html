@@ -1,6 +1,7 @@
 {% load static i18n custom_tags tailwind_cli %}
+{% get_current_language as LANGUAGE_CODE %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ LANGUAGE_CODE|default:'en' }}">
 
 <head>
   <meta charset="utf-8" />
@@ -18,7 +19,7 @@
   <link rel="stylesheet" type="text/css" href="{% static 'css/keyrune/keyrune.min.css' %}" />
   <link rel="stylesheet" type="text/css" href="{% static 'css/datatables/jquery.dataTables.min.css' %}" />
   <link rel="stylesheet" type="text/css" href="{% static 'css/datatables/buttons.dataTables.min.css' %}" />
-  <link rel="stylesheet" type="text/css" href="{% static 'css/datatables/dataTables.checkboxes.css' %}" />
+  <link rel="stylesheet" type="text/css" href="{% static 'css/datatables/select.dataTables.min.css' %}" />
   <link rel="stylesheet" type="text/css" href="{% static 'file_form/file_form.css' %}">
   <link rel="stylesheet" type="text/css" href="{% static 'colorfield/coloris/coloris.min.css' %}">
   {% tailwind_css %}
@@ -41,8 +42,8 @@
       <!-- Left side: Main toggle & Logo -->
       <div class="flex items-center space-x-2 sm:space-x-3 shrink-0">
         {% if request.user.is_authenticated and main_page %}
-        <button data-drawer-target="sidemenu" data-drawer-toggle="sidemenu" data-drawer-backdrop="false" data-drawer-body-scrolling="true" aria-controls="sidemenu" type="button" class="inline-flex items-center justify-center w-9 h-9 text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer" title="Toggle Navigation Sidebar">
-          <span class="sr-only">Toggle Sidebar</span>
+        <button data-drawer-target="sidemenu" data-drawer-toggle="sidemenu" data-drawer-backdrop="false" data-drawer-body-scrolling="true" aria-controls="sidemenu" type="button" class="inline-flex items-center justify-center w-9 h-9 text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer" title="{% trans 'Toggle Navigation Sidebar' %}">
+          <span class="sr-only">{% trans "Toggle Sidebar" %}</span>
           <i class="fas fa-bars-staggered text-sm"></i>
         </button>
         {% endif %}
@@ -54,21 +55,29 @@
       <!-- Center: Global Vector Search Bar Trigger -->
       {% if request.user.is_authenticated %}
       <div class="flex-1 min-w-[110px] max-w-[200px] 2xl:max-w-sm mx-1.5 xl:mx-2.5 hidden sm:block">
-        <button type="button" id="global_search_trigger" class="w-full flex items-center justify-between px-3 py-1.5 text-xs text-zinc-400 bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 border border-zinc-200 dark:border-zinc-700/80 rounded-xl transition-all shadow-2xs group cursor-pointer" title="Global Vector Search (Ctrl+K)">
+        <button type="button" id="global_search_trigger" class="w-full flex items-center justify-between px-3 py-1.5 text-xs text-zinc-400 bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 border border-zinc-200 dark:border-zinc-700/80 rounded-xl transition-all shadow-2xs group cursor-pointer" title="{% trans 'Global Vector Search (Ctrl+K)' %}">
           <span class="flex items-center gap-2 min-w-0 truncate">
             <i class="fas fa-magnifying-glass text-zinc-400 group-hover:text-blue-500 transition-colors shrink-0"></i>
-            <span class="text-zinc-500 dark:text-zinc-400 font-normal truncate">Search cases, dumps, results...</span>
+            <span class="text-zinc-500 dark:text-zinc-400 font-normal truncate">{% trans "Search cases, dumps, results..." %}</span>
           </span>
           <kbd class="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 dark:text-zinc-400 bg-white dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded shrink-0 ml-2">Ctrl+K</kbd>
         </button>
       </div>
       {% else %}
-      <div class="flex items-center">
-        <button id="theme-toggle" type="button" class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer" aria-label="Toggle color theme">
+      <div class="flex items-center gap-2">
+        <button id="theme-toggle" type="button" class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer" aria-label="{% trans 'Toggle color theme' %}">
           <span id="theme-toggle-dark-icon" class="hidden text-zinc-500 dark:text-zinc-300"><i class="fas fa-moon w-4 text-center" aria-hidden="true"></i></span>
           <span id="theme-toggle-light-icon" class="hidden text-amber-500"><i class="fas fa-sun w-4 text-center" aria-hidden="true"></i></span>
-          <span id="theme-toggle-text">Dark Mode</span>
+          <span id="theme-toggle-text">{% trans "Dark Mode" %}</span>
         </button>
+        <form action="{% url 'set_language' %}" method="post" class="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-700 p-0.5 text-xs" aria-label="{% trans 'Language' %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          {% get_available_languages as LANGUAGES %}
+          {% for lang_code, lang_name in LANGUAGES %}
+          <button type="submit" name="language" value="{{ lang_code }}" title="{{ lang_name }}" class="px-2 py-1 rounded-md font-semibold uppercase transition-colors cursor-pointer {% if lang_code == LANGUAGE_CODE|slice:':2' %}bg-blue-600 text-white{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800{% endif %}">{{ lang_code }}</button>
+          {% endfor %}
+        </form>
       </div>
       {% endif %}
 
@@ -76,11 +85,11 @@
       {% if request.user.is_authenticated %}
       <div class="flex items-center space-x-1 sm:space-x-1.5 xl:space-x-2.5 md:order-2 shrink-0 min-w-0 max-w-full justify-end">
         <!-- Mobile Search Button -->
-        <button type="button" id="mobile_search_trigger" class="sm:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Global Search" aria-label="Global Search">
+        <button type="button" id="mobile_search_trigger" class="sm:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="{% trans 'Global Search' %}" aria-label="{% trans 'Global Search' %}">
           <i class="fas fa-magnifying-glass text-sm"></i>
         </button>
         <!-- Mobile Navigation Collapse Toggle (every role: _nav_links.html filters the links per role) -->
-        <button type="button" id="mobile-nav-toggle" aria-controls="mobile-nav-menu" aria-expanded="false" class="min-[1440px]:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Navigation Menu" aria-label="Toggle navigation menu" data-action="toggleMobileNav">
+        <button type="button" id="mobile-nav-toggle" aria-controls="mobile-nav-menu" aria-expanded="false" class="min-[1440px]:hidden p-1 sm:p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="{% trans 'Navigation Menu' %}" aria-label="{% trans 'Toggle navigation menu' %}" data-action="toggleMobileNav">
           <i class="fas fa-bars text-sm"></i>
         </button>
         <!-- Navigation Links (Desktop) -->
@@ -126,7 +135,7 @@
             <span class="max-w-[48px] sm:max-w-[100px] truncate font-semibold">{{request.user}}</span>
             <span class="hidden sm:inline"><i class="fas fa-chevron-down text-[10px] text-zinc-400"></i></span>
           </button>
-          <div id="userDropdown" class="z-50 hidden bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-700/60 rounded-xl shadow-xl w-64">
+          <div id="userDropdown" class="z-50 hidden bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-700/60 rounded-xl shadow-xl w-80">
             <ul class="py-1.5 text-sm text-zinc-700 dark:text-zinc-200" aria-labelledby="userDropdownButton">
               {% if request.user.is_staff %}
               <li><a href="{% url 'admin:index' %}" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors" target="_blank" rel="noopener"><i class="fa fa-crown w-5 text-zinc-400 mr-1.5"></i> {% trans "Admin" %}</a></li>
@@ -141,10 +150,10 @@
               <li><a href="#" data-action="showChangelog" class="flex items-center px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 hover:text-zinc-900 dark:hover:text-white transition-colors"><i class="fa fa-scroll w-5 text-zinc-400 mr-1.5"></i> {% trans "Changelog" %}</a></li>
               <li>
                 <div class="px-4 py-2 flex items-center justify-between hover:bg-zinc-50 dark:hover:bg-zinc-700/60 transition-colors cursor-pointer">
-                  <label class="inline-flex items-center cursor-pointer w-full justify-between">
-                    <span class="text-sm font-medium text-zinc-700 dark:text-zinc-200">Auto-Refresh</span>
+                  <label class="inline-flex items-center cursor-pointer w-full justify-between gap-2">
+                    <span class="text-sm font-medium text-zinc-700 dark:text-zinc-200">{% trans "Auto-Refresh" %}</span>
                     <input type="checkbox" id="autorefresh" class="sr-only peer">
-                    <div class="relative w-9 h-5 bg-zinc-300 dark:bg-zinc-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                    <div class="relative shrink-0 w-9 h-5 bg-zinc-300 dark:bg-zinc-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
                   </label>
                 </div>
               </li>
@@ -152,8 +161,23 @@
                 <button id="theme-toggle" type="button" class="w-full text-left px-4 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 transition-colors flex items-center cursor-pointer">
                   <span id="theme-toggle-dark-icon" class="hidden mr-1.5 text-zinc-400"><i class="fas fa-moon w-5 text-center" aria-hidden="true"></i></span>
                   <span id="theme-toggle-light-icon" class="hidden mr-1.5 text-amber-500"><i class="fas fa-sun w-5 text-center" aria-hidden="true"></i></span>
-                  <span id="theme-toggle-text" class="text-sm font-medium text-zinc-700 dark:text-zinc-200">Dark Mode</span>
+                  <span id="theme-toggle-text" class="text-sm font-medium text-zinc-700 dark:text-zinc-200">{% trans "Dark Mode" %}</span>
                 </button>
+              </li>
+              <li>
+                <div class="px-4 py-2 flex items-center justify-between hover:bg-zinc-50 dark:hover:bg-zinc-700/60 transition-colors">
+                  <span class="text-sm font-medium text-zinc-700 dark:text-zinc-200 flex items-center">
+                    <i class="fas fa-globe w-5 text-zinc-400 mr-1.5" aria-hidden="true"></i> {% trans "Language" %}
+                  </span>
+                  <form action="{% url 'set_language' %}" method="post" class="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-700 p-0.5 text-[11px]" aria-label="{% trans 'Language' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    {% get_available_languages as LANGUAGES %}
+                    {% for lang_code, lang_name in LANGUAGES %}
+                    <button type="submit" name="language" value="{{ lang_code }}" title="{{ lang_name }}" class="px-2 py-0.5 rounded-md font-semibold uppercase transition-colors cursor-pointer {% if lang_code == LANGUAGE_CODE|slice:':2' %}bg-blue-600 text-white{% else %}text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700{% endif %}">{{ lang_code }}</button>
+                    {% endfor %}
+                  </form>
+                </div>
               </li>
               <div class="my-1 border-t border-zinc-100 dark:border-zinc-700"></div>
               {% url 'account_email' as email_url %}
@@ -172,11 +196,11 @@
 
         <!-- Right Tool Controls: Unified Activity & Tasks Drawer Trigger -->
         <div class="flex items-center pl-1 sm:pl-2 ml-0.5 sm:ml-1 border-l border-zinc-200 dark:border-zinc-700 space-x-1 sm:space-x-2">
-          <button type="button" id="activity_drawer_toggle" data-drawer-target="activityDrawer" data-drawer-toggle="activityDrawer" data-drawer-placement="right" aria-controls="activityDrawer" class="relative inline-flex items-center gap-1 sm:gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-blue-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg px-1.5 sm:px-2.5 py-1.5 transition-all shadow-sm group cursor-pointer" title="Activity Center: Dask Tasks & History Log">
+          <button type="button" id="activity_drawer_toggle" data-drawer-target="activityDrawer" data-drawer-toggle="activityDrawer" data-drawer-placement="right" aria-controls="activityDrawer" class="relative inline-flex items-center gap-1 sm:gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-blue-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg px-1.5 sm:px-2.5 py-1.5 transition-all shadow-sm group cursor-pointer" title="{% trans 'Activity Center: Dask Tasks & History Log' %}">
             <span id="activity_icon" class="text-zinc-400 group-hover:text-blue-500 transition-colors">
               <i class="fas fa-bars-progress"></i>
             </span>
-            <span class="hidden sm:max-[1439px]:inline 2xl:inline font-medium">Activity</span>
+            <span class="hidden sm:max-[1439px]:inline 2xl:inline font-medium">{% trans "Activity" %}</span>
             <span id="tasks_running" class="font-bold text-[11px] bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 px-1.5 py-0.5 rounded">0</span>
             <span id="tasks_queued_badge" class="hidden whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full">0</span>
             <span id="activity_unread_dot" class="hidden w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-zinc-800 absolute -top-1 -right-1 animate-pulse"></span>
@@ -218,17 +242,17 @@
     <!-- Drawer Header -->
     <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/90">
       <h5 id="activityDrawerLabel" class="inline-flex items-center text-lg font-bold text-zinc-900 dark:text-zinc-100">
-        <i class="fas fa-layer-group mr-2.5 text-blue-500"></i> Activity Center
+        <i class="fas fa-layer-group mr-2.5 text-blue-500"></i> {% trans "Activity Center" %}
       </h5>
       <div class="flex items-center space-x-2">
-        <button type="button" id="refreshTasksBtn" data-action="refreshTasksDrawer" class="text-xs text-zinc-600 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer" title="Refresh task list & workers">
+        <button type="button" id="refreshTasksBtn" data-action="refreshTasksDrawer" class="text-xs text-zinc-600 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer" title="{% trans 'Refresh task list & workers' %}">
           <i class="fas fa-sync-alt" id="refreshTasksIcon"></i>
         </button>
         <button type="button" data-drawer-hide="activityDrawer" aria-controls="activityDrawer" class="text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-white rounded-lg text-sm w-8 h-8 inline-flex items-center justify-center transition-colors cursor-pointer">
           <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
             <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6"/>
           </svg>
-          <span class="sr-only">Close drawer</span>
+          <span class="sr-only">{% trans "Close drawer" %}</span>
         </button>
       </div>
     </div>
@@ -237,13 +261,13 @@
     <div class="flex items-center border-b border-zinc-200 dark:border-zinc-700 px-6 bg-white dark:bg-zinc-800">
       <button type="button" id="tab_btn_tasks" data-action="switchActivityTab" data-action-arg="tasks" class="inline-flex items-center gap-2 py-3 px-4 border-b-2 font-semibold text-xs sm:text-sm text-blue-600 border-blue-600 dark:text-blue-400 dark:border-blue-400 cursor-pointer transition-all">
         <i class="fas fa-microchip"></i>
-        <span>Worker & Dask Tasks</span>
+        <span>{% trans "Worker & Dask Tasks" %}</span>
         <span id="tab_tasks_badge" class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">0</span>
       </button>
       <button type="button" id="tab_btn_history" data-action="switchActivityTab" data-action-arg="history" class="inline-flex items-center gap-2 py-3 px-4 border-b-2 font-medium text-xs sm:text-sm text-zinc-500 border-transparent hover:text-zinc-700 hover:border-zinc-300 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer transition-all">
         <i class="fas fa-clock-rotate-left text-amber-500"></i>
-        <span>History Log</span>
-        <span id="tab_history_badge" class="hidden px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">New</span>
+        <span>{% trans "History Log" %}</span>
+        <span id="tab_history_badge" class="hidden px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">{% trans "New" %}</span>
       </button>
     </div>
 
@@ -256,15 +280,15 @@
         <!-- Overview Counters -->
         <div class="grid grid-cols-3 gap-3">
           <div class="p-3 bg-zinc-50 dark:bg-zinc-700/40 rounded-xl border border-zinc-200 dark:border-zinc-700/80 text-center">
-            <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Workers</div>
+            <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">{% trans "Workers" %}</div>
             <div id="drawer_workers_count" class="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-1">--</div>
           </div>
           <div class="p-3 bg-blue-50/60 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-800/60 text-center">
-            <div class="text-[11px] uppercase tracking-wider text-blue-600 dark:text-blue-400 font-semibold">Running</div>
+            <div class="text-[11px] uppercase tracking-wider text-blue-600 dark:text-blue-400 font-semibold">{% trans "Running" %}</div>
             <div id="drawer_running_count" class="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">0</div>
           </div>
           <div class="p-3 bg-amber-50/60 dark:bg-amber-900/20 rounded-xl border border-amber-200 dark:border-amber-800/60 text-center">
-            <div class="text-[11px] uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold">Queued</div>
+            <div class="text-[11px] uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold">{% trans "Queued" %}</div>
             <div id="drawer_queued_count" class="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1">0</div>
           </div>
         </div>
@@ -273,20 +297,20 @@
         <div>
           <div class="flex items-center justify-between mb-2.5">
             <h6 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center">
-              <i class="fas fa-bolt-lightning mr-1.5 text-blue-500"></i> Active Dask Tasks
+              <i class="fas fa-bolt-lightning mr-1.5 text-blue-500"></i> {% trans "Active Dask Tasks" %}
             </h6>
             <div class="flex items-center space-x-2">
-              <span id="live_tasks_count_badge" class="text-[11px] font-bold text-zinc-400 dark:text-zinc-500">0 active</span>
+              <span id="live_tasks_count_badge" class="text-[11px] font-bold text-zinc-400 dark:text-zinc-500">{% trans "0 active" %}</span>
               {% if user.is_superuser %}
-              <button type="button" data-action="bulkKillTasks" class="text-[11px] text-rose-500 hover:text-rose-700 dark:hover:text-rose-400 font-medium cursor-pointer transition-colors" title="Cancel all running & queued tasks">
-                <i class="fas fa-stop-circle mr-1"></i>Cancel All
+              <button type="button" data-action="bulkKillTasks" class="text-[11px] text-rose-500 hover:text-rose-700 dark:hover:text-rose-400 font-medium cursor-pointer transition-colors" title="{% trans 'Cancel all running & queued tasks' %}">
+                <i class="fas fa-stop-circle mr-1"></i>{% trans "Cancel All" %}
               </button>
               {% endif %}
             </div>
           </div>
           <div id="drawer_live_tasks_list" class="space-y-2.5">
             <div class="text-xs text-zinc-500 italic p-3 text-center bg-zinc-50 dark:bg-zinc-700/30 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700">
-              No active tasks currently executing on Dask.
+              {% trans "No active tasks currently executing on Dask." %}
             </div>
           </div>
         </div>
@@ -295,16 +319,16 @@
         <div>
           <div class="flex items-center justify-between mb-2.5">
             <h6 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center">
-              <i class="fas fa-network-wired mr-1.5 text-zinc-400"></i> Connected Workers
+              <i class="fas fa-network-wired mr-1.5 text-zinc-400"></i> {% trans "Connected Workers" %}
             </h6>
             {% if user.is_superuser %}
-            <button type="button" data-action="restartWorkers" class="text-[11px] text-zinc-500 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer transition-colors" title="Restart Dask worker processes">
-              <i class="fas fa-arrows-rotate mr-1"></i>Restart Workers
+            <button type="button" data-action="restartWorkers" class="text-[11px] text-zinc-500 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer transition-colors" title="{% trans 'Restart Dask worker processes' %}">
+              <i class="fas fa-arrows-rotate mr-1"></i>{% trans "Restart Workers" %}
             </button>
             {% endif %}
           </div>
           <div id="drawer_workers_list" class="space-y-2">
-            <div class="text-xs text-zinc-500 italic p-2">Loading worker nodes...</div>
+            <div class="text-xs text-zinc-500 italic p-2">{% trans "Loading worker nodes..." %}</div>
           </div>
         </div>
 
@@ -312,28 +336,28 @@
         <div>
           <div class="flex items-center justify-between mb-2">
             <h6 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center">
-              <i class="fas fa-list-check mr-1.5 text-zinc-400"></i> Task History & System Log
+              <i class="fas fa-list-check mr-1.5 text-zinc-400"></i> {% trans "Task History & System Log" %}
             </h6>
             <div class="flex items-center space-x-2">
               {% if user.is_superuser %}
-              <button type="button" data-action="pruneTasks" class="text-[11px] text-zinc-400 hover:text-rose-500 cursor-pointer transition-colors" title="Prune completed/failed logs">
-                <i class="fas fa-trash-can mr-1"></i>Prune
+              <button type="button" data-action="pruneTasks" class="text-[11px] text-zinc-400 hover:text-rose-500 cursor-pointer transition-colors" title="{% trans 'Prune completed/failed logs' %}">
+                <i class="fas fa-trash-can mr-1"></i>{% trans "Prune" %}
               </button>
               <a href="/admin/website/tasklog/" target="_blank" class="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center">
-                Admin <i class="fas fa-external-link-alt ml-1 text-[10px]"></i>
+                {% trans "Admin" %} <i class="fas fa-external-link-alt ml-1 text-[10px]"></i>
               </a>
               {% endif %}
             </div>
           </div>
           <div class="flex items-center gap-1 mb-2.5 overflow-x-auto pb-1 text-[11px]">
-            <button type="button" data-action="filterTaskDrawer" data-action-arg="all" id="task_chip_all" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium bg-zinc-200 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200 cursor-pointer">All</button>
-            <button type="button" data-action="filterTaskDrawer" data-action-arg="Running" id="task_chip_running" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">Running</button>
-            <button type="button" data-action="filterTaskDrawer" data-action-arg="Submitted" id="task_chip_submitted" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">Queued</button>
-            <button type="button" data-action="filterTaskDrawer" data-action-arg="Completed" id="task_chip_completed" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">Completed</button>
-            <button type="button" data-action="filterTaskDrawer" data-action-arg="Failed" id="task_chip_failed" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">Failed</button>
+            <button type="button" data-action="filterTaskDrawer" data-action-arg="all" id="task_chip_all" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium bg-zinc-200 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200 cursor-pointer">{% trans "All" %}</button>
+            <button type="button" data-action="filterTaskDrawer" data-action-arg="Running" id="task_chip_running" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">{% trans "Running" %}</button>
+            <button type="button" data-action="filterTaskDrawer" data-action-arg="Submitted" id="task_chip_submitted" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">{% trans "Queued" %}</button>
+            <button type="button" data-action="filterTaskDrawer" data-action-arg="Completed" id="task_chip_completed" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">{% trans "Completed" %}</button>
+            <button type="button" data-action="filterTaskDrawer" data-action-arg="Failed" id="task_chip_failed" class="task-filter-chip px-2.5 py-0.5 rounded-full font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-700/50 cursor-pointer">{% trans "Failed" %}</button>
           </div>
           <div id="drawer_tasks_list" class="space-y-2.5">
-            <div class="text-xs text-zinc-500 italic p-2">Loading tasks...</div>
+            <div class="text-xs text-zinc-500 italic p-2">{% trans "Loading tasks..." %}</div>
           </div>
         </div>
 
@@ -343,9 +367,9 @@
       <div id="panel_activity_history" class="hidden space-y-3">
         <div class="flex items-center justify-between pb-2 border-b border-zinc-100 dark:border-zinc-700/60">
           <h6 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center">
-            <i class="fas fa-clock-rotate-left mr-1.5 text-amber-500"></i> Notification History
+            <i class="fas fa-clock-rotate-left mr-1.5 text-amber-500"></i> {% trans "Notification History" %}
           </h6>
-          <span class="text-[11px] text-zinc-400 dark:text-zinc-500">Real-time updates</span>
+          <span class="text-[11px] text-zinc-400 dark:text-zinc-500">{% trans "Real-time updates" %}</span>
         </div>
         <ul id="chat-log" class="space-y-3">
           {% for new in news %}
@@ -354,7 +378,7 @@
               <dt class="text-[11px] font-medium text-zinc-400 dark:text-zinc-400 mb-1 flex items-center gap-1.5">
                 {# Entries from the middleware are plugin results #}
                 <i class="fas fa-puzzle-piece text-emerald-500" aria-hidden="true"></i>
-                <span class="font-semibold text-zinc-500 dark:text-zinc-300">Plugin</span>
+                <span class="font-semibold text-zinc-500 dark:text-zinc-300">{% trans "Plugin" %}</span>
                 <span>&middot;</span> {{new.date|date:"SHORT_DATETIME_FORMAT"}}
               </dt>
               <dd class="text-sm text-zinc-700 dark:text-zinc-200 leading-relaxed">{{new.text|safe}}</dd>
@@ -362,7 +386,7 @@
           </li>
           {% empty %}
           <li class="p-4 text-xs text-zinc-500 italic text-center bg-zinc-50 dark:bg-zinc-700/30 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700">
-            No history entries recorded yet.
+            {% trans "No history entries recorded yet." %}
           </li>
           {% endfor %}
         </ul>
@@ -375,13 +399,13 @@
   <div id="changelogDrawer" class="fixed top-0 right-0 z-[60] w-[32rem] max-w-full h-screen p-6 overflow-y-auto transition-transform translate-x-full bg-white dark:bg-zinc-800 border-l border-zinc-200 dark:border-zinc-700 shadow-2xl" tabindex="-1" aria-labelledby="changelogLabel">
     <div class="flex items-center justify-between pb-4 border-b border-zinc-200 dark:border-zinc-700 mb-4">
       <h5 id="changelogLabel" class="inline-flex items-center text-lg font-bold text-zinc-900 dark:text-zinc-100">
-        <i class="fas fa-scroll mr-2.5 text-blue-500"></i> Changelog
+        <i class="fas fa-scroll mr-2.5 text-blue-500"></i> {% trans "Changelog" %}
       </h5>
       <button type="button" data-drawer-hide="changelogDrawer" aria-controls="changelogDrawer" class="text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-white rounded-lg text-sm w-8 h-8 inline-flex items-center justify-center transition-colors cursor-pointer">
         <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
           <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6"/>
         </svg>
-        <span class="sr-only">Close menu</span>
+        <span class="sr-only">{% trans "Close menu" %}</span>
       </button>
     </div>
     <div id="changelogContent" class="markdown-body">
@@ -399,7 +423,7 @@
         <!-- Search Input Header -->
         <div class="group flex items-center px-4 py-3 border-b border-zinc-200 dark:border-zinc-700">
           <i class="fas fa-magnifying-glass text-zinc-400 group-focus-within:text-blue-500 transition-colors mr-3 text-sm"></i>
-          <input type="text" id="global_search_modal_input" class="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 p-0" placeholder="Search cases, dumps, results..." autocomplete="off">
+          <input type="text" id="global_search_modal_input" class="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 p-0" placeholder="{% trans 'Search cases, dumps, results...' %}" autocomplete="off">
           <div class="flex items-center gap-2 ms-2">
             <span id="search_loading_spinner" class="hidden text-blue-500 text-xs"><i class="fas fa-circle-notch fa-spin"></i></span>
             <kbd class="px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded">ESC</kbd>
@@ -411,24 +435,24 @@
 
         <!-- Scope Pills inside Modal -->
         <div class="flex items-center gap-1.5 px-4 py-2 bg-zinc-50 dark:bg-zinc-800/80 border-b border-zinc-200 dark:border-zinc-700/60 text-xs">
-          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-semibold text-[11px] bg-blue-600 text-white cursor-pointer" data-scope="all">All</button>
-          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-medium text-[11px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer" data-scope="cases">Cases</button>
-          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-medium text-[11px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer" data-scope="dumps">Dumps</button>
-          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-medium text-[11px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer" data-scope="results">Plugin Results</button>
+          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-semibold text-[11px] bg-blue-600 text-white cursor-pointer" data-scope="all">{% trans "All" %}</button>
+          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-medium text-[11px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer" data-scope="cases">{% trans "Cases" %}</button>
+          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-medium text-[11px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer" data-scope="dumps">{% trans "Dumps" %}</button>
+          <button type="button" class="modal-scope-btn px-2.5 py-1 rounded-md font-medium text-[11px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer" data-scope="results">{% trans "Plugin Results" %}</button>
         </div>
 
         <!-- Results Dropdown / Panel -->
         <div id="global_search_modal_results" class="overflow-y-auto p-3 divide-y divide-zinc-100 dark:divide-zinc-700/60 text-xs">
           <div class="p-6 flex flex-col items-center gap-2 text-center text-zinc-400">
             <i class="fas fa-keyboard text-2xl text-zinc-300 dark:text-zinc-600"></i>
-            <span>Type to search across cases, dumps, and Volatility plugin results</span>
+            <span>{% trans "Type to search across cases, dumps, and Volatility plugin results" %}</span>
           </div>
         </div>
 
         <!-- Footer -->
         <div class="px-4 py-2.5 bg-zinc-50 dark:bg-zinc-800/80 border-t border-zinc-200 dark:border-zinc-700/60 flex items-center justify-between text-[11px] text-zinc-400">
-          <span>Press <kbd class="px-1 py-0.5 font-mono bg-zinc-200 dark:bg-zinc-700 rounded text-[10px]">Enter</kbd> for full results page</span>
-          <a id="view_all_results_link" href="{% url 'website:global_search' %}" class="font-semibold text-blue-600 dark:text-blue-400 hover:underline">Full Search &rarr;</a>
+          <span>{% blocktrans %}Press <kbd class="px-1 py-0.5 font-mono bg-zinc-200 dark:bg-zinc-700 rounded text-[10px]">Enter</kbd> for full results page{% endblocktrans %}</span>
+          <a id="view_all_results_link" href="{% url 'website:global_search' %}" class="font-semibold text-blue-600 dark:text-blue-400 hover:underline">{% trans "Full Search" %} &rarr;</a>
         </div>
       </div>
     </div>
@@ -438,29 +462,29 @@
   {% block modal %}
   {% endblock modal %}
   {% block javascript %}
-  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261209_1" type="text/javascript"></script>
+  <script src="{% url 'javascript-catalog' %}"></script>
+  <script src="{% static 'js/orochi_safe_html.js' %}?v=20261218_1" type="text/javascript"></script>
   <script src="{% static 'js/orochi_csp.js' %}?v=20261209_1" type="text/javascript"></script>
   <script src="{% static 'js/sweetalert2.all.min.js' %}"></script>
   <script src="{% static 'js/flowbite.min.js' %}"></script>
   <script src="{% static 'js/htmx/htmx.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/orochi_htmx_patch.js' %}?v=20261202_1" type="text/javascript"></script>
-  <script defer src="{% static 'js/components.js' %}" type="text/javascript" language="javascript"></script>
+  <script defer src="{% static 'js/components.js' %}?v=20261218_1" type="text/javascript" language="javascript"></script>
   <script defer src="{% static 'js/fontawesome/all.min.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/jquery-3.7.1.min.js' %}" type="text/javascript" language="javascript"></script>
+  <script src="{% static 'js/jquery.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/dataTables.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/orochi_datatables_init.js' %}?v=20261202_1" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_datatables_init.js' %}?v=20261218_1" type="text/javascript"></script>
   <script src="{% static 'js/datatables/dataTables.buttons.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/datatables/jszip.min.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/datatables/buttons.html5.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'js/wunderbaum/wunderbaum.umd.min.js' %}" type="text/javascript"
     language="javascript"></script>
-  <script src="{% static 'js/datatables/dataTables.checkboxes.min.js' %}" type="text/javascript"
+  <script src="{% static 'js/datatables/dataTables.select.min.js' %}" type="text/javascript"
     language="javascript"></script>
   <script src="{% static 'js/marked/marked.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'colorfield/coloris/coloris.min.js' %}" type="text/javascript" language="javascript"></script>
   <script src="{% static 'colorfield/colorfield.js' %}" type="text/javascript" language="javascript"></script>
-  <script src="{% static 'js/orochi_ui.js' %}?v=20261119_1" type="text/javascript"></script>
-  <script src="{% static 'js/orochi_base.js' %}?v=20261203_3" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_ui.js' %}?v=20261218_2" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_base.js' %}?v=20261218_1" type="text/javascript"></script>
   {% if request.user.is_authenticated %}
   <script id="orochi-palette-config" type="application/json">{
     "indexUrl": "{% url 'website:index' %}",
@@ -474,7 +498,7 @@
     "operationsUrl": "{% url 'website:operations' %}",
     "auditUrl": "{% url 'website:audit_log' %}"{% endif %}
   }</script>
-  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261209_4" type="text/javascript"></script>
+  <script src="{% static 'js/orochi_search_palette.js' %}?v=20261218_1" type="text/javascript"></script>
   {% endif %}
   {% endblock javascript %}
   {% block flash_toasts %}

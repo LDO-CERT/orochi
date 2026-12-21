@@ -1,7 +1,8 @@
+{% load i18n %}
 <div class="p-6 bg-white dark:bg-zinc-800 rounded-2xl text-zinc-900 dark:text-white">
   <div class="flex items-center justify-between pb-3 mb-4 border-b border-zinc-200 dark:border-zinc-700">
     <h3 class="text-lg font-bold flex items-center gap-2">
-      <i class="fa-solid fa-flag-checkered text-purple-500"></i> Submit Artifact as CTF Discovery
+      <i class="fa-solid fa-flag-checkered text-purple-500"></i> {% trans "Submit Artifact as CTF Discovery" %}
     </h3>
     <button type="button"
             class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 text-sm cursor-pointer"
@@ -34,7 +35,7 @@
     <input type="hidden" name="extracted_file" value="{{ extracted_file }}">
 
     <div>
-      <label for="ctf-discovery-case" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Target CTF Case</label>
+      <label for="ctf-discovery-case" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Target CTF Case" %}</label>
       <select id="ctf-discovery-case" name="case" required
               class="w-full bg-white border border-zinc-300 text-zinc-900 text-sm rounded-lg px-3 py-2 dark:bg-zinc-900 dark:border-zinc-600 dark:text-white">
         {% for c in ctf_cases %}
@@ -46,22 +47,23 @@
     </div>
 
     <div>
-      <label class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">Source Plugin</label>
+      <label class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "Source Plugin" %}</label>
       <div class="text-xs font-mono bg-zinc-100 dark:bg-zinc-900 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700">
-        {{ plugin|default:"(manual / generic)" }}
+        {% trans "(manual / generic)" as default_plugin_label %}
+        {{ plugin|default:default_plugin_label }}
       </div>
     </div>
 
     <div>
-      <label for="ctf-discovery-mitre" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">MITRE ATT&CK Technique ID (optional, for bonus points)</label>
+      <label for="ctf-discovery-mitre" class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">{% trans "MITRE ATT&CK Technique ID (optional, for bonus points)" %}</label>
       <input id="ctf-discovery-mitre" name="submitted_mitre" type="text" value="{{ submitted_mitre|default:'' }}"
-             placeholder="e.g. T1055, T1071.001, T1547.001"
+             placeholder="{% trans 'e.g. T1055, T1071.001, T1547.001' %}"
              class="w-full bg-white border border-zinc-300 text-zinc-900 text-sm rounded-lg px-3 py-2 dark:bg-zinc-900 dark:border-zinc-600 dark:text-white">
     </div>
 
     {% if result_row %}
     <details class="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 px-3 py-2">
-      <summary class="text-xs font-semibold text-zinc-600 dark:text-zinc-300 cursor-pointer">Inspect artifact payload</summary>
+      <summary class="text-xs font-semibold text-zinc-600 dark:text-zinc-300 cursor-pointer">{% trans "Inspect artifact payload" %}</summary>
       <pre class="mt-2 text-[11px] font-mono text-zinc-700 dark:text-zinc-300 overflow-x-auto max-h-40 whitespace-pre-wrap">{{ result_row }}</pre>
     </details>
     {% endif %}
@@ -70,17 +72,17 @@
       <button type="button"
               class="text-zinc-700 dark:text-zinc-200 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 font-medium rounded-lg text-xs px-3.5 py-2 cursor-pointer"
               onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">
-        Close
+        {% trans "Close" %}
       </button>
       <button type="submit"
               class="text-white bg-purple-600 hover:bg-purple-700 font-medium rounded-lg text-xs px-4 py-2 transition-colors cursor-pointer">
-        <i class="fa-solid fa-paper-plane mr-1"></i> Submit Discovery
+        <i class="fa-solid fa-paper-plane mr-1"></i> {% trans "Submit Discovery" %}
       </button>
     </div>
   </form>
   {% else %}
   <p class="text-sm text-zinc-500 dark:text-zinc-400">
-    You do not have access to any active CTF case yet. Enable CTF mode on a Case first.
+    {% trans "You do not have access to any active CTF case yet. Enable CTF mode on a Case first." %}
   </p>
   {% endif %}
 </div>

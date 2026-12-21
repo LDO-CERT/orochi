@@ -15,6 +15,8 @@ from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.text import slugify
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods
 from guardian.shortcuts import get_objects_for_user
 
@@ -81,6 +83,19 @@ def _user_can_access_case(case, user) -> bool:
     return user.is_superuser or case.user_id == user.pk or case.collaborators.filter(pk=user.pk).exists()
 
 
+def _hx_toast(content: str, *, title: str | None = None, level: str = "success", **extra) -> str:
+    """Serialize an ASCII-safe HX-Trigger toast payload for HTTP headers."""
+    payload = {
+        "showMessage": {
+            "title": title or _("Operation successful!"),
+            "content": content,
+            "type": level,
+        },
+        **extra,
+    }
+    return json.dumps(payload)
+
+
 @login_required
 @role_required(is_not_readonly)
 @require_http_methods(["GET", "POST"])
@@ -109,12 +124,10 @@ def folder_create(request):
                 folder.save()
             return HttpResponse(
                 "",
-                headers={
-                    "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Folder has been created", "type": "success"}, "closeModal": true}'
-                },
+                headers={"HX-Trigger": _hx_toast(_("Folder has been created"), closeModal=True)},
             )
         except IntegrityError:
-            form.add_error("name", "Folder already exists")
+            form.add_error("name", _("Folder already exists"))
     return render(request, "website/partial_folder.html", {"form": form})
 
 
@@ -159,12 +172,10 @@ def case_create(request):
                     share_case_dumps_with_collaborators(case, request.user)
             return HttpResponse(
                 "",
-                headers={
-                    "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Case has been created", "type": "success"}, "closeModal": true, "refreshCases": true}'
-                },
+                headers={"HX-Trigger": _hx_toast(_("Case has been created"), closeModal=True, refreshCases=True)},
             )
         except IntegrityError:
-            form.add_error("name", "Case already exists")
+            form.add_error("name", _("Case already exists"))
     return render(
         request,
         "website/partial_case.html",
@@ -193,11 +204,16 @@ def case_edit(request):
                 return HttpResponse(
                     "",
                     headers={
-                        "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Case has been updated", "type": "success"}, "closeModal": true, "refreshCaseDetail": true, "refreshCases": true}'
+                        "HX-Trigger": _hx_toast(
+                            _("Case has been updated"),
+                            closeModal=True,
+                            refreshCaseDetail=True,
+                            refreshCases=True,
+                        )
                     },
                 )
             except IntegrityError:
-                form.add_error("name", "Case already exists")
+                form.add_error("name", _("Case already exists"))
         return render(request, "website/partial_case.html", {"form": form, "url": edit_url})
 
     if getattr(request, "htmx", False):
@@ -250,7 +266,7 @@ def case_delete(request, pk):
             "",
             headers={
                 "HX-Redirect": reverse("website:index"),
-                "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Case has been deleted", "type": "success"}}',
+                "HX-Trigger": _hx_toast(_("Case has been deleted")),
             },
         )
     return redirect("website:index")
@@ -270,19 +286,18 @@ def case_change_status(request, pk):
     if new_status in valid_statuses:
         case.status = new_status
         case.save(update_fields=["status"])
+        status_labels = {
+            Case.STATUS_OPEN: _("Open"),
+            Case.STATUS_IN_PROGRESS: _("In Progress"),
+            Case.STATUS_CLOSED: _("Closed"),
+        }
         return HttpResponse(
             "",
             headers={
-                "HX-Trigger": json.dumps(
-                    {
-                        "showMessage": {
-                            "title": "Operation successful!",
-                            "content": f"Case status updated to {new_status}",
-                            "type": "success",
-                        },
-                        "refreshCaseDetail": True,
-                        "refreshCases": True,
-                    }
+                "HX-Trigger": _hx_toast(
+                    _("Case status updated to %(status)s") % {"status": status_labels.get(new_status, new_status)},
+                    refreshCaseDetail=True,
+                    refreshCases=True,
                 )
             },
         )
@@ -392,15 +407,15 @@ def case_import(request):
     if request.method == "POST":
         upload = request.FILES.get("bundle")
         if not upload:
-            context["error"] = "Choose a .orochi.zip bundle."
+            context["error"] = _("Choose a .orochi.zip bundle.")
         else:
             try:
                 case = import_case_bundle(upload.read(), request.user, name_override=request.POST.get("name") or None)
             except BundleIntegrityError as exc:
-                context["error"] = f"Bundle refused: {exc}"
+                context["error"] = _("Bundle refused: %(reason)s") % {"reason": exc}
             except Exception as exc:
                 logger.warning("Case bundle import failed: %s", exc)
-                context["error"] = "The file is not a valid Orochi case bundle."
+                context["error"] = _("The file is not a valid Orochi case bundle.")
             else:
                 return HttpResponse(headers={"HX-Redirect": reverse("website:case_detail", kwargs={"pk": case.pk})})
     return render(request, "website/partial_case_import.html", context)
@@ -442,9 +457,9 @@ def case_detail(request, pk):
                 TimelineEvent.objects.create(
                     case=case, timestamp=ts, event_type=ev_type, description=desc, created_by=request.user
                 )
-                messages.success(request, "Manual timeline event added.")
+                messages.success(request, _("Manual timeline event added."))
             else:
-                messages.error(request, "Timeline event description is required.")
+                messages.error(request, _("Timeline event description is required."))
             return redirect("website:case_detail", pk=case.pk)
         elif action == "delete_timeline_event":
             from orochi.website.defaults import ACTIVITY_EVENT_TYPES
@@ -452,7 +467,7 @@ def case_detail(request, pk):
             ev_pk = pk_param(request.POST.get("event_id"))
             if ev_pk:
                 TimelineEvent.objects.filter(case=case, pk=ev_pk).exclude(event_type__in=ACTIVITY_EVENT_TYPES).delete()
-                messages.success(request, "Timeline event deleted.")
+                messages.success(request, _("Timeline event deleted."))
             return redirect("website:case_detail", pk=case.pk)
 
     visible_dumps = get_objects_for_user(request.user, "website.can_see")
@@ -746,25 +761,19 @@ def evidence_create(request):
         if form.is_valid():
             try:
                 with transaction.atomic():
-                    _ = form.save()
+                    form.save()
                 return HttpResponse(
                     "",
                     headers={
-                        "HX-Trigger": json.dumps(
-                            {
-                                "showMessage": {
-                                    "title": "Operation successful!",
-                                    "content": "Evidence has been created",
-                                    "type": "success",
-                                },
-                                "closeModal": True,
-                                "refreshCaseDetail": True,
-                            }
+                        "HX-Trigger": _hx_toast(
+                            _("Evidence has been created"),
+                            closeModal=True,
+                            refreshCaseDetail=True,
                         )
                     },
                 )
             except IntegrityError:
-                form.add_error("name", "Evidence already exists")
+                form.add_error("name", _("Evidence already exists"))
         return render(request, "website/partial_evidence.html", {"form": form})
 
     initial = {}
@@ -829,15 +838,19 @@ def finding_create(request, evidence_pk):
         if form.is_valid():
             try:
                 with transaction.atomic():
-                    _ = form.save()
+                    form.save()
                 return HttpResponse(
                     "",
                     headers={
-                        "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Finding has been created", "type": "success"}, "closeModal": true, "refreshCaseDetail": true}'
+                        "HX-Trigger": _hx_toast(
+                            _("Finding has been created"),
+                            closeModal=True,
+                            refreshCaseDetail=True,
+                        )
                     },
                 )
             except IntegrityError:
-                form.add_error("note", "Error creating finding")
+                form.add_error("note", _("Error creating finding"))
         return render(
             request,
             "website/partial_finding.html",
@@ -902,11 +915,15 @@ def finding_edit(request, pk):
                 return HttpResponse(
                     "",
                     headers={
-                        "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Finding has been updated", "type": "success"}, "closeModal": true, "refreshCaseDetail": true}'
+                        "HX-Trigger": _hx_toast(
+                            _("Finding has been updated"),
+                            closeModal=True,
+                            refreshCaseDetail=True,
+                        )
                     },
                 )
             except IntegrityError:
-                form.add_error("note", "Error updating finding")
+                form.add_error("note", _("Error updating finding"))
         return render(
             request,
             "website/partial_finding.html",
@@ -962,9 +979,7 @@ def finding_delete(request, pk):
     finding.delete()
     return HttpResponse(
         "",
-        headers={
-            "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Finding has been deleted", "type": "success"}, "refreshCaseDetail": true}'
-        },
+        headers={"HX-Trigger": _hx_toast(_("Finding has been deleted"), refreshCaseDetail=True)},
     )
 
 
@@ -982,9 +997,7 @@ def evidence_delete(request, pk):
     evidence.delete()
     return HttpResponse(
         "",
-        headers={
-            "HX-Trigger": '{"showMessage": {"title": "Operation successful!", "content": "Evidence has been deleted", "type": "success"}, "refreshCaseDetail": true}'
-        },
+        headers={"HX-Trigger": _hx_toast(_("Evidence has been deleted"), refreshCaseDetail=True)},
     )
 
 
@@ -1032,9 +1045,9 @@ def add_to_case_from_search(request):
 
         folder = None
         if folder_name:
-            folder, _ = Folder.objects.get_or_create(name=folder_name, user=request.user)
+            folder, _created = Folder.objects.get_or_create(name=folder_name, user=request.user)
 
-        case, _ = Case.objects.get_or_create(
+        case, _created = Case.objects.get_or_create(
             name=case_name,
             user=request.user,
             defaults={
@@ -1115,6 +1128,12 @@ def add_to_case_from_search(request):
 
     case_url = reverse("website:case_detail", kwargs={"pk": case.pk})
 
+    added_msg = ngettext(
+        "Successfully added %(count)d evidence item to case '%(case)s'.",
+        "Successfully added %(count)d evidence items to case '%(case)s'.",
+        len(created_evidences),
+    ) % {"count": len(created_evidences), "case": case.name}
+
     is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.POST.get("ajax") == "1"
     if is_ajax:
         return JsonResponse(
@@ -1124,14 +1143,11 @@ def add_to_case_from_search(request):
                 "case_name": case.name,
                 "case_url": case_url,
                 "evidences_count": len(created_evidences),
-                "message": f"Successfully added {len(created_evidences)} evidence item(s) to case '{case.name}'.",
+                "message": added_msg,
             }
         )
 
-    messages.success(
-        request,
-        f"Successfully added {len(created_evidences)} evidence item(s) to case '{case.name}'.",
-    )
+    messages.success(request, added_msg)
     return redirect(case_url)
 
 
@@ -1299,7 +1315,7 @@ def promote_to_finding(request):
     note = request.POST.get("note", "").strip()
 
     if new_case_name:
-        case, _ = Case.objects.get_or_create(
+        case, _created = Case.objects.get_or_create(
             name=new_case_name,
             user=request.user,
         )

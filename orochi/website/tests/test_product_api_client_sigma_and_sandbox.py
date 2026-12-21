@@ -52,11 +52,11 @@ def test_python_client_package_imports_and_cli_parser_works():
     parser = build_parser()
     args = parser.parse_args(["playbook", "run", "win_malware_quick", "abc-123"])
     assert args.command == "playbook"
-    assert args.pb_action == "run"
+    assert args.subcommand == "run"
     assert args.playbook_id == "win_malware_quick"
 
 
-def test_python_client_paths_resolve_to_real_api_routes():
+def test_python_client_paths_resolve_to_real_api_routes(tmp_path):
     """Every URL the client builds must resolve to a route of this API (a typo there is a 404 for users)."""
     from unittest.mock import MagicMock
 
@@ -107,6 +107,69 @@ def test_python_client_paths_resolve_to_real_api_routes():
     c.get_host_timeline(1)
     c.update_case(1, tlp="red")
     c.create_service_account("bot")
+    # 0.4.0 investigation results
+    c.get_dump_iocs(idx)
+    c.scan_dump_iocs(idx)
+    c.enrich_dump_ioc(idx, 1)
+    c.enrich_dump_iocs(idx)
+    c.get_dump_network(idx)
+    c.get_dump_process_tree(idx)
+    c.get_dump_timeline(idx)
+    c.search("mimikatz")
+    c.diff_dumps(idx, idx)
+    # 0.4.0 case work
+    c.list_case_notes(1)
+    c.create_case_note(1, "t", "c")
+    c.update_case_note(1, 2, title="t2")
+    c.delete_case_note(1, 2)
+    c.get_case_timeline(1)
+    c.create_case_timeline_event(1, "2026-12-10T10:00:00Z", "desc")
+    c.delete_case_timeline_event(1, 2)
+    c.promote_finding("triage", 1, case_id=1)
+    c.get_case_graph(1)
+    c.build_case_graph(1)
+    # 0.4.0 evidence, symbols and recycle bin
+    c.list_integrity_checks(idx)
+    c.verify_dump_integrity(idx)
+    c.list_plugin_runs(idx, "windows.pslist.PsList")
+    c.download_plugin_run_snapshot(idx, "windows.pslist.PsList", 1)
+    c.delete_plugin_run_snapshot(idx, "windows.pslist.PsList", 1)
+    c.diagnose_dump_symbols(idx)
+    c.auto_resolve_dump_symbols(idx, paths=["/sym.json.xz"])
+    c.retry_dump_symbols(idx)
+    c.list_recycle_bin()
+    c.delete_dump(idx)
+    c.restore_dump(idx)
+    c.purge_dump(idx, confirm=True)
+    # 0.4.0 administration and exports
+    c.list_detection_rules()
+    c.validate_detection_rule("text", "x")
+    c.create_detection_rule("r", definition="x")
+    c.update_detection_rule(1, enabled=False)
+    c.delete_detection_rule(1)
+    c.hunt_detection_rule(1)
+    c.install_plugin("https://example.com/p.zip")
+    plugin_zip = tmp_path / "p.zip"
+    plugin_zip.write_bytes(b"zip")
+    c.upload_plugin(plugin_zip)
+    c.set_plugin_enabled("windows.pslist.PsList", True)
+    c.sync_plugins()
+    c.export_dump_misp(idx, export_all_iocs=True)
+    c.export_case_thehive(1)
+    c.forward_case_siem(1)
+    # 0.4.0 plugin rows and CTF
+    c.get_plugin_rows(idx, "windows.pslist.PsList")
+    c.list_ctf_objectives(1)
+    c.create_ctf_objective(1, "Find C2", {"ImageFileName": "beacon.exe"})
+    c.set_ctf_objective_category(1, 2, 3)
+    c.delete_ctf_objective(1, 2)
+    c.list_ctf_categories(1)
+    c.create_ctf_category(1, "Network")
+    c.rename_ctf_category(1, 3, "C2")
+    c.delete_ctf_category(1, 3)
+    c.export_ctf_scenario(1)
+    c.import_ctf_scenario(1, "mode: training\n")
+    c.get_ctf_leaderboard(1)
     for method, path in seen:
         try:
             resolve(path.split("?")[0])
@@ -292,7 +355,7 @@ def test_python_client_cli_covers_2_8_3_commands():
     args = parser.parse_args(["triage", "bulk", "idx", "promote", "--ids", "1", "2", "--case-id", "3"])
     assert (args.action, args.ids, args.case_id) == ("promote", [1, 2], 3)
     args = parser.parse_args(["hunt", "start", "powershell", "--kind", "text", "--wait"])
-    assert args.hunt_action == "start" and args.wait
+    assert args.subcommand == "start" and args.wait
     assert parser.parse_args(["pack", "import", "p.json", "--dry-run"]).dry_run
     assert parser.parse_args(["playbook", "run-status", "5"]).run_id == 5
 

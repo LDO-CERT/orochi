@@ -145,6 +145,10 @@ Orochi combines these components to offer a scalable and responsive analysis env
 
 Orochi provides a modern, responsive interface powered by Tailwind CSS. You can easily toggle between Light and Dark mode using the dropdown menu in the top navigation bar. The interface utilizes HTMX for seamless, dynamic updates without full page reloads, making navigating large memory dumps fast and efficient.
 
+The interface supports **English (`EN`)** and **Italian (`IT`)**, defaulting to the browser's `Accept-Language` preference. Use the `EN` / `IT` switcher in the top-right user menu (or on the login navigation bar) to switch languages at any time; the choice is stored in the `django_language` cookie.
+
+![language-switcher](images/137_language_switcher.png)
+
 ## Login
 
 Access the Orochi GUI via Nginx. If you’re running Docker locally, open:
@@ -700,7 +704,7 @@ Orochi includes a dedicated **Network Connection Graph & Geo-Map Visualizer** (`
 
 - **Force-Directed Topology Graph**: Visualizes local processes linked to listening ports and external IP endpoints, highlighting suspicious or external C2 connections.
 - **Interactive GeoIP World Map**: Plots foreign IP endpoints on a dark-tile world map using local **MaxMind GeoLite2** databases (ASN, organization, city, country, coordinates).
-- **Socket Table & Inspector Drawer**: Filter connections by protocol, state, PID, or remote IP, inspect full process context in the side drawer, and export filtered sockets to **CSV**.
+- **Socket Table & Inspector Drawer**: Filter connections by protocol, state, PID, or remote IP, inspect full process context in the side drawer, and export the currently filtered (visible) sockets to **CSV**. The CSV button is disabled when no sockets match the active filter.
 - **DNS names**: Volatility has no DNS plugin, so install **dnscache** from the [Community Plugins Catalog](#community-plugins-catalog-orochi_plugins--custom-zip-upload) and run it on the dump. It lists the answers (A, AAAA, CNAME, PTR) in the memory of the Windows DNS Client service, expired ones not yet overwritten included. The names are shown next to the remote addresses in the graph, the socket table and the CSV, following aliases back to the name that was asked for; the full list is below the socket table.
   - A name next to a connection means that the host resolved it to that address, not that this connection used it: several names can share one address.
   - The service must be in the image and its memory not paged out. Programs with their own resolver (DNS over HTTPS in browsers, some malware) do not use this cache.

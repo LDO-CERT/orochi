@@ -5,6 +5,8 @@
 (function () {
   "use strict";
 
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+
   function initSymbolsPage() {
     var panel = document.getElementById("manage_panel");
     if (!panel || typeof window.jQuery === "undefined") return;
@@ -42,11 +44,11 @@
         error: function (xhr, error, code) {
           if (typeof toast === "function") {
             toast({
-              title: "Symbols load issue",
+              title: gettext("Symbols load issue"),
               content:
                 xhr.status === 502
-                  ? "Backend is temporarily reloading. Please retry in a few seconds."
-                  : (xhr.responseJSON && xhr.responseJSON.message) || "Error communicating with symbols API.",
+                  ? gettext("Backend is temporarily reloading. Please retry in a few seconds.")
+                  : (xhr.responseJSON && xhr.responseJSON.message) || gettext("Error communicating with symbols API."),
               type: "error",
             });
           }
@@ -210,14 +212,14 @@
           hideModal();
           table.ajax.reload();
           toast({
-            title: "Symbols added!",
-            content: data && data.message ? data.message : "Symbols added.",
+            title: gettext("Symbols added!"),
+            content: data && data.message ? data.message : gettext("Symbols added."),
             type: "success",
           });
         },
         error: function (xhr) {
-          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "Error during symbols upload.";
-          toast({ title: "Error!", content: errMsg, type: "error" });
+          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("Error during symbols upload.");
+          toast({ title: gettext("Error!"), content: errMsg, type: "error" });
         },
       });
     });
@@ -227,7 +229,7 @@
       e.preventDefault();
       var form = $(this);
       var isfPath = form.find('input[name="path"]').val();
-      $("#btn_isf_download").html('<i class="fa fa-spinner fa-spin mr-1.5"></i> Downloading...').prop("disabled", true);
+      $("#btn_isf_download").html('<i class="fa fa-spinner fa-spin mr-1.5"></i> ' + escapeHtml(gettext("Downloading..."))).prop("disabled", true);
 
       $.ajax({
         url: form.attr("action"),
@@ -240,15 +242,15 @@
           hideModal();
           table.ajax.reload();
           toast({
-            title: "Symbols downloaded!",
-            content: data.message || "Symbols downloaded successfully.",
+            title: gettext("Symbols downloaded!"),
+            content: data.message || gettext("Symbols downloaded successfully."),
             type: "success",
           });
         },
         error: function (xhr) {
           hideModal();
-          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "Failed to download from ISF server.";
-          toast({ title: "Error!", content: errMsg, type: "error" });
+          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("Failed to download from ISF server.");
+          toast({ title: gettext("Error!"), content: errMsg, type: "error" });
         },
       });
     });
@@ -297,13 +299,13 @@
         success: function (data) {
           hideModal();
           table.ajax.reload();
-          toast({ title: "Symbols added!", content: data.message, type: "success" });
+          toast({ title: gettext("Symbols added!"), content: data.message, type: "success" });
         },
         error: function (data) {
           hideModal();
           toast({
-            title: "Error!",
-            content: data && data.responseJSON && data.responseJSON.errors ? data.responseJSON.errors : "Error uploading packages.",
+            title: gettext("Error!"),
+            content: data && data.responseJSON && data.responseJSON.errors ? data.responseJSON.errors : gettext("Error uploading packages."),
             type: "error",
           });
         },
@@ -316,33 +318,33 @@
         '<form method="post" action="' + escapeHtml(cfg.dwarfGenerateUrl) + '" id="dwarf-generate-form" enctype="multipart/form-data">' +
           '<div class="flex items-center justify-between p-4 md:p-5 border-b border-zinc-200 dark:border-zinc-700">' +
             '<h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">' +
-              '<i class="fa fa-microchip text-purple-500"></i> Build Linux/ARM ISF via dwarf2json' +
+              '<i class="fa fa-microchip text-purple-500"></i> ' + escapeHtml(gettext("Build Linux/ARM ISF via dwarf2json")) +
             "</h3>" +
-            '<button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" data-action="closeModal" aria-label="Close">' +
+            '<button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" data-action="closeModal" aria-label="' + escapeHtml(gettext("Close")) + '">' +
               '<i class="fas fa-times"></i>' +
             "</button>" +
           "</div>" +
           '<div class="p-4 md:p-5 space-y-4">' +
             '<p class="text-xs text-zinc-500 dark:text-zinc-400">' +
-              'Compile a Volatility 3 <code class="font-mono">.json.xz</code> ISF symbol table directly from an unstripped Linux or ARM64 kernel <code class="font-mono">vmlinux</code> ELF binary and optional <code class="font-mono">System.map</code> on Dask workers.' +
+              gettext('Compile a Volatility 3 <code class="font-mono">.json.xz</code> ISF symbol table directly from an unstripped Linux or ARM64 kernel <code class="font-mono">vmlinux</code> ELF binary and optional <code class="font-mono">System.map</code> on Dask workers.') +
             "</p>" +
             "<div>" +
-              '<label for="dwarf_elf_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Kernel ELF Binary (vmlinux) *</label>' +
+              '<label for="dwarf_elf_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("Kernel ELF Binary (vmlinux) *")) + "</label>" +
               '<input type="file" id="dwarf_elf_file" name="elf" required class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-purple-50 file:text-purple-700 dark:file:bg-purple-950/50 dark:file:text-purple-300 hover:file:bg-purple-100 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">' +
             "</div>" +
             "<div>" +
-              '<label for="dwarf_sysmap_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">System.map (Optional)</label>' +
+              '<label for="dwarf_sysmap_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("System.map (Optional)")) + "</label>" +
               '<input type="file" id="dwarf_sysmap_file" name="system_map" class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 file:text-zinc-700 dark:file:bg-zinc-700 dark:file:text-zinc-200 hover:file:bg-zinc-200 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">' +
             "</div>" +
             "<div>" +
-              '<label for="dwarf_output_name" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Output ISF Filename (Optional)</label>' +
+              '<label for="dwarf_output_name" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("Output ISF Filename (Optional)")) + "</label>" +
               '<input type="text" id="dwarf_output_name" name="output_name" placeholder="added_custom_kernel.json.xz" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 block w-full p-2.5 shadow-2xs font-mono">' +
             "</div>" +
           "</div>" +
           '<div class="flex items-center justify-end p-4 md:p-5 border-t border-zinc-200 dark:border-zinc-700 gap-2">' +
-            '<button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" data-action="closeModal">Cancel</button>' +
+            '<button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" data-action="closeModal">' + escapeHtml(gettext("Cancel")) + "</button>" +
             '<button type="submit" id="btn_dwarf_generate" class="py-2 px-4 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 focus:ring-4 focus:ring-purple-500/20 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5">' +
-              '<i class="fa fa-gears"></i> Generate ISF' +
+              '<i class="fa fa-gears"></i> ' + escapeHtml(gettext("Generate ISF")) +
             "</button>" +
           "</div>" +
         "</form>";
@@ -357,7 +359,7 @@
       var formData = new FormData(this);
       var $btn = $("#btn_dwarf_generate");
       var origHtml = $btn.html();
-      $btn.prop("disabled", true).html('<i class="fa fa-spinner fa-spin mr-1.5"></i> Queueing dwarf2json...');
+      $btn.prop("disabled", true).html('<i class="fa fa-spinner fa-spin mr-1.5"></i> ' + escapeHtml(gettext("Queueing dwarf2json...")));
 
       $.ajax({
         url: form.attr("action"),
@@ -370,15 +372,15 @@
           hideModal();
           table.ajax.reload();
           toast({
-            title: "DWARF ISF Generation Queued",
-            content: data.message || "dwarf2json task queued on Dask worker.",
+            title: gettext("DWARF ISF Generation Queued"),
+            content: data.message || gettext("dwarf2json task queued on Dask worker."),
             type: "success",
           });
         },
         error: function (xhr) {
           $btn.prop("disabled", false).html(origHtml);
-          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "Failed to queue dwarf2json task.";
-          toast({ title: "Error!", content: errMsg, type: "error" });
+          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("Failed to queue dwarf2json task.");
+          toast({ title: gettext("Error!"), content: errMsg, type: "error" });
         },
       });
     });
@@ -389,37 +391,37 @@
         '<form method="post" action="' + escapeHtml(cfg.btfGenerateUrl) + '" id="btf-generate-form" enctype="multipart/form-data">' +
           '<div class="flex items-center justify-between p-4 md:p-5 border-b border-zinc-200 dark:border-zinc-700">' +
             '<h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">' +
-              '<i class="fa fa-bolt text-teal-500"></i> Build Linux ISF via btf2json' +
+              '<i class="fa fa-bolt text-teal-500"></i> ' + escapeHtml(gettext("Build Linux ISF via btf2json")) +
             "</h3>" +
-            '<button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" data-action="closeModal" aria-label="Close">' +
+            '<button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" data-action="closeModal" aria-label="' + escapeHtml(gettext("Close")) + '">' +
               '<i class="fas fa-times"></i>' +
             "</button>" +
           "</div>" +
           '<div class="p-4 md:p-5 space-y-4">' +
             '<p class="text-xs text-zinc-500 dark:text-zinc-400">' +
-              'Generate a Volatility 3 <code class="font-mono">.json.xz</code> ISF symbol table using <code class="font-mono">btf2json</code> from a BTF file (<code class="font-mono">/sys/kernel/btf/vmlinux</code>) or a stripped Linux <code class="font-mono">vmlinux</code> image with <code class="font-mono">CONFIG_DEBUG_INFO_BTF=y</code>.' +
+              gettext('Generate a Volatility 3 <code class="font-mono">.json.xz</code> ISF symbol table using <code class="font-mono">btf2json</code> from a BTF file (<code class="font-mono">/sys/kernel/btf/vmlinux</code>) or a stripped Linux <code class="font-mono">vmlinux</code> image with <code class="font-mono">CONFIG_DEBUG_INFO_BTF=y</code>.') +
             "</p>" +
             "<div>" +
-              '<label for="btf_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">BTF File or Stripped vmlinux *</label>' +
+              '<label for="btf_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("BTF File or Stripped vmlinux *")) + "</label>" +
               '<input type="file" id="btf_file" name="btf" required class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 dark:file:bg-teal-950/50 dark:file:text-teal-300 hover:file:bg-teal-100 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">' +
             "</div>" +
             "<div>" +
-              '<label for="btf_sysmap_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">System.map (Recommended)</label>' +
+              '<label for="btf_sysmap_file" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("System.map (Recommended)")) + "</label>" +
               '<input type="file" id="btf_sysmap_file" name="system_map" class="block w-full text-xs text-zinc-700 dark:text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 file:text-zinc-700 dark:file:bg-zinc-700 dark:file:text-zinc-200 hover:file:bg-zinc-200 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-1">' +
             "</div>" +
             "<div>" +
-              '<label for="btf_banner" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Linux Kernel Banner (Required for raw BTF)</label>' +
+              '<label for="btf_banner" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("Linux Kernel Banner (Required for raw BTF)")) + "</label>" +
               '<input type="text" id="btf_banner" name="banner" placeholder="Linux version 6.8.0-45-generic (...)" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 block w-full p-2.5 shadow-2xs font-mono">' +
             "</div>" +
             "<div>" +
-              '<label for="btf_output_name" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Output ISF Filename (Optional)</label>' +
+              '<label for="btf_output_name" class="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">' + escapeHtml(gettext("Output ISF Filename (Optional)")) + "</label>" +
               '<input type="text" id="btf_output_name" name="output_name" placeholder="added_btf_kernel.json.xz" class="bg-white dark:bg-zinc-700/60 border border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-white text-xs rounded-lg focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 block w-full p-2.5 shadow-2xs font-mono">' +
             "</div>" +
           "</div>" +
           '<div class="flex items-center justify-end p-4 md:p-5 border-t border-zinc-200 dark:border-zinc-700 gap-2">' +
-            '<button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" data-action="closeModal">Cancel</button>' +
+            '<button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" data-action="closeModal">' + escapeHtml(gettext("Cancel")) + "</button>" +
             '<button type="submit" id="btn_btf_generate" class="py-2 px-4 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 focus:ring-4 focus:ring-teal-500/20 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5">' +
-              '<i class="fa fa-bolt"></i> Generate BTF ISF' +
+              '<i class="fa fa-bolt"></i> ' + escapeHtml(gettext("Generate BTF ISF")) +
             "</button>" +
           "</div>" +
         "</form>";
@@ -434,7 +436,7 @@
       var formData = new FormData(this);
       var $btn = $("#btn_btf_generate");
       var origHtml = $btn.html();
-      $btn.prop("disabled", true).html('<i class="fa fa-spinner fa-spin mr-1.5"></i> Queueing btf2json...');
+      $btn.prop("disabled", true).html('<i class="fa fa-spinner fa-spin mr-1.5"></i> ' + escapeHtml(gettext("Queueing btf2json...")));
 
       $.ajax({
         url: form.attr("action"),
@@ -447,15 +449,15 @@
           hideModal();
           table.ajax.reload();
           toast({
-            title: "BTF ISF Generation Queued",
-            content: data.message || "btf2json task queued on Dask worker.",
+            title: gettext("BTF ISF Generation Queued"),
+            content: data.message || gettext("btf2json task queued on Dask worker."),
             type: "success",
           });
         },
         error: function (xhr) {
           $btn.prop("disabled", false).html(origHtml);
-          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "Failed to queue btf2json task.";
-          toast({ title: "Error!", content: errMsg, type: "error" });
+          var errMsg = xhr && xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("Failed to queue btf2json task.");
+          toast({ title: gettext("Error!"), content: errMsg, type: "error" });
         },
       });
     });
@@ -470,10 +472,10 @@
         dataType: "json",
         success: function (data) {
           table.ajax.reload();
-          toast({ title: "Symbols deleted!", content: data.message, type: "success" });
+          toast({ title: gettext("Symbols deleted!"), content: data.message, type: "success" });
         },
         error: function (data) {
-          toast({ title: "Error!", content: data.responseJSON.errors, type: "error" });
+          toast({ title: gettext("Error!"), content: data.responseJSON.errors, type: "error" });
         },
       });
     });
@@ -482,20 +484,20 @@
     $(document).on("click", "#btn-sync-workers", function () {
       var btn = $(this);
       var originalHtml = btn.html();
-      btn.prop("disabled", true).html('<i class="fa fa-spinner fa-spin mr-1"></i> Syncing Workers...');
+      btn.prop("disabled", true).html('<i class="fa fa-spinner fa-spin mr-1"></i> ' + escapeHtml(gettext("Syncing Workers...")));
 
       $.ajax({
         url: cfg.syncWorkersUrl,
         method: "POST",
         headers: { "X-CSRFToken": $('input[name="csrfmiddlewaretoken"]').val() },
         success: function (data) {
-          toast({ title: "Workers Synchronized!", content: data.message, type: "success" });
+          toast({ title: gettext("Workers Synchronized!"), content: data.message, type: "success" });
           btn.prop("disabled", false).html(originalHtml);
           table.ajax.reload();
         },
         error: function (xhr) {
-          var err = xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : "Failed to sync workers";
-          toast({ title: "Sync Error!", content: err, type: "error" });
+          var err = xhr.responseJSON && xhr.responseJSON.errors ? xhr.responseJSON.errors : gettext("Failed to sync workers");
+          toast({ title: gettext("Sync Error!"), content: err, type: "error" });
           btn.prop("disabled", false).html(originalHtml);
         },
       });

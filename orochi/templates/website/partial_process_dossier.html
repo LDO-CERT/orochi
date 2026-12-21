@@ -1,4 +1,5 @@
-{% load static custom_tags %}
+{% load static custom_tags i18n %}
+{% trans "(No command line arguments captured — run cmdline / psaux plugin)" as no_cmdline_msg %}
 
 <div id="process-dossier-root" class="bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden">
     <!-- Top Process Header & Lineage Bar -->
@@ -10,7 +11,7 @@
                 </div>
                 <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 whitespace-nowrap">Process 360&deg; Dossier</span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 whitespace-nowrap">{% trans "Process 360&deg; Dossier" %}</span>
                         <h2 class="text-base font-extrabold text-zinc-900 dark:text-white font-mono truncate">{{ dossier.process.name }}</h2>
                         {% if dossier.process.name|slice:":4" != "PID " %}
                         <span class="px-2 py-0.5 rounded-md font-mono text-xs font-bold bg-zinc-200/80 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 whitespace-nowrap">PID {{ dossier.process.pid }}</span>
@@ -18,14 +19,14 @@
                         <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-zinc-100 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400 whitespace-nowrap">PPID {{ dossier.process.ppid }}</span>
                         {% if dossier.process.risk_score > 0 %}
                         <span class="px-2 py-0.5 rounded-md text-xs font-bold whitespace-nowrap {% if dossier.process.risk_level == 'Critical' or dossier.process.risk_level == 'High' %}bg-rose-600 text-white{% else %}bg-amber-500 text-zinc-950{% endif %}">
-                            Risk {{ dossier.process.risk_score }} ({{ dossier.process.risk_level }})
+                            {% blocktrans with score=dossier.process.risk_score level=dossier.process.risk_level %}Risk {{ score }} ({{ level }}){% endblocktrans %}
                         </span>
                         {% endif %}
                     </div>
 
                     <!-- Ancestor Lineage Chain (Clickable Pivots) -->
                     <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mr-1">Lineage:</span>
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mr-1">{% trans "Lineage:" %}</span>
                         {% for anc in dossier.ancestors %}
                         <button type="button"
                                 onclick="if (typeof window.openProcessDossierModal === 'function') { window.openProcessDossierModal('{{ dump.index }}', {{ anc.pid }}); } else { window.location.href='{% url 'website:dump_process_dossier' dump.index anc.pid %}'; }"
@@ -46,12 +47,12 @@
             {% if not is_standalone %}
             <div class="flex items-center gap-1.5 shrink-0">
                 <a href="{% url 'website:dump_process_dossier' dump.index dossier.process.pid %}" target="_blank"
-                   class="w-8 h-8 inline-flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-white transition" title="Open in new tab">
+                   class="w-8 h-8 inline-flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-white transition" title="{% trans 'Open in new tab' %}">
                     <i class="fa-solid fa-up-right-from-square text-xs"></i>
                 </a>
                 <button type="button"
                         onclick="document.getElementById('modal-update')?.classList.add('hidden'); document.getElementById('modal-update')?.classList.remove('flex')"
-                        class="w-8 h-8 inline-flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-white transition cursor-pointer" title="Close">
+                        class="w-8 h-8 inline-flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-white transition cursor-pointer" title="{% trans 'Close' %}">
                     <i class="fa-solid fa-xmark text-sm"></i>
                 </button>
             </div>
@@ -70,14 +71,14 @@
             <a href="{% url 'website:dump_process_tree' dump.index %}?focus={{ dossier.process.pid }}" target="_blank"
                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 transition shadow-2xs">
                 <i class="fa-solid fa-sitemap text-emerald-500"></i>
-                <span>Focus in Tree</span>
+                <span>{% trans "Focus in Tree" %}</span>
             </a>
             {% if not readonly %}
             <button type="button"
                     onclick="if (typeof window.openEvidenceModal === 'function') { window.openEvidenceModal('{{ dump.index }}', 'Process 360 Dossier', { PID: {{ dossier.process.pid }}, PPID: {{ dossier.process.ppid }}, Process: '{{ dossier.process.name|escapejs }}', CommandLine: '{{ dossier.process.cmdline|escapejs }}', Offset: '{{ dossier.process.offset|escapejs }}', RiskLevel: '{{ dossier.process.risk_level|escapejs }}', SocketsCount: {{ dossier.network|length }}, MalfindCount: {{ dossier.malfind|length }} }, null); }"
                     class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-purple-600 hover:bg-purple-500 text-white transition shadow-2xs cursor-pointer">
                 <i class="fa-solid fa-briefcase"></i>
-                <span>Add Dossier to Case</span>
+                <span>{% trans "Add Dossier to Case" %}</span>
             </button>
             {% endif %}
         </div>
@@ -89,7 +90,7 @@
             <div class="flex items-center gap-2.5">
                 <span class="text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                     <i class="fa-solid fa-layer-group text-blue-500"></i>
-                    <span>Forensic Plugin Coverage: {{ dossier.coverage.executed }} / {{ dossier.coverage.total }} ({{ dossier.coverage.pct }}%)</span>
+                    <span>{% blocktrans with executed=dossier.coverage.executed total=dossier.coverage.total pct=dossier.coverage.pct %}Forensic Plugin Coverage: {{ executed }} / {{ total }} ({{ pct }}%){% endblocktrans %}</span>
                 </span>
                 <div class="w-28 h-2 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
                     <div class="h-full bg-blue-600 rounded-full transition-all" style="width: {{ dossier.coverage.pct }}%;"></div>
@@ -97,7 +98,7 @@
                 {% if dossier.coverage.running > 0 %}
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
                     <i class="fa-solid fa-circle-notch fa-spin text-[10px]"></i>
-                    <span>{{ dossier.coverage.running }} Running on Dask</span>
+                    <span>{% blocktrans with count=dossier.coverage.running %}{{ count }} Running on Dask{% endblocktrans %}</span>
                 </span>
                 {% endif %}
             </div>
@@ -110,7 +111,7 @@
                         hx-swap="outerHTML"
                         class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 transition cursor-pointer">
                     <i class="fa-solid fa-rotate text-blue-500"></i>
-                    <span>Refresh Status</span>
+                    <span>{% trans "Refresh Status" %}</span>
                 </button>
                 {% endif %}
                 {% if dossier.coverage.missing_count > 0 and not readonly %}
@@ -123,7 +124,7 @@
                     <button type="submit"
                             class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-2xs transition cursor-pointer">
                         <i class="fa-solid fa-bolt text-[10px]"></i>
-                        <span>Run {{ dossier.coverage.missing_count }} Missing Plugin{{ dossier.coverage.missing_count|pluralize }}</span>
+                        <span>{% blocktrans count counter=dossier.coverage.missing_count %}Run {{ counter }} Missing Plugin{% plural %}Run {{ counter }} Missing Plugins{% endblocktrans %}</span>
                     </button>
                 </form>
                 {% endif %}
@@ -132,7 +133,7 @@
 
         {% if enqueued_plugins %}
         <div class="mb-2 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between">
-            <span><i class="fa-solid fa-check-circle mr-1.5"></i>Submitted to Dask queue: <strong class="font-mono">{{ enqueued_plugins|join:", " }}</strong></span>
+            <span><i class="fa-solid fa-check-circle mr-1.5"></i>{% blocktrans with plugins=enqueued_plugins|join:", " %}Submitted to Dask queue: <strong class="font-mono">{{ plugins }}</strong>{% endblocktrans %}</span>
         </div>
         {% endif %}
 
@@ -155,8 +156,8 @@
                       class="inline ml-0.5">
                     {% csrf_token %}
                     <input type="hidden" name="plugin" value="{{ item.name }}">
-                    <button type="submit" class="px-1.5 py-0.2 rounded bg-blue-600 hover:bg-blue-500 text-white text-[9px] font-bold transition cursor-pointer" title="Run {{ item.name }} on Dask">
-                        <i class="fa-solid fa-play text-[8px]"></i> Run
+                    <button type="submit" class="px-1.5 py-0.2 rounded bg-blue-600 hover:bg-blue-500 text-white text-[9px] font-bold transition cursor-pointer" title="{% blocktrans with name=item.name %}Run {{ name }} on Dask{% endblocktrans %}">
+                        <i class="fa-solid fa-play text-[8px]"></i> {% trans "Run" %}
                     </button>
                 </form>
                 {% endif %}
@@ -172,32 +173,32 @@
             <div class="lg:col-span-2 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50 space-y-3">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                        <i class="fa-solid fa-terminal text-emerald-500"></i> Command Line &amp; Execution Context
+                        <i class="fa-solid fa-terminal text-emerald-500"></i> {% trans "Command Line &amp; Execution Context" %}
                     </span>
                     <span class="text-[11px] font-mono text-zinc-500">
-                        {% if dossier.process.create_time %}Created: {{ dossier.process.create_time }}{% endif %}
-                        {% if dossier.process.exit_time %} &bull; Exited: {{ dossier.process.exit_time }}{% endif %}
+                        {% if dossier.process.create_time %}{% trans "Created:" %} {{ dossier.process.create_time }}{% endif %}
+                        {% if dossier.process.exit_time %} &bull; {% trans "Exited:" %} {{ dossier.process.exit_time }}{% endif %}
                     </span>
                 </div>
                 <div class="p-3 rounded-xl bg-zinc-950 text-emerald-400 font-mono text-xs break-words border border-zinc-800 select-text">
-                    {{ dossier.process.cmdline|default:"(No command line arguments captured — run cmdline / psaux plugin)" }}
+                    {{ dossier.process.cmdline|default:no_cmdline_msg }}
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                     <div class="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 min-w-0">
-                        <span class="text-[10px] text-zinc-400 block truncate" title="Virtual Offset">Virtual Offset</span>
+                        <span class="text-[10px] text-zinc-400 block truncate" title="{% trans 'Virtual Offset' %}">{% trans "Virtual Offset" %}</span>
                         <span class="font-mono font-semibold block truncate" title="{{ dossier.process.offset|default:'—' }}">{{ dossier.process.offset|default:"—" }}</span>
                     </div>
                     <div class="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 min-w-0">
-                        <span class="text-[10px] text-zinc-400 block truncate" title="Threads / Handles">Threads / Handles</span>
+                        <span class="text-[10px] text-zinc-400 block truncate" title="{% trans 'Threads / Handles' %}">{% trans "Threads / Handles" %}</span>
                         <span class="font-mono font-semibold block truncate">{{ dossier.process.threads|default:"—" }} / {{ dossier.process.handles|default:"—" }}</span>
                     </div>
                     <div class="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 min-w-0">
-                        <span class="text-[10px] text-zinc-400 block truncate" title="Session ID">Session ID</span>
+                        <span class="text-[10px] text-zinc-400 block truncate" title="{% trans 'Session ID' %}">{% trans "Session ID" %}</span>
                         <span class="font-mono font-semibold block truncate">{{ dossier.process.session_id|default:"—" }}</span>
                     </div>
                     <div class="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 min-w-0">
-                        <span class="text-[10px] text-zinc-400 block truncate" title="32-bit (Wow64)">32-bit (Wow64)</span>
-                        <span class="font-mono font-semibold block truncate">{{ dossier.process.wow64|yesno:"Yes,No" }}</span>
+                        <span class="text-[10px] text-zinc-400 block truncate" title="{% trans '32-bit (Wow64)' %}">{% trans "32-bit (Wow64)" %}</span>
+                        <span class="font-mono font-semibold block truncate">{% if dossier.process.wow64 %}{% trans "Yes" %}{% else %}{% trans "No" %}{% endif %}</span>
                     </div>
                 </div>
             </div>
@@ -205,7 +206,7 @@
             <!-- Child Processes Spawned -->
             <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50 flex flex-col">
                 <div class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2.5 flex items-center justify-between">
-                    <span class="whitespace-nowrap"><i class="fa-solid fa-diagram-next text-blue-500 mr-1.5"></i>Child Processes ({{ dossier.children|length }})</span>
+                    <span class="whitespace-nowrap"><i class="fa-solid fa-diagram-next text-blue-500 mr-1.5"></i>{% blocktrans with count=dossier.children|length %}Child Processes ({{ count }}){% endblocktrans %}</span>
                 </div>
                 <div class="space-y-1.5 max-h-44 overflow-y-auto flex-1">
                     {% for child in dossier.children %}
@@ -216,7 +217,7 @@
                         <span class="px-1.5 py-0.5 rounded font-mono text-[10px] bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 shrink-0">PID {{ child.pid }}</span>
                     </button>
                     {% empty %}
-                    <div class="text-xs text-zinc-400 italic py-6 text-center">No child processes spawned by PID {{ dossier.process.pid }}.</div>
+                    <div class="text-xs text-zinc-400 italic py-6 text-center">{% blocktrans with pid=dossier.process.pid %}No child processes spawned by PID {{ pid }}.{% endblocktrans %}</div>
                     {% endfor %}
                 </div>
             </div>
@@ -228,7 +229,7 @@
             {% if dossier.findings %}
             <div class="p-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/30 dark:bg-rose-950/20 space-y-2">
                 <div class="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-                    <i class="fa-solid fa-shield-virus"></i> Forensic Triage Alerts ({{ dossier.findings|length }})
+                    <i class="fa-solid fa-shield-virus"></i> {% blocktrans with count=dossier.findings|length %}Forensic Triage Alerts ({{ count }}){% endblocktrans %}
                 </div>
                 {% for f in dossier.findings %}
                 <div class="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-800/60 text-xs">
@@ -245,7 +246,7 @@
             {% if dossier.secrets %}
             <div class="p-4 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/20 space-y-2">
                 <div class="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-                    <i class="fa-solid fa-key"></i> Extracted Secrets ({{ dossier.secrets|length }})
+                    <i class="fa-solid fa-key"></i> {% blocktrans with count=dossier.secrets|length %}Extracted Secrets ({{ count }}){% endblocktrans %}
                 </div>
                 {% for s in dossier.secrets %}
                 <div class="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-800/60 text-xs">
@@ -267,14 +268,14 @@
             {% if dossier.malfind %}
             <div class="p-4 rounded-xl border border-rose-200 dark:border-rose-800/60 bg-white dark:bg-zinc-900 space-y-2.5">
                 <div class="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-                    <i class="fa-solid fa-bug"></i> Injected Memory Regions (Malfind: {{ dossier.malfind|length }})
+                    <i class="fa-solid fa-bug"></i> {% blocktrans with count=dossier.malfind|length %}Injected Memory Regions (Malfind: {{ count }}){% endblocktrans %}
                 </div>
                 <div class="space-y-2 max-h-60 overflow-y-auto">
                     {% for m in dossier.malfind %}
                     <div class="p-2.5 rounded-lg bg-zinc-950 text-zinc-200 border border-zinc-800 font-mono text-[11px]">
                         <div class="flex items-center justify-between text-xs mb-1">
                             <span class="text-rose-400 font-bold">{{ m.start }} &ndash; {{ m.end }} ({{ m.protection }})</span>
-                            {% if m.has_pe %}<span class="px-1.5 py-0.2 rounded text-[10px] bg-amber-500 text-zinc-950 font-bold">MZ / PE Header</span>{% elif m.has_elf %}<span class="px-1.5 py-0.2 rounded text-[10px] bg-amber-500 text-zinc-950 font-bold">ELF Header</span>{% endif %}
+                            {% if m.has_pe %}<span class="px-1.5 py-0.2 rounded text-[10px] bg-amber-500 text-zinc-950 font-bold">{% trans "MZ / PE Header" %}</span>{% elif m.has_elf %}<span class="px-1.5 py-0.2 rounded text-[10px] bg-amber-500 text-zinc-950 font-bold">{% trans "ELF Header" %}</span>{% endif %}
                         </div>
                         <pre class="text-[10px] text-emerald-400 overflow-x-auto max-h-24">{{ m.hexdump|default:m.disassembly }}</pre>
                     </div>
@@ -286,7 +287,7 @@
             {% if dossier.console %}
             <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-950 text-zinc-100 space-y-2">
                 <div class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                    <i class="fa-solid fa-terminal"></i> Interactive Shell / Console History ({{ dossier.console|length }})
+                    <i class="fa-solid fa-terminal"></i> {% blocktrans with count=dossier.console|length %}Interactive Shell / Console History ({{ count }}){% endblocktrans %}
                 </div>
                 <div class="space-y-1.5 max-h-60 overflow-y-auto font-mono text-xs">
                     {% for c in dossier.console %}
@@ -307,7 +308,7 @@
             <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <span class="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5 whitespace-nowrap">
-                        <i class="fa-solid fa-network-wired text-cyan-500"></i> Network Sockets ({{ dossier.network|length }})
+                        <i class="fa-solid fa-network-wired text-cyan-500"></i> {% blocktrans with count=dossier.network|length %}Network Sockets ({{ count }}){% endblocktrans %}
                     </span>
                     {% with st=dossier.section_status.network %}
                     {% if st %}
@@ -321,7 +322,7 @@
                 <div class="max-h-52 overflow-y-auto">
                     <table class="w-full text-left text-xs font-mono">
                         <thead class="text-[10px] uppercase text-zinc-400 border-b border-zinc-200 dark:border-zinc-800">
-                            <tr><th class="py-1.5">Proto</th><th class="py-1.5">Local</th><th class="py-1.5">Remote</th><th class="py-1.5">State</th></tr>
+                            <tr><th class="py-1.5">{% trans "Proto" %}</th><th class="py-1.5">{% trans "Local" %}</th><th class="py-1.5">{% trans "Remote" %}</th><th class="py-1.5">{% trans "State" %}</th></tr>
                         </thead>
                         <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                             {% for s in dossier.network %}
@@ -338,9 +339,9 @@
                 {% else %}
                 <div class="text-xs text-zinc-400 py-4 text-center">
                     {% if dossier.section_status.network.status == 'not_executed' %}
-                    Plugin <code class="font-mono">{{ dossier.section_status.network.plugin_name }}</code> has not been executed yet. Use the Coverage bar above to run it.
+                    {% blocktrans with plugin_name=dossier.section_status.network.plugin_name %}Plugin <code class="font-mono">{{ plugin_name }}</code> has not been executed yet. Use the Coverage bar above to run it.{% endblocktrans %}
                     {% else %}
-                    No active sockets associated with PID {{ dossier.process.pid }}.
+                    {% blocktrans with pid=dossier.process.pid %}No active sockets associated with PID {{ pid }}.{% endblocktrans %}
                     {% endif %}
                 </div>
                 {% endif %}
@@ -350,7 +351,7 @@
             <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <span class="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5 whitespace-nowrap">
-                        <i class="fa-solid fa-sliders text-amber-500"></i> Environment Variables ({{ dossier.envars|length }}{% if dossier.credential_envars_count %} &bull; <span class="text-amber-600 dark:text-amber-400">{{ dossier.credential_envars_count }} sensitive</span>{% endif %})
+                        <i class="fa-solid fa-sliders text-amber-500"></i> {% trans "Environment Variables" %} ({{ dossier.envars|length }}{% if dossier.credential_envars_count %} &bull; <span class="text-amber-600 dark:text-amber-400">{% blocktrans with count=dossier.credential_envars_count %}{{ count }} sensitive{% endblocktrans %}</span>{% endif %})
                     </span>
                     {% with st=dossier.section_status.envars %}
                     {% if st %}
@@ -374,9 +375,9 @@
                 {% else %}
                 <div class="text-xs text-zinc-400 py-4 text-center">
                     {% if dossier.section_status.envars.status == 'not_executed' %}
-                    Plugin <code class="font-mono">{{ dossier.section_status.envars.plugin_name }}</code> has not been executed yet.
+                    {% blocktrans with plugin_name=dossier.section_status.envars.plugin_name %}Plugin <code class="font-mono">{{ plugin_name }}</code> has not been executed yet.{% endblocktrans %}
                     {% else %}
-                    No environment variables extracted for PID {{ dossier.process.pid }}.
+                    {% blocktrans with pid=dossier.process.pid %}No environment variables extracted for PID {{ pid }}.{% endblocktrans %}
                     {% endif %}
                 </div>
                 {% endif %}
@@ -386,7 +387,7 @@
             <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <span class="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5 whitespace-nowrap">
-                        <i class="fa-solid fa-cubes text-purple-500"></i> Modules &amp; Memory Maps ({{ dossier.modules_total }}{% if dossier.unlinked_or_rwx_count %} &bull; <span class="text-rose-600 dark:text-rose-400">{{ dossier.unlinked_or_rwx_count }} anomalous</span>{% endif %})
+                        <i class="fa-solid fa-cubes text-purple-500"></i> {% trans "Modules &amp; Memory Maps" %} ({{ dossier.modules_total }}{% if dossier.unlinked_or_rwx_count %} &bull; <span class="text-rose-600 dark:text-rose-400">{% blocktrans with count=dossier.unlinked_or_rwx_count %}{{ count }} anomalous{% endblocktrans %}</span>{% endif %})
                     </span>
                     {% with st=dossier.section_status.modules %}
                     {% if st %}
@@ -417,9 +418,9 @@
                 {% else %}
                 <div class="text-xs text-zinc-400 py-4 text-center">
                     {% if dossier.section_status.modules.status == 'not_executed' %}
-                    Plugin <code class="font-mono">{{ dossier.section_status.modules.plugin_name }}</code> has not been executed yet.
+                    {% blocktrans with plugin_name=dossier.section_status.modules.plugin_name %}Plugin <code class="font-mono">{{ plugin_name }}</code> has not been executed yet.{% endblocktrans %}
                     {% else %}
-                    No module or memory map entries for PID {{ dossier.process.pid }}.
+                    {% blocktrans with pid=dossier.process.pid %}No module or memory map entries for PID {{ pid }}.{% endblocktrans %}
                     {% endif %}
                 </div>
                 {% endif %}
@@ -429,7 +430,7 @@
             <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-3">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                        <i class="fa-solid fa-folder-tree text-emerald-500"></i> Privileges ({{ dossier.privileges|length }}) &amp; Open Handles ({{ dossier.handles_total }})
+                        <i class="fa-solid fa-folder-tree text-emerald-500"></i> {% blocktrans with privs=dossier.privileges|length handles=dossier.handles_total %}Privileges ({{ privs }}) &amp; Open Handles ({{ handles }}){% endblocktrans %}
                     </span>
                 </div>
                 {% if dossier.privileges %}
@@ -453,9 +454,9 @@
                 {% elif not dossier.privileges %}
                 <div class="text-xs text-zinc-400 py-4 text-center">
                     {% if dossier.section_status.handles.status == 'not_executed' and dossier.section_status.privileges.status == 'not_executed' %}
-                    Run <code class="font-mono">handles</code> / <code class="font-mono">lsof</code> or <code class="font-mono">privileges</code> / <code class="font-mono">capabilities</code> from the Coverage bar above to inspect handles and tokens.
+                    {% blocktrans %}Run <code class="font-mono">handles</code> / <code class="font-mono">lsof</code> or <code class="font-mono">privileges</code> / <code class="font-mono">capabilities</code> from the Coverage bar above to inspect handles and tokens.{% endblocktrans %}
                     {% else %}
-                    No privileges or open handles recorded for PID {{ dossier.process.pid }}.
+                    {% blocktrans with pid=dossier.process.pid %}No privileges or open handles recorded for PID {{ pid }}.{% endblocktrans %}
                     {% endif %}
                 </div>
                 {% endif %}

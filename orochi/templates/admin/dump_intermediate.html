@@ -1,12 +1,13 @@
 {% extends "admin/base_site.html" %}
+{% load i18n %}
 
 {% block content %}
 <form action="" method="post">
     {% csrf_token %}
-    <p>Selected dumps:</p>
+    <p>{% trans "Selected dumps:" %}</p>
     <ul>{{ items|unordered_list }}</ul>
     {{ form }}
     <input type="hidden" name="action" value="{{action}}" />
-    <input type="submit" name="apply" value="Confirm" />
+    <input type="submit" name="apply" value="{% trans 'Confirm' %}" />
 </form>
 {% endblock %}

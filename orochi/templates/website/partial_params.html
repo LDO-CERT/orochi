@@ -1,4 +1,4 @@
-{% load widget_tweaks %}
+{% load i18n widget_tweaks %}
 {% load custom_tags %}
 
 <form method="post" action="{% url 'api:dumps_plugin_execute' pks=pks plugin_name=plugin_name %}"
@@ -7,17 +7,17 @@
     {% csrf_token %}
     <div class="flex items-center justify-between p-4 md:p-5 border-b border-zinc-200 dark:border-zinc-700">
         <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-            <i class="fas fa-arrows-rotate text-blue-500"></i> Rerun Plugin with Parameters
+            <i class="fas fa-arrows-rotate text-blue-500"></i> {% trans "Rerun Plugin with Parameters" %}
         </h3>
         <button type="button" class="text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center transition-colors cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">
             <i class="fas fa-times"></i>
-            <span class="sr-only">Close modal</span>
+            <span class="sr-only">{% trans "Close modal" %}</span>
         </button>
     </div>
     <div class="p-4 md:p-5 space-y-4">
         {% if annotation_count %}
         <div class="rerun-annotation-warning text-xs rounded-lg p-2.5 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-            <i class="fa-solid fa-comment-dots"></i> {{ annotation_count }} annotation{{ annotation_count|pluralize }} on the current rows. The re-run archives these rows: annotations move to identical new rows, and those whose row no longer appears stay visible as <b>orphaned</b> in Run History.
+            <i class="fa-solid fa-comment-dots"></i> {% blocktrans count counter=annotation_count %}{{ counter }} annotation on the current rows. The re-run archives these rows: annotations move to identical new rows, and those whose row no longer appears stay visible as <b>orphaned</b> in Run History.{% plural %}{{ counter }} annotations on the current rows. The re-run archives these rows: annotations move to identical new rows, and those whose row no longer appears stay visible as <b>orphaned</b> in Run History.{% endblocktrans %}
         </div>
         {% endif %}
         {% for field in form.visible_fields %}
@@ -45,9 +45,9 @@
         {% endfor %}
     </div>
     <div class="flex items-center justify-end p-4 md:p-5 border-t border-zinc-200 dark:border-zinc-700 gap-2">
-        <button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">Cancel</button>
+        <button type="button" class="py-2 px-4 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-sm cursor-pointer" onclick="document.getElementById('modal-update').classList.add('hidden'); document.getElementById('modal-update').classList.remove('flex')">{% trans "Cancel" %}</button>
         <button type="submit" class="py-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5">
-            <i class="fas fa-arrows-rotate"></i> Rerun Plugin
+            <i class="fas fa-arrows-rotate"></i> {% trans "Rerun Plugin" %}
         </button>
     </div>
 </form>

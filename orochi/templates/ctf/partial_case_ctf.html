@@ -1,75 +1,76 @@
+{% load i18n %}
 <div id="case-ctf-panel"
      class="mb-6 bg-white dark:bg-zinc-800/90 p-6 rounded-2xl border border-purple-200/80 dark:border-purple-800/60 shadow-sm"
      hx-target="this" hx-swap="outerHTML"
      data-ctf-case-id="{{ case.pk }}">
   <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
     <h3 class="text-base font-bold text-zinc-900 dark:text-white flex items-center flex-wrap gap-2">
-      <i class="fa-solid fa-flag-checkered text-purple-500"></i> CTF Challenge
+      <i class="fa-solid fa-flag-checkered text-purple-500"></i> {% trans "CTF Challenge" %}
       {% if can_manage %}
-      <span class="text-[11px] font-semibold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200/80 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/60 px-2 py-0.5 rounded-full whitespace-nowrap">Instructor view</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200/80 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/60 px-2 py-0.5 rounded-full whitespace-nowrap">{% trans "Instructor view" %}</span>
       {% endif %}
       {% if case.ctf_mode == 'competition' %}
       <span class="text-[11px] font-semibold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 px-2 py-0.5 rounded-full whitespace-nowrap">
-        <i class="fa-solid fa-eye-slash mr-1"></i>Competition (Blind)
+        <i class="fa-solid fa-eye-slash mr-1"></i>{% trans "Competition (Blind)" %}
       </span>
       {% else %}
       <span class="text-[11px] font-semibold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60 px-2 py-0.5 rounded-full whitespace-nowrap">
-        <i class="fa-solid fa-bolt mr-1"></i>Practice
+        <i class="fa-solid fa-bolt mr-1"></i>{% trans "Practice" %}
       </span>
       {% endif %}
       {% if case.ctf_dynamic_scoring %}
-      <span class="text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60 px-2 py-0.5 rounded-full whitespace-nowrap" title="Points decrease as more analysts solve an item">Dynamic points</span>
+      <span class="text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60 px-2 py-0.5 rounded-full whitespace-nowrap" title="{% trans 'Points decrease as more analysts solve an item' %}">{% trans "Dynamic points" %}</span>
       {% endif %}
       {% if can_manage and case.ctf_published %}
-      <span class="text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/60 px-2 py-0.5 rounded-full whitespace-nowrap" title="Any user can start a private copy from the CTF Challenges page">
-        <i class="fa-solid fa-globe mr-0.5"></i>Published · {{ participants_count }} participant{{ participants_count|pluralize }}
+      <span class="text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/60 px-2 py-0.5 rounded-full whitespace-nowrap" title="{% trans 'Any user can start a private copy from the CTF Challenges page' %}">
+        <i class="fa-solid fa-globe mr-0.5"></i>{% blocktrans count counter=participants_count %}Published · {{ counter }} participant{% plural %}Published · {{ counter }} participants{% endblocktrans %}
       </span>
       {% endif %}
       {% if case.ctf_first_blood_bonus %}
-      <span class="text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60 px-2 py-0.5 rounded-full whitespace-nowrap">First Blood +{{ case.ctf_first_blood_bonus }}%</span>
+      <span class="text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60 px-2 py-0.5 rounded-full whitespace-nowrap">{% blocktrans with bonus=case.ctf_first_blood_bonus %}First Blood +{{ bonus }}%{% endblocktrans %}</span>
       {% endif %}
     </h3>
     {% if can_manage %}
     <div class="flex flex-wrap items-center gap-2">
       <a href="{% url 'ctf:case_ctf_scoreboard' case.pk %}"
          class="text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors">
-        <i class="fa-solid fa-ranking-star mr-1"></i> Scoreboard
+        <i class="fa-solid fa-ranking-star mr-1"></i> {% trans "Scoreboard" %}
       </a>
       <button type="button"
               class="text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer"
               hx-post="{% url 'ctf:case_ctf_promote_evidences' case.pk %}"
-              title="Convert existing Case Evidences (and linked MITRE Findings) into ground-truth Discovery Objectives">
-        <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Golden Case
+              title="{% trans 'Convert existing Case Evidences (and linked MITRE Findings) into ground-truth Discovery Objectives' %}">
+        <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> {% trans "Golden Case" %}
       </button>
       <a href="{% url 'ctf:case_ctf_scenario_export' case.pk %}?format=yaml"
          class="text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-700/60 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors"
-         title="Export CTF scenario as YAML">
+         title="{% trans 'Export CTF scenario as YAML' %}">
         <i class="fa-solid fa-file-export mr-1"></i> YAML
       </a>
       <a href="{% url 'ctf:case_ctf_scenario_export' case.pk %}?format=json"
          class="text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-700/60 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors"
-         title="Export CTF scenario as JSON">
+         title="{% trans 'Export CTF scenario as JSON' %}">
         <i class="fa-solid fa-code mr-1"></i> JSON
       </a>
       <button type="button"
               class="text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 border border-rose-200 dark:border-rose-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer"
               hx-post="{% url 'ctf:case_ctf_reset' case.pk %}"
-              hx-confirm="Reset all CTF submissions and unlocked hints for this case? This cannot be undone.">
-        <i class="fa-solid fa-rotate-left mr-1"></i> Reset Submissions
+              hx-confirm="{% trans 'Reset all CTF submissions and unlocked hints for this case? This cannot be undone.' %}">
+        <i class="fa-solid fa-rotate-left mr-1"></i> {% trans "Reset Submissions" %}
       </button>
     </div>
     {% elif questions or objectives %}
     <div class="flex flex-wrap items-center gap-3 text-sm text-zinc-600 dark:text-zinc-300" data-testid="ctf-score">
       <a href="{% url 'ctf:case_ctf_scoreboard' case.pk %}"
          class="text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors">
-        <i class="fa-solid fa-ranking-star mr-1"></i> Scoreboard
+        <i class="fa-solid fa-ranking-star mr-1"></i> {% trans "Scoreboard" %}
       </a>
       {% if is_blind %}
-      <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Blind grading active</span>
+      <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">{% trans "Blind grading active" %}</span>
       {% else %}
-      <span class="font-bold text-purple-600 dark:text-purple-400">{{ my_points }}</span> pts
+      <span class="font-bold text-purple-600 dark:text-purple-400">{{ my_points }}</span> {% trans "pts" %}
       <span class="text-zinc-400 dark:text-zinc-500">·</span>
-      {{ solved_count }} of {{ total_items }} solved
+      {% blocktrans %}{{ solved_count }} of {{ total_items }} solved{% endblocktrans %}
       {% endif %}
     </div>
     {% endif %}
@@ -90,15 +91,15 @@
   {% if objectives and not can_manage and not is_blind %}
   <div class="mb-5 grid grid-cols-2 sm:grid-cols-5 gap-2.5" data-testid="ctf-ir-metrics">
     <div class="rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-700/70 p-3">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Precision</div>
+      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "Precision" %}</div>
       <div class="text-base font-bold text-emerald-600 dark:text-emerald-400">{{ metrics.precision_pct }}%</div>
     </div>
     <div class="rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-700/70 p-3">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Recall</div>
+      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "Recall" %}</div>
       <div class="text-base font-bold text-sky-600 dark:text-sky-400">{{ metrics.recall_pct }}%</div>
     </div>
     <div class="rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-700/70 p-3">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">F1 Score</div>
+      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "F1 Score" %}</div>
       <div class="text-base font-bold text-purple-600 dark:text-purple-400">{{ metrics.f1_pct }}%</div>
     </div>
     <div class="rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-700/70 p-3">
@@ -110,7 +111,7 @@
       </div>
     </div>
     <div class="rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-700/70 p-3">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400" title="Discoveries with a correct MITRE technique / discoveries made first">MITRE bonus / First Blood</div>
+      <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400" title="{% trans 'Discoveries with a correct MITRE technique / discoveries made first' %}">{% trans "MITRE bonus / First Blood" %}</div>
       <div class="text-sm font-mono font-bold text-indigo-600 dark:text-indigo-400">
         {{ metrics.mitre_bonus_count }} / {{ metrics.first_blood_count }}
       </div>
@@ -123,25 +124,25 @@
   <div class="mb-5 grid grid-cols-1 md:grid-cols-2 gap-3">
     <details class="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900/40 px-4 py-2.5">
       <summary class="text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer flex items-center gap-1.5">
-        <i class="fa-solid fa-sliders text-purple-500"></i> Scoring & Competition Settings
+        <i class="fa-solid fa-sliders text-purple-500"></i> {% trans "Scoring & Competition Settings" %}
       </summary>
       <form class="mt-3 space-y-2.5" hx-post="{% url 'ctf:case_ctf_settings' case.pk %}">
         <div class="grid grid-cols-2 gap-2.5">
           <div>
-            <label for="ctf-mode-select" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">Mode</label>
+            <label for="ctf-mode-select" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "Mode" %}</label>
             <select id="ctf-mode-select" name="ctf_mode"
                     class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
-              <option value="practice" {% if case.ctf_mode == 'practice' %}selected{% endif %}>Practice (Live Feedback)</option>
-              <option value="competition" {% if case.ctf_mode == 'competition' %}selected{% endif %}>Competition (Blind)</option>
+              <option value="practice" {% if case.ctf_mode == 'practice' %}selected{% endif %}>{% trans "Practice (Live Feedback)" %}</option>
+              <option value="competition" {% if case.ctf_mode == 'competition' %}selected{% endif %}>{% trans "Competition (Blind)" %}</option>
             </select>
           </div>
           <div>
-            <label for="ctf-fp-penalty" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">FP Penalty (pts)</label>
+            <label for="ctf-fp-penalty" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "FP Penalty (pts)" %}</label>
             <input id="ctf-fp-penalty" name="ctf_fp_penalty" type="number" min="0" value="{{ case.ctf_fp_penalty }}"
                    class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
           </div>
           <div>
-            <label for="ctf-fb-bonus" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">First Blood Bonus (%)</label>
+            <label for="ctf-fb-bonus" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "First Blood Bonus (%)" %}</label>
             <input id="ctf-fb-bonus" name="ctf_first_blood_bonus" type="number" min="0" max="200" value="{{ case.ctf_first_blood_bonus }}"
                    class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
           </div>
@@ -149,49 +150,49 @@
             <label class="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200 cursor-pointer">
               <input type="checkbox" name="ctf_dynamic_scoring" {% if case.ctf_dynamic_scoring %}checked{% endif %}
                      class="rounded text-purple-600 focus:ring-purple-500 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
-              Dynamic point decay
+              {% trans "Dynamic point decay" %}
             </label>
           </div>
           <div class="col-span-2">
             <label class="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200 cursor-pointer">
               <input type="checkbox" name="ctf_published" {% if case.ctf_published %}checked{% endif %}
                      class="rounded text-purple-600 focus:ring-purple-500 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
-              Publish challenge (any user can start a private copy)
+              {% trans "Publish challenge (any user can start a private copy)" %}
             </label>
           </div>
           <div class="col-span-2">
-            <label for="ctf-dumps-select" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">Challenge dumps (shared with participants on start)</label>
+            <label for="ctf-dumps-select" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "Challenge dumps (shared with participants on start)" %}</label>
             <select id="ctf-dumps-select" name="ctf_dumps" multiple size="4"
                     class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
               {% for dump in available_dumps %}
               <option value="{{ dump.pk }}" {% if dump.pk in selected_dump_ids %}selected{% endif %}>{{ dump.name }}</option>
               {% endfor %}
             </select>
-            <p class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">Dumps referenced by this case's Evidence are always shared.</p>
+            <p class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{% trans "Dumps referenced by this case's Evidence are always shared." %}</p>
           </div>
         </div>
         <button type="submit"
                 class="text-white bg-purple-600 hover:bg-purple-700 font-medium rounded-lg text-xs px-3 py-1.5 cursor-pointer">
-          Save Settings
+          {% trans "Save Settings" %}
         </button>
       </form>
     </details>
 
     <details class="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900/40 px-4 py-2.5">
       <summary class="text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer flex items-center gap-1.5">
-        <i class="fa-solid fa-file-import text-indigo-500"></i> Import Scenario (YAML / JSON)
+        <i class="fa-solid fa-file-import text-indigo-500"></i> {% trans "Import Scenario (YAML / JSON)" %}
       </summary>
       <form class="mt-3 space-y-2.5" hx-post="{% url 'ctf:case_ctf_scenario_import' case.pk %}" hx-encoding="multipart/form-data">
-        <textarea name="scenario_payload" rows="3" placeholder="Paste YAML or JSON scenario definition..."
+        <textarea name="scenario_payload" rows="3" placeholder="{% trans 'Paste YAML or JSON scenario definition...' %}"
                   class="w-full bg-white border border-zinc-300 text-zinc-900 font-mono text-[11px] rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white"></textarea>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer">
             <input type="checkbox" name="replace_existing" class="rounded text-purple-600 border-zinc-300 dark:border-zinc-600 dark:bg-zinc-800">
-            Replace existing
+            {% trans "Replace existing" %}
           </label>
           <button type="submit"
                   class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-xs px-3 py-1.5 cursor-pointer">
-            Import Scenario
+            {% trans "Import Scenario" %}
           </button>
         </div>
       </form>
@@ -199,39 +200,41 @@
 
     <details class="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900/40 px-4 py-2.5" data-testid="ctf-taxonomy"{% if taxonomy_open %} open{% endif %}>
       <summary class="text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer flex items-center gap-1.5">
-        <i class="fa-solid fa-tags text-indigo-500"></i> Categories{% if categories %} ({{ categories|length }}){% endif %}
+        <i class="fa-solid fa-tags text-indigo-500"></i> {% trans "Categories" %}{% if categories %} ({{ categories|length }}){% endif %}
       </summary>
-      <p class="mt-3 text-[11px] text-zinc-500 dark:text-zinc-400">Group the objectives to see the score by category. They add no points.</p>
+      <p class="mt-3 text-[11px] text-zinc-500 dark:text-zinc-400">{% trans "Group the objectives to see the score by category. They add no points." %}</p>
       <ul class="mt-2 space-y-1.5">
         {% for category in categories %}
         <li class="flex items-center gap-2">
           <form class="flex flex-1 min-w-0 items-center gap-2" hx-post="{% url 'ctf:case_ctf_category_rename' case.pk category.id %}">
-            <label for="ctf-category-{{ category.id }}" class="sr-only">Name of category {{ category.name }}</label>
+            <label for="ctf-category-{{ category.id }}" class="sr-only">{% blocktrans with name=category.name %}Name of category {{ name }}{% endblocktrans %}</label>
             <input id="ctf-category-{{ category.id }}" name="name" type="text" required maxlength="100" value="{{ category.name }}"
                    class="flex-1 min-w-0 bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
-            <span class="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{{ category.objectives_count }} objective{{ category.objectives_count|pluralize }}</span>
+            <span class="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{% blocktrans count counter=category.objectives_count %}{{ counter }} objective{% plural %}{{ counter }} objectives{% endblocktrans %}</span>
             <button type="submit"
                     class="text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer">
-              Rename
+              {% trans "Rename" %}
             </button>
           </form>
+          {% blocktrans with name=category.name asvar delete_cat_confirm %}Delete category '{{ name }}'? Its objectives and points are kept.{% endblocktrans %}
+          {% blocktrans with name=category.name asvar delete_cat_label %}Delete category {{ name }}{% endblocktrans %}
           <button type="button"
                   class="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                   hx-post="{% url 'ctf:case_ctf_category_delete' case.pk category.id %}"
-                  hx-confirm="Delete category '{{ category.name }}'? Its objectives and points are kept."
-                  title="Delete category" aria-label="Delete category {{ category.name }}">
+                  hx-confirm="{{ delete_cat_confirm|escape }}"
+                  title="{% trans 'Delete category' %}" aria-label="{{ delete_cat_label|escape }}">
             <i class="fa-solid fa-trash text-xs"></i>
           </button>
         </li>
         {% endfor %}
       </ul>
       <form class="mt-2.5 flex items-center gap-2" hx-post="{% url 'ctf:case_ctf_category_create' case.pk %}">
-        <label for="ctf-category-new" class="sr-only">New category</label>
-        <input id="ctf-category-new" name="name" type="text" required maxlength="100" placeholder="New category, e.g. Initial access"
+        <label for="ctf-category-new" class="sr-only">{% trans "New category" %}</label>
+        <input id="ctf-category-new" name="name" type="text" required maxlength="100" placeholder="{% trans 'New category, e.g. Initial access' %}"
                class="flex-1 min-w-0 bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
         <button type="submit"
                 class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-xs px-3 py-1.5 cursor-pointer">
-          Add
+          {% trans "Add" %}
         </button>
       </form>
     </details>
@@ -247,10 +250,10 @@
       <div class="space-y-3">
         <div class="flex items-center justify-between">
           <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-            <i class="fa-solid fa-crosshairs text-indigo-500"></i> Forensic Discovery Objectives (Ground Truth)
+            <i class="fa-solid fa-crosshairs text-indigo-500"></i> {% trans "Forensic Discovery Objectives (Ground Truth)" %}
           </h4>
           {% if objectives %}
-          <span class="text-[11px] text-zinc-500 dark:text-zinc-400">FP penalty: -{{ case.ctf_fp_penalty }} pts</span>
+          <span class="text-[11px] text-zinc-500 dark:text-zinc-400">{% blocktrans with penalty=case.ctf_fp_penalty %}FP penalty: -{{ penalty }} pts{% endblocktrans %}</span>
           {% endif %}
         </div>
 
@@ -262,23 +265,23 @@
                 <span class="text-[11px] font-bold font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded">OBJ #{{ obj.order }}</span>
                 <span class="text-[10px] font-semibold uppercase tracking-wide bg-zinc-200/80 dark:bg-zinc-600 text-zinc-700 dark:text-zinc-200 px-1.5 py-0.5 rounded">{{ obj.entity_type }}</span>
                 {% if obj.category and not can_manage %}
-                <span class="text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/60 px-2 py-0.5 rounded-full whitespace-nowrap" title="Category">{{ obj.category.name }}</span>
+                <span class="text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/60 px-2 py-0.5 rounded-full whitespace-nowrap" title="{% trans 'Category' %}">{{ obj.category.name }}</span>
                 {% endif %}
                 {% if can_manage and categories %}
-                <label for="ctf-objective-category-{{ obj.id }}" class="sr-only">Category of {{ obj.title }}</label>
+                <label for="ctf-objective-category-{{ obj.id }}" class="sr-only">{% blocktrans with title=obj.title %}Category of {{ title }}{% endblocktrans %}</label>
                 <select id="ctf-objective-category-{{ obj.id }}" name="category"
                         hx-post="{% url 'ctf:case_ctf_objective_category' case.pk obj.id %}" hx-trigger="change"
                         class="bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
-                  <option value="">No category</option>
+                  <option value="">{% trans "No category" %}</option>
                   {% for category in categories %}
                   <option value="{{ category.id }}" {% if obj.category.id == category.id %}selected{% endif %}>{{ category.name }}</option>
                   {% endfor %}
                 </select>
                 {% endif %}
-                <span class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{{ obj.points }} pts</span>
+                <span class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{% blocktrans with pts=obj.points %}{{ pts }} pts{% endblocktrans %}</span>
                 {% if obj.has_mitre_bonus %}
                 <span class="text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 px-1.5 py-0.5 rounded">
-                  MITRE +{{ obj.mitre_bonus }} pts{% if obj.required_mitre %} ({{ obj.required_mitre }}){% endif %}
+                  {% blocktrans with bonus=obj.mitre_bonus %}MITRE +{{ bonus }} pts{% endblocktrans %}{% if obj.required_mitre %} ({{ obj.required_mitre }}){% endif %}
                 </span>
                 {% endif %}
               </div>
@@ -296,14 +299,15 @@
                   {% if hint.unlocked %}
                   <div class="bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5">
                     <i class="fa-solid fa-lightbulb mr-1"></i>{{ hint.hint_text }}
-                    <span class="text-amber-600 dark:text-amber-400">(-{{ hint.cost }} pts)</span>
+                    <span class="text-amber-600 dark:text-amber-400">{% blocktrans with cost=hint.cost %}(-{{ cost }} pts){% endblocktrans %}</span>
                   </div>
                   {% elif not obj.solved %}
+                  {% blocktrans with cost=hint.cost order=obj.order asvar obj_hint_confirm %}Unlocking this hint costs {{ cost }} points on objective #{{ order }}. Continue?{% endblocktrans %}
                   <button type="button"
                           class="text-amber-700 dark:text-amber-300 bg-white dark:bg-zinc-800 hover:bg-amber-50 dark:hover:bg-zinc-700 border border-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer"
                           hx-post="{% url 'ctf:case_ctf_objective_unlock' case.pk hint.id %}"
-                          hx-confirm="Unlocking this hint costs {{ hint.cost }} points on objective #{{ obj.order }}. Continue?">
-                    <i class="fa-solid fa-lock mr-1"></i>Unlock hint {{ forloop.counter }} (-{{ hint.cost }} pts)
+                          hx-confirm="{{ obj_hint_confirm|escape }}">
+                    <i class="fa-solid fa-lock mr-1"></i>{% blocktrans with num=forloop.counter cost=hint.cost %}Unlock hint {{ num }} (-{{ cost }} pts){% endblocktrans %}
                   </button>
                   {% endif %}
                 </li>
@@ -314,17 +318,18 @@
             <div class="shrink-0 flex items-center gap-2">
               {% if obj.solved %}
               <span class="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                <i class="fa-solid fa-circle-check"></i> Discovered +{{ obj.awarded_points }}
-                {% if obj.is_first_blood %}<i class="fa-solid fa-fire text-rose-500 ml-0.5" title="First Blood!"></i>{% endif %}
+                <i class="fa-solid fa-circle-check"></i> {% blocktrans with pts=obj.awarded_points %}Discovered +{{ pts }}{% endblocktrans %}
+                {% if obj.is_first_blood %}<i class="fa-solid fa-fire text-rose-500 ml-0.5" title="{% trans 'First Blood!' %}"></i>{% endif %}
               </span>
               {% endif %}
               {% if can_manage %}
-              <span class="text-[11px] text-zinc-500 dark:text-zinc-400" title="Solves">{{ obj.solves_count }} solve{{ obj.solves_count|pluralize }}</span>
+              <span class="text-[11px] text-zinc-500 dark:text-zinc-400" title="{% trans 'Solves' %}">{% blocktrans count counter=obj.solves_count %}{{ counter }} solve{% plural %}{{ counter }} solves{% endblocktrans %}</span>
+              {% blocktrans with title=obj.title asvar del_obj_confirm %}Delete objective '{{ title }}'?{% endblocktrans %}
               <button type="button"
                       class="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                       hx-post="{% url 'ctf:case_ctf_objective_delete' case.pk obj.id %}"
-                      hx-confirm="Delete objective '{{ obj.title }}'?"
-                      title="Delete objective">
+                      hx-confirm="{{ del_obj_confirm|escape }}"
+                      title="{% trans 'Delete objective' %}">
                 <i class="fa-solid fa-trash text-xs"></i>
               </button>
               {% endif %}
@@ -334,7 +339,7 @@
         {% empty %}
         {% if can_manage %}
         <p class="text-xs text-zinc-500 dark:text-zinc-400 italic">
-          No discovery objectives yet. Click <strong>Golden Case</strong> to promote Case Evidences or add one below.
+          {% blocktrans %}No discovery objectives yet. Click <strong>Golden Case</strong> to promote Case Evidences or add one below.{% endblocktrans %}
         </p>
         {% endif %}
         {% endfor %}
@@ -343,30 +348,33 @@
         <form class="p-3.5 rounded-xl border border-dashed border-indigo-300 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5"
               hx-post="{% url 'ctf:case_ctf_discovery_submit' case.pk %}">
           <div class="text-xs font-semibold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
-            <i class="fa-solid fa-bullseye"></i> Submit Forensic Discovery
-            <span class="font-normal text-[11px] text-zinc-500 dark:text-zinc-400">(or use the flag button on any Volatility plugin row)</span>
+            <i class="fa-solid fa-bullseye"></i> {% trans "Submit Forensic Discovery" %}
+            <span class="font-normal text-[11px] text-zinc-500 dark:text-zinc-400">({% trans "or use the flag button on any Volatility plugin row" %})</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {% if case_evidences %}
             <select name="evidence_id"
                     class="sm:col-span-2 bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
-              <option value="">-- Select Evidence from this Case --</option>
+              <option value="">{% trans "-- Select Evidence from this Case --" %}</option>
               {% for ev in case_evidences %}
-              <option value="{{ ev.pk }}">{{ ev.name|default:"Evidence" }} [{{ ev.plugin|default:"artifact" }}]</option>
+              {% trans "Evidence" as default_ev_label %}
+              {% trans "artifact" as default_art_label %}
+              <option value="{{ ev.pk }}">{{ ev.name|default:default_ev_label }} [{{ ev.plugin|default:default_art_label }}]</option>
               {% endfor %}
             </select>
             {% else %}
-            <input name="plugin" type="text" placeholder="Plugin (e.g. windows.pslist)"
+            <input name="plugin" type="text" placeholder="{% trans 'Plugin (e.g. windows.pslist)' %}"
                    class="bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
-            <input name="result_row" type="text" placeholder='Row JSON e.g. {"PID": 4820}'
+            {% trans 'Row JSON e.g. {"PID": 4820}' as row_json_placeholder %}
+            <input name="result_row" type="text" placeholder="{{ row_json_placeholder|escape }}"
                    class="bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
             {% endif %}
-            <input name="submitted_mitre" type="text" placeholder="MITRE ID (opt, e.g. T1055)"
+            <input name="submitted_mitre" type="text" placeholder="{% trans 'MITRE ID (opt, e.g. T1055)' %}"
                    class="bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
           </div>
           <button type="submit"
                   class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-xs px-3 py-1.5 transition-colors cursor-pointer">
-            Submit Discovery
+            {% trans "Submit Discovery" %}
           </button>
         </form>
         {% endif %}
@@ -374,7 +382,7 @@
         {% if can_manage %}
         <details class="rounded-xl border border-dashed border-indigo-300 dark:border-indigo-800/60 p-4" {% if objective_form.errors %}open{% endif %}>
           <summary class="text-sm font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer">
-            <i class="fa-solid fa-plus mr-1"></i> Add discovery objective
+            <i class="fa-solid fa-plus mr-1"></i> {% trans "Add discovery objective" %}
           </summary>
           <form class="mt-3 space-y-2.5" hx-post="{% url 'ctf:case_ctf_objective_create' case.pk %}">
             {% for field in objective_form %}
@@ -410,7 +418,7 @@
             {% endfor %}
             <button type="submit"
                     class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-xs px-3.5 py-2 transition-colors cursor-pointer">
-              Save objective
+              {% trans "Save objective" %}
             </button>
           </form>
         </details>
@@ -422,7 +430,7 @@
       <div class="space-y-3">
         {% if objectives %}
         <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-          <i class="fa-solid fa-circle-question text-purple-500"></i> Questions
+          <i class="fa-solid fa-circle-question text-purple-500"></i> {% trans "Questions" %}
         </h4>
         {% endif %}
 
@@ -431,29 +439,30 @@
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <span class="text-[11px] font-bold font-mono text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950/60 px-1.5 py-0.5 rounded mr-1">Q{{ q.order }}</span>
-              <span class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{{ q.points }} pts</span>
+              <span class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{% blocktrans with pts=q.points %}{{ pts }} pts{% endblocktrans %}</span>
               <p class="mt-1.5 text-sm text-zinc-900 dark:text-white whitespace-pre-wrap">{{ q.question_text }}</p>
             </div>
             <div class="shrink-0 flex items-center gap-2">
               {% if can_manage %}
-              <span class="text-[11px] text-zinc-500 dark:text-zinc-400" title="Wrong attempts / Hint unlocks">
+              <span class="text-[11px] text-zinc-500 dark:text-zinc-400" title="{% trans 'Wrong attempts / Hint unlocks' %}">
                 <i class="fa-solid fa-xmark text-rose-500"></i> {{ q.wrong_attempts_count }}
                 · <i class="fa-solid fa-lightbulb text-amber-500"></i> {{ q.hint_unlocks_count }}
               </span>
               {% endif %}
               {% if q.solved %}
               <span class="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                <i class="fa-solid fa-circle-check"></i> Solved +{{ q.awarded_points }}
+                <i class="fa-solid fa-circle-check"></i> {% blocktrans with pts=q.awarded_points %}Solved +{{ pts }}{% endblocktrans %}
               </span>
               {% elif is_blind and q.attempted %}
-              <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Submitted</span>
+              <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">{% trans "Submitted" %}</span>
               {% endif %}
               {% if can_manage %}
+              {% blocktrans with order=q.order asvar del_q_confirm %}Delete Q{{ order }} with its hints and all the submissions?{% endblocktrans %}
               <button type="button"
                       class="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                       hx-post="{% url 'ctf:case_ctf_question_delete' case.pk q.id %}"
-                      hx-confirm="Delete Q{{ q.order }} with its hints and all the submissions?"
-                      title="Delete question">
+                      hx-confirm="{{ del_q_confirm|escape }}"
+                      title="{% trans 'Delete question' %}">
                 <i class="fa-solid fa-trash text-xs"></i>
               </button>
               {% endif %}
@@ -463,39 +472,39 @@
           {% if can_manage %}
           <details class="mt-2 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80 bg-white/70 dark:bg-zinc-800/60 px-3 py-2">
             <summary class="text-xs font-semibold text-purple-700 dark:text-purple-300 cursor-pointer">
-              <i class="fa-solid fa-pen-to-square mr-1"></i> Edit Q{{ q.order }}
+              <i class="fa-solid fa-pen-to-square mr-1"></i> {% blocktrans with order=q.order %}Edit Q{{ order }}{% endblocktrans %}
             </summary>
             <form class="mt-2.5 space-y-2.5" hx-post="{% url 'ctf:case_ctf_question_edit' case.pk q.id %}">
               <div>
-                <label for="edit-q-text-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">Question</label>
+                <label for="edit-q-text-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "Question" %}</label>
                 <textarea id="edit-q-text-{{ q.id }}" name="question_text" rows="2" required
                           class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">{{ q.question_text }}</textarea>
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <div>
-                  <label for="edit-q-points-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">Points</label>
+                  <label for="edit-q-points-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "Points" %}</label>
                   <input id="edit-q-points-{{ q.id }}" name="points" type="number" min="0" value="{{ q.points }}" required
                          class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
                 </div>
                 <div>
-                  <label for="edit-q-order-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">Order</label>
+                  <label for="edit-q-order-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "Order" %}</label>
                   <input id="edit-q-order-{{ q.id }}" name="order" type="number" min="1" value="{{ q.order }}" required
                          class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
                 </div>
               </div>
               <div>
-                <label for="edit-q-answer-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">New Answer (leave blank to keep existing)</label>
-                <input id="edit-q-answer-{{ q.id }}" name="answer" type="text" autocomplete="off" placeholder="Optional new answer"
+                <label for="edit-q-answer-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "New Answer (leave blank to keep existing)" %}</label>
+                <input id="edit-q-answer-{{ q.id }}" name="answer" type="text" autocomplete="off" placeholder="{% trans 'Optional new answer' %}"
                        class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
               </div>
               <div>
-                <label for="edit-q-hints-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">Hints (one per line: cost | text)</label>
+                <label for="edit-q-hints-{{ q.id }}" class="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-0.5">{% trans "Hints (one per line: cost | text)" %}</label>
                 <textarea id="edit-q-hints-{{ q.id }}" name="hints" rows="2"
                           class="w-full bg-white border border-zinc-300 text-zinc-900 text-xs rounded-lg px-2.5 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">{{ q.hints_text }}</textarea>
               </div>
               <button type="submit"
                       class="text-white bg-purple-600 hover:bg-purple-700 font-medium rounded-lg text-xs px-3 py-1.5 transition-colors cursor-pointer">
-                Update Q{{ q.order }}
+                {% blocktrans with order=q.order %}Update Q{{ order }}{% endblocktrans %}
               </button>
             </form>
           </details>
@@ -508,14 +517,15 @@
               {% if hint.unlocked %}
               <div class="bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5">
                 <i class="fa-solid fa-lightbulb mr-1"></i>{{ hint.hint_text }}
-                <span class="text-amber-600 dark:text-amber-400">(-{{ hint.cost }} pts)</span>
+                <span class="text-amber-600 dark:text-amber-400">{% blocktrans with cost=hint.cost %}(-{{ cost }} pts){% endblocktrans %}</span>
               </div>
               {% elif not q.solved %}
+              {% blocktrans with cost=hint.cost order=q.order asvar q_hint_confirm %}Unlocking this hint costs {{ cost }} points on Q{{ order }}. Continue?{% endblocktrans %}
               <button type="button"
                       class="text-amber-700 dark:text-amber-300 bg-white dark:bg-zinc-800 hover:bg-amber-50 dark:hover:bg-zinc-700 border border-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1 whitespace-nowrap transition-colors cursor-pointer"
                       hx-post="{% url 'ctf:case_ctf_unlock' case.pk hint.id %}"
-                      hx-confirm="Unlocking this hint costs {{ hint.cost }} points on Q{{ q.order }}. Continue?">
-                <i class="fa-solid fa-lock mr-1"></i>Unlock hint {{ forloop.counter }} (-{{ hint.cost }} pts)
+                      hx-confirm="{{ q_hint_confirm|escape }}">
+                <i class="fa-solid fa-lock mr-1"></i>{% blocktrans with num=forloop.counter cost=hint.cost %}Unlock hint {{ num }} (-{{ cost }} pts){% endblocktrans %}
               </button>
               {% endif %}
             </li>
@@ -529,27 +539,27 @@
                 hx-target="#case-ctf-panel"
                 hx-swap="outerHTML"
                 hx-disabled-elt="find button[type='submit']">
-            <label for="ctf-answer-{{ q.id }}" class="sr-only">Answer to Q{{ q.order }}</label>
+            <label for="ctf-answer-{{ q.id }}" class="sr-only">{% blocktrans with order=q.order %}Answer to Q{{ order }}{% endblocktrans %}</label>
             <input id="ctf-answer-{{ q.id }}" name="answer" type="text" required maxlength="500" autocomplete="off"
-                   placeholder="Your answer"
+                   placeholder="{% trans 'Your answer' %}"
                    class="flex-1 min-w-0 bg-white border border-zinc-300 text-zinc-900 text-sm rounded-lg focus:ring-purple-500 focus:border-purple-500 px-3 py-1.5 dark:bg-zinc-800 dark:border-zinc-600 dark:text-white">
             <button type="submit"
                     class="text-white bg-purple-600 hover:bg-purple-700 font-medium rounded-lg text-xs px-3 py-1.5 transition-colors cursor-pointer">
-              Submit
+              {% trans "Submit" %}
             </button>
           </form>
           {% endif %}
         </div>
         {% empty %}
         <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">
-          {% if can_manage %}No questions yet: add the first one below.{% else %}The instructor has not published any question yet.{% endif %}
+          {% if can_manage %}{% trans "No questions yet: add the first one below." %}{% else %}{% trans "The instructor has not published any question yet." %}{% endif %}
         </p>
         {% endfor %}
 
         {% if can_manage %}
         <details class="mt-2 rounded-xl border border-dashed border-purple-300 dark:border-purple-800/60 p-4" {% if form.errors %}open{% endif %}>
           <summary class="text-sm font-semibold text-purple-700 dark:text-purple-300 cursor-pointer">
-            <i class="fa-solid fa-plus mr-1"></i> Add question
+            <i class="fa-solid fa-plus mr-1"></i> {% trans "Add question" %}
           </summary>
           <form class="mt-3 space-y-3" hx-post="{% url 'ctf:case_ctf_question_create' case.pk %}">
             {% for field in form %}
@@ -571,7 +581,7 @@
             {% endfor %}
             <button type="submit"
                     class="text-white bg-purple-600 hover:bg-purple-700 font-medium rounded-lg text-xs px-3.5 py-2 transition-colors cursor-pointer">
-              Save question
+              {% trans "Save question" %}
             </button>
           </form>
         </details>
@@ -585,17 +595,17 @@
       <div data-testid="ctf-attack-progress">
         <div class="flex items-center justify-between mb-2">
           <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-            <i class="fa-solid fa-chess-board text-amber-500"></i> ATT&amp;CK Progress
+            <i class="fa-solid fa-chess-board text-amber-500"></i> {% trans "ATT&CK Progress" %}
           </h4>
           {% if can_manage %}
-          <span class="text-[11px] text-zinc-500 dark:text-zinc-400">technique · analysts who attributed it</span>
+          <span class="text-[11px] text-zinc-500 dark:text-zinc-400">{% trans "technique · analysts who attributed it" %}</span>
           {% else %}
-          <span class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400" title="Objectives attributed to the right technique / objectives with a required technique">{{ attack_progress.attributed }} / {{ attack_progress.total }}</span>
+          <span class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400" title="{% trans 'Objectives attributed to the right technique / objectives with a required technique' %}">{{ attack_progress.attributed }} / {{ attack_progress.total }}</span>
           {% endif %}
         </div>
         {% if not can_manage %}
         <div class="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-zinc-700 overflow-hidden mb-2.5"
-             role="progressbar" aria-label="Correct ATT&amp;CK attributions"
+             role="progressbar" aria-label="{% trans 'Correct ATT&CK attributions' %}"
              aria-valuemin="0" aria-valuemax="{{ attack_progress.total }}" aria-valuenow="{{ attack_progress.attributed }}">
           <div class="h-full bg-amber-500" style="width: {{ attack_progress.pct|floatformat:0 }}%"></div>
         </div>
@@ -605,8 +615,9 @@
           <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">{{ tac.short }}</div>
           <div class="flex flex-wrap gap-1">
             {% for tech in tac.techniques %}
+            {% if can_manage %}{% blocktrans count counter=tech.solves with tname=tech.name asvar tech_title %}{{ tname }} · attributed by {{ counter }} analyst{% plural %}{{ tname }} · attributed by {{ counter }} analysts{% endblocktrans %}{% endif %}
             <a href="{{ tech.url }}" target="_blank" rel="noopener noreferrer"
-               title="{{ tech.name }}{% if can_manage %} · attributed by {{ tech.solves }} analyst{{ tech.solves|pluralize }}{% endif %}"
+               title="{% if can_manage %}{{ tech_title|escape }}{% else %}{{ tech.name }}{% endif %}"
                class="text-[10px] font-mono px-1.5 py-0.5 rounded border {% if tech.attributed or can_manage and tech.solves %}bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60{% else %}bg-zinc-50 text-zinc-500 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700{% endif %}">
               {{ tech.id }}{% if can_manage %} · {{ tech.solves }}{% endif %}
             </a>
@@ -614,18 +625,18 @@
           </div>
         </div>
         {% empty %}
-        <p class="text-[11px] text-zinc-500 dark:text-zinc-400 italic">Map discoveries to the right MITRE technique to light up the matrix.</p>
+        <p class="text-[11px] text-zinc-500 dark:text-zinc-400 italic">{% trans "Map discoveries to the right MITRE technique to light up the matrix." %}</p>
         {% endfor %}
       </div>
       {% endif %}
       {% if metrics.category_scores and not can_manage and not is_blind %}
       <div data-testid="ctf-my-category-scores">
-        <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">My score by category</h4>
+        <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">{% trans "My score by category" %}</h4>
         <table class="w-full text-sm">
           <tbody class="divide-y divide-zinc-100 dark:divide-zinc-700/60 text-zinc-800 dark:text-zinc-200">
             {% for score in metrics.category_scores %}
             <tr>
-              <th scope="row" class="py-1.5 pr-2 text-left font-medium"{% if score.id is None %} title="Questions, objectives without a category and false positive penalties"{% endif %}>{{ score.name }}</th>
+              <th scope="row" class="py-1.5 pr-2 text-left font-medium"{% if score.id is None %} title="{% trans 'Questions, objectives without a category and false positive penalties' %}"{% endif %}>{{ score.name }}</th>
               <td class="py-1.5 pr-2 text-right text-xs text-zinc-500 dark:text-zinc-400">{% if score.id is not None %}{{ score.solved_count }} / {{ score.objectives_count }}{% endif %}</td>
               <td class="py-1.5 text-right font-mono">{{ score.points }}</td>
             </tr>
@@ -636,27 +647,27 @@
       {% endif %}
     <div>
       <div class="flex items-center justify-between mb-2">
-        <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Leaderboard</h4>
+        <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{% trans "Leaderboard" %}</h4>
         <span id="ctf-ws-indicator-{{ case.pk }}" data-ctf-ws-indicator
               class="inline-flex items-center gap-1 text-[10px] font-medium text-zinc-400 dark:text-zinc-500"
-              title="Real-time leaderboard updates (WebSocket)">
-          <span class="w-1.5 h-1.5 rounded-full bg-zinc-400"></span> <span data-label>Offline</span>
+              title="{% trans 'Real-time leaderboard updates (WebSocket)' %}">
+          <span class="w-1.5 h-1.5 rounded-full bg-zinc-400"></span> <span data-label>{% trans "Offline" %}</span>
         </span>
       </div>
       {% if is_blind %}
       <p class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-lg p-3">
-        <i class="fa-solid fa-eye-slash mr-1"></i> Competition mode is active. Standings are visible to the instructor and revealed once switched to Practice mode.
+        <i class="fa-solid fa-eye-slash mr-1"></i> {% trans "Competition mode is active. Standings are visible to the instructor and revealed once switched to Practice mode." %}
       </p>
       {% elif leaderboard %}
       <table class="w-full text-sm">
         <thead>
           <tr class="text-left text-[11px] uppercase text-zinc-500 dark:text-zinc-400">
             <th class="py-1 pr-2">#</th>
-            <th class="py-1 pr-2">Analyst</th>
-            <th class="py-1 pr-2 text-right">Pts</th>
-            <th class="py-1 text-right">Solved</th>
+            <th class="py-1 pr-2">{% trans "Analyst" %}</th>
+            <th class="py-1 pr-2 text-right">{% trans "Pts" %}</th>
+            <th class="py-1 text-right">{% trans "Solved" %}</th>
             {% if objectives %}
-            <th class="py-1 pl-2 text-right" title="F1 Score (Precision / Recall)">F1</th>
+            <th class="py-1 pl-2 text-right" title="{% trans 'F1 Score (Precision / Recall)' %}">F1</th>
             {% endif %}
           </tr>
         </thead>
@@ -666,12 +677,12 @@
             <td class="py-1.5 pr-2">{% if row.rank == 1 %}<i class="fa-solid fa-trophy text-amber-500"></i>{% else %}{{ row.rank }}{% endif %}</td>
             <td class="py-1.5 pr-2 truncate">
               {{ row.username }}
-              {% if row.first_blood_count %}<i class="fa-solid fa-fire text-rose-500 text-[10px] ml-0.5" title="{{ row.first_blood_count }} First Blood"></i>{% endif %}
+              {% if row.first_blood_count %}<i class="fa-solid fa-fire text-rose-500 text-[10px] ml-0.5" title="{% blocktrans with cnt=row.first_blood_count %}{{ cnt }} First Blood{% endblocktrans %}"></i>{% endif %}
             </td>
             <td class="py-1.5 pr-2 text-right font-mono">{{ row.total_points }}</td>
-            <td class="py-1.5 text-right" title="Last solve {{ row.last_solve_at|date:'M d, H:i' }}">{{ row.solved_count }}</td>
+            <td class="py-1.5 text-right" title="{% blocktrans with dt=row.last_solve_at|date:'M d, H:i' %}Last solve {{ dt }}{% endblocktrans %}">{{ row.solved_count }}</td>
             {% if objectives %}
-            <td class="py-1.5 pl-2 text-right font-mono text-xs" title="Precision {{ row.precision_pct }}% / Recall {{ row.recall_pct }}% (TP:{{ row.tp_count }} FP:{{ row.fp_count }})">
+            <td class="py-1.5 pl-2 text-right font-mono text-xs" title="{% blocktrans with prec=row.precision_pct rec=row.recall_pct tp=row.tp_count fp=row.fp_count %}Precision {{ prec }}% / Recall {{ rec }}% (TP:{{ tp }} FP:{{ fp }}){% endblocktrans %}">
               {{ row.f1_pct }}%
             </td>
             {% endif %}
@@ -680,7 +691,7 @@
         </tbody>
       </table>
       {% else %}
-      <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">No correct answers yet.</p>
+      <p class="text-sm text-zinc-500 dark:text-zinc-400 italic">{% trans "No correct answers yet." %}</p>
       {% endif %}
     </div>
     </div>
@@ -688,6 +699,10 @@
 
   <script>
     (function () {
+      var CTF_PANEL_I18N = {
+        live: "{% trans 'Live'|escapejs %}",
+        offline: "{% trans 'Offline'|escapejs %}"
+      };
       var caseId = "{{ case.pk }}";
       var key = "__orochiCtfWs_" + caseId;
       function mark(live) {
@@ -701,7 +716,7 @@
         dot.classList.toggle("bg-emerald-500", live);
         dot.classList.toggle("animate-pulse", live);
         dot.classList.toggle("bg-zinc-400", !live);
-        el.querySelector("[data-label]").textContent = live ? "Live" : "Offline";
+        el.querySelector("[data-label]").textContent = live ? CTF_PANEL_I18N.live : CTF_PANEL_I18N.offline;
       }
       if (window[key] && window[key].readyState <= 1) { mark(window[key].readyState === 1); return; }
       try {

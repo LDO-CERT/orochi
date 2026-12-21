@@ -5,12 +5,17 @@
 (function () {
   "use strict";
 
+  var gettext = typeof window.gettext === "function" ? window.gettext : function (s) { return s; };
+
   var ICONS = {
     start: "fa-play", run_plugins: "fa-puzzle-piece", has_result: "fa-list-check", filter: "fa-filter",
     if: "fa-code-branch", triage: "fa-shield-virus", enrich_iocs: "fa-globe", notify: "fa-bell",
   };
   var STATE_LABELS = {
-    pending: "not reached", waiting: "waiting", done: "done", yes: "yes", no: "no", error: "error", aborted: "aborted",
+    pending: gettext("not reached"), waiting: gettext("waiting"), done: gettext("done"), yes: gettext("yes"), no: gettext("no"), error: gettext("error"), aborted: gettext("aborted"),
+  };
+  var RUN_STATUS_LABELS = {
+    running: gettext("running"), done: gettext("done"), error: gettext("error"), aborted: gettext("aborted"),
   };
   var STATES = Object.keys(STATE_LABELS);
   var POLL_MS = 3000;
@@ -96,7 +101,7 @@
       el.title = info.detail || "";
     });
     var status = this.root.querySelector("#wf-run-status");
-    status.textContent = snapshot.status;
+    status.textContent = RUN_STATUS_LABELS[snapshot.status] || snapshot.status;
     this.root.querySelector("#wf-run-steps").textContent = snapshot.steps;
     var log = this.root.querySelector("#wf-run-log");
     if (snapshot.log && snapshot.log.length) {
