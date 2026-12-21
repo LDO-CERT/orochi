@@ -710,7 +710,6 @@ def run_playbook_task(dump_pk: int | str, playbook_id: str, user_pk: int | str |
     start_time = time.time()
     logger.info(f"Starting run_playbook_task: dump_pk={dump_pk}, playbook_id={playbook_id}, user_pk={user_pk}")
 
-    from orochi.website.models import Dump
     from orochi.website.playbooks import get_playbook, launch_plugins, resolve_playbook_plugins
 
     User = get_user_model()
@@ -811,8 +810,6 @@ def hub_task_lock_key(kind: str, dump_pk: int | str) -> str:
 
 def is_hub_task_running(kind: str, dump_pk: int | str) -> bool:
     """Return True if an async hub scan of ``kind`` is currently locked for ``dump_pk``."""
-    from django.core.cache import cache
-
     return bool(cache.get(hub_task_lock_key(kind, dump_pk)))
 
 
@@ -829,8 +826,6 @@ def enqueue_hub_task(kind: str, task_obj, dump: Dump, user_pk: int | str | None 
     Returns ``(enqueued_async, already_running)``. When ``DummyBackend`` is active (tests), runs synchronously
     so callers/tests observe immediate results without a worker.
     """
-    from django.core.cache import cache
-
     lock_key = hub_task_lock_key(kind, dump.pk)
     if not cache.add(lock_key, "1", timeout=600):
         return False, True
@@ -853,8 +848,6 @@ def enqueue_hub_task(kind: str, task_obj, dump: Dump, user_pk: int | str | None 
 @task(queue_name="default")
 def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = None):
     """Run behavioral triage evaluation for a dump asynchronously and notify the user (D3)."""
-    from django.core.cache import cache
-
     lock_key = hub_task_lock_key("triage", dump_pk)
     try:
         dump = Dump.objects.get(pk=dump_pk)
@@ -877,8 +870,6 @@ def evaluate_dump_triage_task(dump_pk: int | str, user_pk: int | str | None = No
 @task(queue_name="default")
 def scan_dump_secrets_task(dump_pk: int | str, user_pk: int | str | None = None):
     """Run secrets & credential scanning for a dump asynchronously and notify the user (D3)."""
-    from django.core.cache import cache
-
     from orochi.website.secrets_scanner import scan_dump_for_secrets
 
     lock_key = hub_task_lock_key("secrets", dump_pk)
@@ -944,8 +935,6 @@ def deliver_webhook_task(url: str, payload: dict, service_pk: int | None = None,
 @task(queue_name="default")
 def enrich_dump_iocs_task(dump_pk: int | str, user_pk: int | str | None = None):
     """Enrich all unenriched IOCs of a dump asynchronously and notify the user (D3)."""
-    from django.core.cache import cache
-
     from orochi.website.ioc import enrich_ioc
 
     lock_key = hub_task_lock_key("iocs", dump_pk)
@@ -1015,7 +1004,7 @@ def _build_case_forensic_graph_impl(case_pk: int):
     Extracts process lineage, network sockets, and injections across all dumps in a case.
     """
     from orochi.website.case_timeline import parse_forensic_timestamp, save_registry_nodes
-    from orochi.website.models import Case, Dump, ForensicEdge, ForensicNode, Result, Value
+    from orochi.website.models import Case, ForensicEdge, ForensicNode, Value
 
     case = Case.objects.get(pk=int(case_pk))
     dump_ids = set(case.evidences.filter(dump__isnull=False).values_list("dump_id", flat=True))
