@@ -173,3 +173,113 @@ def test_arm_52bit_detection_and_va_range():
     src = arm_path.read_text()
     assert "self._is_52bits = self._ttb_bitsize >= 52" in src
     assert "ta_width = self._ta_51_x_bits[0] - self._ta_51_x_bits[1] + 1" in src
+
+
+class FakeASLRPointer:
+    def __init__(self, value):
+        self.value = value
+        self.vol = SimpleNamespace(size=8, data_format=SimpleNamespace(byteorder="little"))
+
+    def cast(self, kind, **kwargs):
+        if kind == "bytes":
+            return self.value.to_bytes(8, "little")
+        return self.value
+
+
+class FakeASLRTask(SimpleNamespace):
+    def has_member(self, name):
+        return hasattr(self, name)
+
+
+class FakeASLRContext:
+    def __init__(self, candidates):
+        self.candidates = candidates
+        self.init_task = 0xFFFFFFC081200000
+        self.init_files = self.init_task + 0x9000
+        self.symbols = {
+            "init_task": FakeSymbol(self.init_task),
+            "init_files": FakeSymbol(self.init_files),
+            "init_mm": FakeSymbol(self.init_task + 0x1000),
+        }
+
+        class SymbolSpace(dict):
+            def get_symbol(space, name):
+                return self.symbols[name.split("!")[-1]]
+
+        self.symbol_space = SymbolSpace(t=SimpleNamespace(config={}))
+        self.layers = {"base": SimpleNamespace(scan=lambda **kwargs: iter(candidates))}
+
+    def module(self, *args):
+        return SimpleNamespace(
+            get_type=lambda _: SimpleNamespace(relative_child_offset=lambda _: 0),
+            get_symbol=self.symbols.__getitem__,
+            object=lambda **kwargs: self.candidates[kwargs["offset"]],
+        )
+
+
+def _aslr_task(pointer, files, parent=None, tgid=0):
+    return FakeASLRTask(
+        pid=0,
+        tgid=tgid,
+        active_mm=FakeASLRPointer(0),
+        files=FakeASLRPointer(files),
+        real_parent=FakeASLRPointer(pointer),
+        parent=FakeASLRPointer(pointer if parent is None else parent),
+        group_leader=FakeASLRPointer(pointer),
+    )
+
+
+@pytest.mark.parametrize("shift", [0, 0x200000])
+def test_arm64_aslr_corroborates_self_pointers(vol_linux, shift):
+    ctx = FakeASLRContext({})
+    physical = 0x1200000
+    ctx.candidates[physical] = _aslr_task(ctx.init_task + shift, ctx.init_files + 0x58040)
+    find = vol_linux.LinuxStacker.find_aslr
+    assert find(ctx, "t", "base", arm64=True) == (physical - ctx.init_task, shift)
+    # Intel's historical fallback remains unchanged.
+    assert find(ctx, "t", "base") == (0, 0)
+
+
+@pytest.mark.parametrize("case", ["disagreement", "no_tgid", "nonzero_tgid", "unaligned", "ambiguous", "null"])
+def test_arm64_aslr_rejects_uncorroborated_candidates(vol_linux, case):
+    ctx = FakeASLRContext({})
+    task = _aslr_task(ctx.init_task, ctx.init_files + 0x58040)
+    if case == "disagreement":
+        task.parent = FakeASLRPointer(ctx.init_task + 0x1000)
+    elif case == "no_tgid":
+        del task.tgid
+    elif case == "nonzero_tgid":
+        task.tgid = 1
+    elif case == "unaligned":
+        task = _aslr_task(ctx.init_task + 1, ctx.init_files + 0x58040)
+    elif case == "null":
+        task = _aslr_task(0, ctx.init_files + 0x58040)
+    elif case == "ambiguous":
+        ctx.candidates[0x1300000] = task
+    ctx.candidates[0x1200000] = task
+    assert vol_linux.LinuxStacker.find_aslr(ctx, "t", "base", arm64=True) is None
+
+
+def test_arm64_aslr_preserves_existing_files_shift(vol_linux):
+    ctx = FakeASLRContext({})
+    ctx.candidates[0x1200000] = _aslr_task(ctx.init_task, ctx.init_files + 0x200000)
+    expected = (0x1200000 - ctx.init_task, 0x200000)
+    assert vol_linux.LinuxStacker.find_aslr(ctx, "t", "base") == expected
+    assert vol_linux.LinuxStacker.find_aslr(ctx, "t", "base", arm64=True) == expected
+
+
+@pytest.mark.parametrize("shifts", [None, (0, 0), (-0xFFFFFFC081300000, 0)])
+def test_arm64_substacker_rejects_missing_or_invalid_dtb(vol_linux, shifts):
+    class Parent:
+        @staticmethod
+        def find_aslr(*args, **kwargs):
+            assert kwargs["arm64"]
+            return shifts
+
+    ctx = SimpleNamespace(config={}, layers={"base": SimpleNamespace(is_valid=lambda *_: False)})
+    table = FakeTable({"swapper_pg_dir": FakeSymbol(0xFFFFFFC081200000)})
+    result = vol_linux.LinuxAArch64SubStacker(Parent).stack(
+        ctx, "base", table, "t", "cfg", "new", b"Linux version"
+    )
+    assert result is None
+    assert ctx.config == {}
