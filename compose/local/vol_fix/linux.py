@@ -143,6 +143,34 @@ class LinuxStacker(interfaces.automagic.StackerLayerInterface):
 
         return True
 
+    @staticmethod
+    def _arm64_self_pointer_shift(init_task, init_task_address, address_mask):
+        """Return a corroborated virtual shift, or None for an ambiguous candidate."""
+        try:
+            if not init_task.has_member("tgid") or init_task.tgid != 0:
+                return None
+            values = []
+            for name in ("real_parent", "parent", "group_leader"):
+                if not init_task.has_member(name):
+                    return None
+                pointer = getattr(init_task, name)
+                values.append(
+                    int.from_bytes(
+                        pointer.cast("bytes", length=pointer.vol.size),
+                        byteorder=pointer.vol.data_format.byteorder,
+                    )
+                )
+        except (exceptions.InvalidAddressException, exceptions.SymbolError, AttributeError):
+            return None
+        if not values[0] or len(set(values)) != 1:
+            return None
+        shift = values[0] - init_task_address
+        if address_mask:
+            shift &= address_mask
+        if shift & 0xFFF:
+            return None
+        return shift
+
     @classmethod
     @functools.lru_cache()
     def find_aslr(
@@ -151,7 +179,9 @@ class LinuxStacker(interfaces.automagic.StackerLayerInterface):
         symbol_table: str,
         layer_name: str,
         progress_callback: constants.ProgressCallback = None,
-    ) -> Tuple[int, int]:
+        *,
+        arm64: bool = False,
+    ) -> Optional[Tuple[int, int]]:
         """Determines the offset of the actual DTB in physical space and its
         symbol offset.
 
@@ -160,7 +190,8 @@ class LinuxStacker(interfaces.automagic.StackerLayerInterface):
         architecture: callers add it to a symbol virtual address to get its physical one.
 
         Returns:
-            kaslr_shift and aslr_shift
+            kaslr_shift and aslr_shift; None on ARM64 when no candidate is found.
+            The historic (0, 0) fallback is retained for Intel callers.
         """
 
         module = context.module(symbol_table, layer_name, 0)
@@ -175,6 +206,7 @@ class LinuxStacker(interfaces.automagic.StackerLayerInterface):
         task_symbol = module.get_type("task_struct")
         comm_child_offset = task_symbol.relative_child_offset("comm")
 
+        fallback_candidates = set()
         for offset in context.layers[layer_name].scan(
             scanner=scanners.RegExScanner(swapper_signature),
             context=context,
@@ -202,29 +234,48 @@ class LinuxStacker(interfaces.automagic.StackerLayerInterface):
                 # unrelocated ELF file instead of the running kernel.
                 continue
 
-            # ASLR calculation
-            aslr_shift = (
-                int.from_bytes(
-                    init_task.files.cast("bytes", length=init_task.files.vol.size),
-                    byteorder=init_task.files.vol.data_format.byteorder,
-                )
-                - module.get_symbol("init_files").address
-            )
-            if address_mask:
-                aslr_shift = aslr_shift & address_mask
-
             # KASLR calculation (physical symbol address - virtual symbol address)
             kaslr_shift = init_task_address - init_task_json_address
+            if kaslr_shift & 0xFFF:
+                continue
 
-            # Check ASLR and KASLR candidates
-            if aslr_shift & 0xFFF != 0 or kaslr_shift & 0xFFF != 0:
+            # ASLR calculation; keep the established Intel path unchanged.
+            try:
+                aslr_shift = (
+                    int.from_bytes(
+                        init_task.files.cast("bytes", length=init_task.files.vol.size),
+                        byteorder=init_task.files.vol.data_format.byteorder,
+                    )
+                    - module.get_symbol("init_files").address
+                )
+                if address_mask:
+                    aslr_shift &= address_mask
+            except (exceptions.InvalidAddressException, exceptions.SymbolError, AttributeError):
+                if not arm64:
+                    raise
+                aslr_shift = None
+
+            if aslr_shift is None or aslr_shift & 0xFFF:
+                if arm64:
+                    shift = cls._arm64_self_pointer_shift(
+                        init_task, init_task_json_address, address_mask
+                    )
+                    if shift is not None:
+                        fallback_candidates.add((kaslr_shift, shift))
                 continue
             vollog.debug(
                 f"Linux addresses shift values determined: KASLR (physical) = {hex(kaslr_shift)}, ASLR (virtual) = {hex(aslr_shift)}"
             )
             return kaslr_shift, aslr_shift
 
-        # We don't throw an exception, because we may legitimately not have an ASLR shift, but we report it
+        if arm64:
+            # An ambiguous fallback is not evidence of a valid physical DTB.
+            if len(fallback_candidates) == 1:
+                return fallback_candidates.pop()
+            vollog.debug("ARM64: no unique corroborated init_task shift")
+            return None
+
+        # Preserve the established Intel zero-shift fallback.
         vollog.debug("Scanners could not determine any ASLR shifts, using 0 for both")
         return 0, 0
 
@@ -346,16 +397,27 @@ class LinuxAArch64SubStacker:
         progress_callback: constants.ProgressCallback = None,
     ) -> Optional[arm.LinuxAArch64]:
         layer_class = arm.LinuxAArch64
-        kaslr_shift, aslr_shift = self.parent_stacker.find_aslr(
+        shifts = self.parent_stacker.find_aslr(
             context,
             table_name,
             layer_name,
             progress_callback=progress_callback,
+            arm64=True,
         )
+        if shifts is None:
+            return None
+        kaslr_shift, aslr_shift = shifts
         ttb1 = table.get_symbol("swapper_pg_dir").address + kaslr_shift
-        context.config[path_join(config_path, arm.AArch64RegMap.TTBR1_EL1.__name__)] = (
-            arm.set_reg_bits(ttb1, arm.AArch64RegMap.TTBR1_EL1.BADDR)
-        )
+        # A virtual swapper_pg_dir is not a physical TTBR1. Reject invalid
+        # candidates before writing any register configuration.
+        base_layer = context.layers[layer_name]
+        if ttb1 < 0 or ttb1 & 0xFFF or not base_layer.is_valid(ttb1, 8):
+            return None
+        try:
+            ttbr1 = arm.set_reg_bits(ttb1, arm.AArch64RegMap.TTBR1_EL1.BADDR)
+        except ValueError:
+            return None
+        context.config[path_join(config_path, arm.AArch64RegMap.TTBR1_EL1.__name__)] = ttbr1
         context.config[path_join(config_path, "page_map_offset")] = ttb1
         entry_format = (
             "<"
@@ -447,6 +509,8 @@ class LinuxAArch64SubStacker:
             # If "_kernel_flags_le*" aren't in the symbols, we can still do a quick bruteforce on [4,16,64] page sizes
             # False positives cannot happen, as translation indexes will be off on wrong page and va sizes
             for page_size_kernel_space in page_size_kernel_space_candidates:
+                if ttb1 % (page_size_kernel_space * 1024):
+                    continue
                 # Kernel space page size is considered equal to the user space page size
                 tcr_el1_tg1 = arm.AArch64RegFieldValues._get_ttbr1_el1_granule_size(
                     page_size_kernel_space, True
@@ -483,11 +547,17 @@ class LinuxAArch64SubStacker:
                     logger=self._logger,
                 )
 
-                if layer and ttb1 and test_banner_equality:
-                    self._logger.debug(f"TTB1 was found at: {hex(ttb1)}")
-                    return layer
-                else:
-                    layer.destroy()
+                if test_banner_equality:
+                    # Corroborate the inferred init_task physical address, rather
+                    # than accepting an unrelated table that maps a valid banner.
+                    init_task = table.get_symbol("init_task").address
+                    try:
+                        if layer._translate(init_task + aslr_shift)[0] == init_task + kaslr_shift:
+                            self._logger.debug(f"TTB1 was found at: {hex(ttb1)}")
+                            return layer
+                    except exceptions.InvalidAddressException:
+                        pass
+                layer.destroy()
 
         return None
 
