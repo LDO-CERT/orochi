@@ -332,12 +332,28 @@ class AArch64(linear.LinearlyMappedLayer):
 
     @functools.lru_cache(1025)
     def _get_valid_table(self, base_address: int) -> Optional[bytes]:
-        """Extracts the translation table, validates it and returns it if it's valid."""
-        table = self._context.layers.read(
-            self._base_layer, base_address, self.page_size
-        )
-        # If the table is entirely duplicates, then mark the whole table as bad
-        if table == table[: self._entry_size] * self._entry_number:
+        """Validate complete descriptors without padding a truncated capture tail."""
+        base_layer = self._context.layers[self._base_layer]
+        read_size = self.page_size
+        try:
+            table = base_layer.read(base_address, read_size)
+        except exceptions.InvalidAddressException:
+            # A capture can end inside the last page-table descriptor. Only
+            # recover a contiguous prefix at the physical capture boundary;
+            # do not hide interior holes or invent missing descriptor bytes.
+            available = base_layer.maximum_address - base_address + 1
+            if not 0 < available < self.page_size:
+                raise
+            read_size = available - available % self._entry_size
+            if read_size < 2 * self._entry_size:
+                raise
+            table = base_layer.read(base_address, read_size)
+
+        # _translate_entry still reads each requested descriptor strictly.
+        # Reject short reads and tables consisting entirely of duplicates.
+        if len(table) != read_size:
+            return None
+        if table == table[: self._entry_size] * (read_size // self._entry_size):
             return None
 
         return table
