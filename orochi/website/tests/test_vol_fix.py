@@ -173,3 +173,82 @@ def test_arm_52bit_detection_and_va_range():
     src = arm_path.read_text()
     assert "self._is_52bits = self._ttb_bitsize >= 52" in src
     assert "ta_width = self._ta_51_x_bits[0] - self._ta_51_x_bits[1] + 1" in src
+
+class FakePhysicalCapture:
+    def __init__(self, data, hole=None):
+        self.data = data
+        self.maximum_address = len(data) - 1
+        self.hole = hole
+
+    def read(self, offset, length):
+        from volatility3.framework import exceptions
+
+        if offset < 0 or offset + length > len(self.data):
+            raise exceptions.InvalidAddressException("capture", offset)
+        if self.hole is not None and offset <= self.hole < offset + length:
+            raise exceptions.InvalidAddressException("capture", self.hole)
+        return self.data[offset : offset + length]
+
+
+def _arm_table_context(vol_linux, data, page_size=4096, hole=None):
+    arm_cls = vol_linux.arm.AArch64
+    capture = FakePhysicalCapture(data, hole)
+    layers = {"capture": capture}
+    context = SimpleNamespace(layers=layers)
+    dummy = SimpleNamespace(
+        _context=context,
+        context=context,
+        _base_layer="capture",
+        page_size=page_size,
+        _entry_size=8,
+        _entry_number=page_size // 8,
+        _mask=arm_cls._mask,
+        _virtual_addr_space=0,
+        _page_map_offset=0,
+        _ttb_lookup_indexes=[(29, 21), (20, 12)],
+        _entry_format="<Q",
+        _register_size=8,
+        _is_52bits=False,
+        _ttb_descriptor_bits=(47, 12),
+        _translation_debug=False,
+        name="arm-test",
+    )
+    dummy._get_valid_table = lambda address: arm_cls._get_valid_table.__wrapped__(dummy, address)
+    return dummy
+
+
+@pytest.mark.parametrize("page_size", [4096, 16384, 65536])
+def test_arm_table_capture_tail_preserves_complete_descriptors(vol_linux, page_size):
+    table = bytes(8) + bytes([1]) * 8 + bytes(page_size - 16)
+    dummy = _arm_table_context(vol_linux, table[:-1], page_size)
+    assert dummy._get_valid_table(0) == table[:-8]
+    complete = _arm_table_context(vol_linux, table, page_size)
+    assert complete._get_valid_table(0) == table
+
+
+def test_arm_table_rejects_duplicate_prefix_and_interior_hole(vol_linux):
+    from volatility3.framework import exceptions
+
+    duplicate = _arm_table_context(vol_linux, bytes(4095))
+    assert duplicate._get_valid_table(0) is None
+    hole = _arm_table_context(vol_linux, bytes(4096), hole=500)
+    with pytest.raises(exceptions.InvalidAddressException):
+        hole._get_valid_table(0)
+    too_short = _arm_table_context(vol_linux, bytes(15))
+    with pytest.raises(exceptions.InvalidAddressException):
+        too_short._get_valid_table(0)
+
+
+def test_arm_translation_uses_acquired_descriptor_but_not_truncated_one(vol_linux):
+    import struct
+
+    from volatility3.framework import exceptions
+
+    capture = bytearray(8191)
+    struct.pack_into("<Q", capture, 0, 0x1003)
+    struct.pack_into("<Q", capture, 4096 + 15 * 8, 0x800003)
+    dummy = _arm_table_context(vol_linux, bytes(capture))
+    translate = vol_linux.arm.AArch64._translate_entry
+    assert translate(dummy, 15 << 12) == (0x800000, 12, 0x800003)
+    with pytest.raises(exceptions.InvalidAddressException):
+        translate(dummy, 511 << 12)
